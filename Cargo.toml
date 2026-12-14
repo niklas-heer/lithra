@@ -60,3 +60,7 @@ as_conversions = "deny"
 
 [dev-dependencies]
 criterion = "0.8.2"
+
+[[bench]]
+name = "config"
+harness = false

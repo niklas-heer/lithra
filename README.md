@@ -18,7 +18,7 @@ lithra os --offline reproduce
 
 The first lock downloads signed Alpine packages. The switch boots a web service as an unprivileged user and tests the response before updating the local profile. Reproduce builds a second image offline and checks both digests.
 
-See the [systems guide](docs/systems.md) for a graphical desktop, source builds, branches, rollback, signed caches and editor support.
+See the [systems guide](docs/systems.md) for a graphical desktop, source builds, branches, rollback, signed caches and editor support. The [configuration benchmark](docs/configuration-benchmark.md) measures one part of the workflow against Nix.
 
 ## Make a machine that can make another
 
