@@ -1,0 +1,18 @@
+#!/bin/busybox sh
+set -eu
+grep -qw 'lithra\.fork' /proc/cmdline || {
+    echo 'Launch with fork -o <new-file> to save a new machine.'
+    exit 1
+}
+if grep -qw 'lithra\.check' /proc/cmdline; then
+    dir=$(mktemp -d)
+    machine prepare "$1" "$dir/next"
+    report=$dir/next/report
+else
+    preview
+    report=/tmp/current/report
+fi
+stty -F /dev/ttyS1 raw 115200
+cat "$report" >/dev/ttyS1
+echo 'Sent the new recipe and executable digest.'
+if ! grep -qw 'lithra\.check' /proc/cmdline; then poweroff -f; fi

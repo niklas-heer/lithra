@@ -1,7 +1,50 @@
 <h1 align="center">Lithra</h1>
-<p align="center"><strong>Boot Linux. Rebuild the C compiler. Then rebuild the running system offline.</strong></p>
+<p align="center"><strong>Boot a Linux machine from one file. Edit it from the inside. Save a second machine.</strong></p>
 
-Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source. You can boot the result without a disk or network.
+Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [Forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source.
+
+## Make a machine that can make another
+
+Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge with Bubblewrap and downloads about 240 MiB. If you already built Forge, add `--offline`.
+
+```sh
+lithra pack -o ember
+./ember demo -o nova
+```
+
+[Ember](examples/ember.mr) boots in QEMU, rebuilds its C compiler and runtime library, then assembles [Nova](examples/nova.mr). Nova boots in a fresh VM, compiles a program that draws a triangle of stars and uses Ember’s recipe to reconstruct the original executable. Lithra compares every byte before saving `nova`. Both files can repeat the process.
+
+Copy either file to another x86-64 Linux host with `qemu-system-x86_64`. It includes Lithra, Morrow, Linux and the compiler. You can leave the build store, bootstrap archives and source checkout behind. Each guest uses 384 MiB of RAM and has no disk or network.
+
+### Change it from the inside
+
+```sh
+./ember fork -o studio
+```
+
+At the guest prompt, try a change and see it run.
+
+```sh
+sed -i 's/ember/studio/;s/Now try changing this line./Welcome to my studio./' machine.mr
+preview
+save
+```
+
+Use `vi machine.mr` for more edits. If compilation or startup fails, `preview` keeps the last working hostname and programs. Fix the recipe and try again. `save` sends the recipe and a BLAKE3 digest through a second serial port. Lithra checks the digest and repeats the two-boot test before creating the file. It refuses to overwrite an existing path. Only the recipe travels to the next machine. Other edits stay in RAM.
+
+You can also edit on the host.
+
+```sh
+./studio source > machine.mr
+vi machine.mr
+./studio fork -f machine.mr -o next
+./next check
+./next
+```
+
+The [machine record](src/lithra.mr) maps program names to C source. The guest compiles every entry and runs `start`, which must exit successfully within ten seconds. Recipes can contain up to 16 KiB and 32 programs. Use `lithra pack -f machine.mr -o custom` to pack directly from Forge. Run `./custom check` to test the first boot.
+
+**Use trusted files and recipes.** A machine is a native executable. Its digest detects damage and cannot authenticate the author. The guest rebuilds TinyCC from the included compiler and source. It reuses the Linux kernel, musl, BusyBox, Make and the static Lithra executable. The [full offline rebuild](#rebuild-the-kernel-inside-the-guest) covers the kernel and userspace.
 
 ## Build and boot the source system
 
@@ -231,6 +274,7 @@ Install [mise](https://mise.jdx.dev/), then run `mise install` in the checkout. 
 ```sh
 mise run check      # formatting, compilation, Clippy, nextest, doc tests
 mise run test       # tests only
+mise run test-machines  # offline QEMU round trip with a cached Forge build
 mise run build      # release binary at target/release/lithra
 mise run dev        # continuous compiler and Clippy feedback with Bacon
 mise run watch      # rerun all checks on every change with watchexec

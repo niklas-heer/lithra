@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+set -eu
+mkdir /tmp/build
+cd /tmp/build
+tar xzf /usr/src/tinycc.src --strip-components=1
+cp /usr/src/*.h .
+cd lib
+for f in libtcc1.c stdatomic.c atomic.S builtin.c alloca.S alloca-bt.S tcov.c va_list.c dsohandle.c; do
+    tcc -c "$f" -o "${f%.*}.o" -B.. -I..
+done
+tcc -ar rcs ../libtcc1.a libtcc1.o stdatomic.o atomic.o builtin.o alloca.o alloca-bt.o tcov.o va_list.o dsohandle.o
+cd ..
+tcc -B. -static -DCONFIG_TCC_STATIC -DONE_SOURCE=1 -o stage2 tcc.c
+./stage2 -B. -static -DCONFIG_TCC_STATIC -DONE_SOURCE=1 -o stage3 tcc.c
+cmp stage2 stage3
+cmp stage3 /usr/bin/tcc
+mkdir /usr/lib/tcc
+mv include libtcc1.a /usr/lib/tcc/
+mv stage3 /usr/bin/tcc

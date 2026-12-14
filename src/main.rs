@@ -6,6 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use lithra::{Plan, Store};
 
 mod boot;
+mod machine;
 
 /// Build and share native tools from typed Morrow recipes.
 #[derive(Parser)]
@@ -17,6 +18,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Turn Forge and a Morrow recipe into one bootable Linux executable.
+    Pack(machine::Pack),
     /// Boot an isolated Linux guest in QEMU without a disk or network.
     Boot(boot::Boot),
     /// List bundled packages and their build methods.
@@ -270,6 +273,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
 
 fn run(action: Action) -> Result<(), String> {
     match action {
+        Action::Pack(pack) => pack.run().map_err(|e| e.to_string())?,
         Action::Boot(boot) => boot.run()?,
         Action::List => println!("{}", lithra::catalog()?),
         Action::Plan { request, tree } => {
@@ -339,12 +343,19 @@ fn run(action: Action) -> Result<(), String> {
     Ok(())
 }
 
-fn main() -> ExitCode {
+fn dispatch() -> Result<(), String> {
+    if let Some(image) = machine::load().map_err(|e| e.to_string())? {
+        return machine::run(&image).map_err(|e| e.to_string());
+    }
     let Some(action) = Cli::parse().command else {
         println!("{}", lithra::version_line());
-        return ExitCode::SUCCESS;
+        return Ok(());
     };
-    if let Err(error) = run(action) {
+    run(action)
+}
+
+fn main() -> ExitCode {
+    if let Err(error) = dispatch() {
         eprintln!("lithra: {error}");
         return ExitCode::FAILURE;
     }

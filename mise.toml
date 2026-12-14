@@ -40,6 +40,29 @@ description = "Build the standalone Linux CLI for x86-64 hosts and guest images"
 env = { CC_x86_64_unknown_linux_musl = "clang", CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld" }
 run = "cargo build --locked --release --target x86_64-unknown-linux-musl"
 
+[tasks.test-machines]
+description = "Boot Ember and Nova from the local Forge cache and verify the round trip in QEMU"
+depends = ["build-static"]
+run = """
+set -eu
+mkdir -p scratch
+work=$(mktemp -d "$PWD/scratch/machines.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+target/x86_64-unknown-linux-musl/release/lithra pack --offline -o "$work/ember"
+cp examples/*.mr "$work/"
+cd "$work"
+./ember source | cmp - ember.mr
+./ember demo -o nova
+./nova source | cmp - nova.mr
+./nova fork -f ember.mr -o restored
+cmp ember restored
+sed 's/return 0;/return 1;/' ember.mr > broken.mr
+if ./ember fork -f broken.mr -o broken > failure.log 2>&1; then exit 1; fi
+grep -F 'LITHRA CHECK FAILED' failure.log
+test ! -e broken
+echo 'Verified both machines and rejected a failing startup program.'
+"""
+
 [tasks.clean]
 description = "Remove all local build output in target/"
 run = "cargo clean"

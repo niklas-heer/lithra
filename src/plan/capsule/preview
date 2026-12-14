@@ -1,0 +1,33 @@
+#!/bin/busybox sh
+# Keep the last working programs available if an edit fails.
+set -eu
+cd /root
+work=$(mktemp -d)
+old=$(hostname)
+trap 'hostname "$old"; rm -rf "$work"' EXIT
+machine prepare machine.mr "$work/next"
+cd "$work/next"
+if test "${1:-}" = --boot; then
+    cmp image /bin/machine
+    echo 'Rebuilt TinyCC, its runtime and this executable byte for byte.'
+fi
+rm image
+mkdir bin
+for src in apps/*.c; do
+    name=$(basename "$src" .c)
+    cc "$src" -o "bin/$name"
+done
+hostname -F hostname
+echo
+cat banner
+echo
+app=$(cat start)
+echo "$(hostname) > $app"
+cd /root
+PATH="$work/next/bin:/usr/bin:/bin" /bin/timeout 10 "$work/next/bin/$app"
+echo
+rm -rf /tmp/current
+mv "$work/next" /tmp/current
+cp /tmp/current/hostname /etc/hostname
+trap - EXIT
+rmdir "$work"

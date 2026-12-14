@@ -1,0 +1,12 @@
+import lithra
+
+pub pure fn machine() -> lithra.Machine {
+    lithra.Machine(
+        hostname: "ember",
+        banner: "EMBER  /  A computer in one file",
+        start: "hello",
+        apps: [
+            "hello": "#include <stdio.h>\nint main(void) { puts(\"I just rebuilt my compiler. Now try changing this line.\"); return 0; }",
+        ],
+    )
+}

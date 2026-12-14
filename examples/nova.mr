@@ -1,0 +1,12 @@
+import lithra
+
+pub pure fn machine() -> lithra.Machine {
+    lithra.Machine(
+        hostname: "nova",
+        banner: "NOVA  /  The next generation",
+        start: "stars",
+        apps: [
+            "stars": "#include <stdio.h>\nint main(void) { for (int y=0; y<16; ++y) { printf(\"%*s\", 16-y, \"\"); for (int x=0; x<=y; ++x) printf((x & ~y) ? \"  \" : \"* \"); puts(\"\"); } return 0; }",
+        ],
+    )
+}

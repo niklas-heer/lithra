@@ -74,7 +74,7 @@ impl Boot {
     }
 }
 
-fn run_vm(vm: &mut Command, check: bool, rebuild: bool) -> io::Result<()> {
+pub fn run_vm(vm: &mut Command, check: bool, rebuild: bool) -> io::Result<()> {
     if !check {
         let status = vm.status()?;
         return if status.success() {

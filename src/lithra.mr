@@ -61,3 +61,11 @@ pub record Package {
     build: Build,
     dependencies: List<String> = [],
 }
+
+/// Each entry maps an executable name to its C source.
+pub record Machine {
+    hostname: String,
+    banner: String,
+    start: String,
+    apps: Map<String, String>,
+}

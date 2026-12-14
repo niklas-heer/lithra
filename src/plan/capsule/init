@@ -1,0 +1,28 @@
+#!/bin/busybox sh
+export PATH=/usr/bin:/bin HOME=/root TERM=linux
+/bin/busybox --install -s /bin
+set -eu
+trap 'echo LITHRA CHECK FAILED; poweroff -f' EXIT
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+cd /root
+echo "Lithra  /  Linux $(uname -r)  /  $(uname -m)"
+bootstrap
+preview --boot
+if grep -qw 'lithra\.check' /proc/cmdline; then
+    if test -f next.mr; then save next.mr; fi
+    echo 'LITHRA CHECK PASSED'
+else
+    echo 'Edit with vi machine.mr, then type preview to try it here.'
+    if grep -qw 'lithra\.fork' /proc/cmdline; then
+        echo 'Type save to boot the new machine, or exit to discard your edits.'
+    else
+        echo 'Type exit to shut down and discard your edits.'
+        echo 'To keep edits, launch with fork -o <new-file>.'
+    fi
+    export PATH="$PATH:/tmp/current/bin"
+    setsid cttyhack /bin/sh -i || true
+fi
+trap - EXIT
+poweroff -f
