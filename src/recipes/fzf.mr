@@ -1,5 +1,16 @@
 import lithra
 
 pub pure fn package() -> lithra.Package {
-    lithra.Package(name: "fzf", version: "0.75.0")
+    let version = "0.75.0"
+    let source = lithra.Module(
+        url: f"https://codeload.github.com/junegunn/fzf/tar.gz/refs/tags/v{version}",
+        sha256: "sha256-Fl9uDBuboII0YjNoHj8dE3Tjf5/Twde23+CWWauJP6o=",
+        binary: "fzf",
+        ldflags: f"-s -w -X main.version={version} -X main.revision=release",
+    )
+    lithra.Package(
+        name: "fzf",
+        version,
+        build: lithra.Build::Go(source),
+    )
 }

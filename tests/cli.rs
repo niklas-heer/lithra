@@ -58,7 +58,10 @@ fn ripgrep_pins_pcre2_and_can_disable_it() {
     assert_eq!(rg["name"], "ripgrep");
     assert_eq!(rg["version"], "15.2.0");
     assert_eq!(rg["dependencies"], serde_json::json!(["pcre2"]));
-    assert_eq!(rg["flags"]["withPCRE2"], true);
+    assert_eq!(
+        rg["build"]["Cargo"]["features"],
+        serde_json::json!(["pcre2"])
+    );
 
     let minimal = lithra(&["plan", "ripgrep", "--options", r#"{"pcre2":false}"#]);
     let plan: serde_json::Value = serde_json::from_slice(&minimal.stdout).unwrap();
@@ -66,7 +69,7 @@ fn ripgrep_pins_pcre2_and_can_disable_it() {
     let rg = &plan["packages"][0];
     assert_eq!(rg["name"], "ripgrep");
     assert_eq!(rg["dependencies"], serde_json::json!([]));
-    assert_eq!(rg["flags"]["withPCRE2"], false);
+    assert_eq!(rg["build"]["Cargo"]["features"], serde_json::json!([]));
 }
 
 #[test]
@@ -111,21 +114,6 @@ fn rejects_unknown_options_before_installation() {
     );
 }
 
-#[cfg(unix)]
-#[test]
-fn sends_the_printed_plan_as_one_data_argument_and_propagates_nix_failures() {
-    let output = lithra(&["install", "ripgrep", "-o", "a local link"]);
-    assert!(output.status.success(), "{output:?}");
-    let planned = lithra(&["plan", "ripgrep"]);
-    assert_eq!(
-        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
-        serde_json::from_slice::<serde_json::Value>(&planned.stdout).unwrap()
-    );
-    let failed = lithra(&["install", "ripgrep", "-o", "fail"]);
-    assert_eq!(failed.status.code(), Some(1));
-    assert!(String::from_utf8(failed.stderr).unwrap().contains("43"));
-}
-
 #[test]
 fn toolbox_resolves_source_recipes_and_overrides_only_reachable_packages() {
     let default = lithra(&["plan", "toolbox"]);
@@ -136,7 +124,7 @@ fn toolbox_resolves_source_recipes_and_overrides_only_reachable_packages() {
         .filter(|p| p["build"]["Configure"].is_object())
         .map(|p| p["name"].as_str().unwrap())
         .collect();
-    assert_eq!(sources, ["oniguruma", "jq"]);
+    assert_eq!(sources, ["pcre2", "oniguruma", "jq"]);
     assert_eq!(packages.last().unwrap()["build"], "Toolkit");
 
     let edited = lithra(&[
@@ -189,12 +177,12 @@ fn catalog_and_tree_distinguish_build_methods_and_shared_inputs() {
     assert!(list.contains("toolbox 1  [toolkit]"));
     let output = lithra(&["plan", "root", "--tree", "--recipes", "tests/fixtures"]);
     let tree = String::from_utf8(output.stdout).unwrap();
-    assert!(tree.contains("│   └── leaf 1  [nixpkgs]"));
-    assert!(tree.contains("└── leaf 1  [nixpkgs] (shared)"));
+    assert!(tree.contains("│   └── leaf 1  [source]"));
+    assert!(tree.contains("└── leaf 1  [source] (shared)"));
 }
 
 #[test]
-fn invalid_sources_and_ambiguous_edits_fail_before_nix() {
+fn invalid_sources_and_ambiguous_edits_fail_before_building() {
     for (args, reason) in [
         (
             vec![
@@ -248,33 +236,4 @@ fn invalid_sources_and_ambiguous_edits_fail_before_nix() {
         let err = String::from_utf8(output.stderr).unwrap();
         assert!(err.contains(reason), "{err}");
     }
-}
-
-#[test]
-fn exported_nix_carries_exact_plan_without_interpolating_recipe_content() {
-    let flag = r#"--enable-test='' ${builtins.abort "should stay data"}"#;
-    let options = serde_json::json!({"flag": flag}).to_string();
-    let args = [
-        "archive",
-        "--recipes",
-        "tests/fixtures",
-        "--options",
-        &options,
-    ];
-    let expected = lithra(&[&["plan"][..], &args].concat());
-    let exported = lithra(&[&["export"][..], &args].concat());
-    let text = String::from_utf8(exported.stdout).unwrap();
-    let (_, body) = text.split_once("let planJSON = ''\n").unwrap();
-    let (json, adapter) = body.split_once("\n'';\n").unwrap();
-    assert!(!json.contains("${") && !json.contains("''"));
-    assert!(adapter.contains(include_str!("../src/build.nix")));
-    let actual: serde_json::Value = serde_json::from_str(json).unwrap();
-    assert_eq!(
-        actual["packages"][0]["build"]["Configure"]["configure"][0],
-        flag
-    );
-    assert_eq!(
-        actual,
-        serde_json::from_slice::<serde_json::Value>(&expected.stdout).unwrap()
-    );
 }

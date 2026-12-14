@@ -7,3 +7,5 @@
 /mise.*.local.toml
 .DS_Store
 /result
+
+/.lithra/

@@ -1,5 +1,16 @@
 import lithra
 
 pub pure fn package() -> lithra.Package {
-    lithra.Package(name: "bat", version: "0.26.1")
+    let version = "0.26.1"
+    let source = lithra.Crate(
+        url: f"https://codeload.github.com/sharkdp/bat/tar.gz/refs/tags/v{version}",
+        sha256: "sha256-RHTeh+CElT7vwRIM+QWnn3K7v4UJHjDPN8khTq/Kqck=",
+        binary: "bat",
+        features: ["vendored-libgit2"],
+    )
+    lithra.Package(
+        name: "bat",
+        version,
+        build: lithra.Build::Cargo(source),
+    )
 }

@@ -1,5 +1,15 @@
 import lithra
 
 pub pure fn package() -> lithra.Package {
-    lithra.Package(name: "fd", version: "10.5.2")
+    let version = "10.5.2"
+    let source = lithra.Crate(
+        url: f"https://codeload.github.com/sharkdp/fd/tar.gz/refs/tags/v{version}",
+        sha256: "sha256-iZG2UEysM8AFKAUGIt/j8qDbG+Gm+vmfabRtGo9zfcU=",
+        binary: "fd",
+    )
+    lithra.Package(
+        name: "fd",
+        version,
+        build: lithra.Build::Cargo(source),
+    )
 }

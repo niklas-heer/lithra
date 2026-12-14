@@ -1,0 +1,317 @@
+//! Exercise the real CLI with a local release archive and a stand-in for curl.
+use base64::{Engine, engine::general_purpose::STANDARD};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use sha2::{Digest, Sha256};
+use std::{
+    fs, io,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::{Command, Output},
+};
+use tempfile::TempDir;
+
+struct Project(TempDir);
+
+impl Project {
+    fn new() -> io::Result<Self> {
+        let project = Self(tempfile::tempdir()?);
+        let mut tar = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
+        let mut header = tar::Header::new_gnu();
+        let configure = br#"#!/bin/sh
+set -eu
+if [ "$1" = fail ]; then echo "intentional failure" >&2; exit 42; fi
+printf '%s\n' "$1" > message
+for option in "$@"; do
+  case "$option" in --prefix=*) prefix=${option#--prefix=} ;; esac
+done
+printf 'prefix := %s\n' "$prefix" > Makefile
+cat >> Makefile <<'MAKE'
+all:
+	@echo built
+install:
+	mkdir -p "$(DESTDIR)$(prefix)/bin"
+	printf '%s\n' '#!/bin/sh' 'cat "$$LITHRA_ROOT/bin/message"' > "$(DESTDIR)$(prefix)/bin/demo"
+	chmod +x "$(DESTDIR)$(prefix)/bin/demo"
+	cp message "$(DESTDIR)$(prefix)/bin/message"
+MAKE
+"#;
+        header.set_mode(0o755);
+        header.set_size(u64::try_from(configure.len()).map_err(io::Error::other)?);
+        header.set_cksum();
+        tar.append_data(&mut header, "demo/configure", configure.as_slice())?;
+        let notice = b"demo terms";
+        header.set_size(u64::try_from(notice.len()).map_err(io::Error::other)?);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "demo/LICENSE", notice.as_slice())?;
+        let data = tar.into_inner()?.finish()?;
+        let hash = STANDARD.encode(Sha256::digest(&data));
+        fs::write(project.path("source.tar.gz"), data)?;
+        fs::write(
+            project.path("archive.mr"),
+            include_str!("fixtures/archive.mr")
+                .replace("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", &hash),
+        )?;
+        fs::write(
+            project.path("kit.mr"),
+            r#"import lithra
+pub pure fn package() -> lithra.Package {
+    lithra.Package(name: "kit", version: "1", build: lithra.Build::Toolkit, dependencies: ["archive"])
+}"#,
+        )?;
+        fs::write(
+            project.path("curl"),
+            r#"#!/bin/sh
+set -eu
+while [ "$1" != "--output" ]; do shift; done
+cp source.tar.gz "$2"
+"#,
+        )?;
+        fs::set_permissions(project.path("curl"), fs::Permissions::from_mode(0o755))?;
+        Ok(project)
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+    fn command(&self, args: &[&str]) -> Command {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lithra"));
+        cmd.current_dir(self.0.path())
+            .args(args)
+            .env("HOME", self.0.path())
+            .env("PATH", format!("{}:/usr/bin:/bin", self.0.path().display()));
+        cmd
+    }
+    fn ok(&self, args: &[&str]) -> io::Result<Output> {
+        let o = self.command(args).output()?;
+        if !o.status.success() {
+            return Err(io::Error::other(format!(
+                "{args:?}: {}",
+                String::from_utf8_lossy(&o.stderr)
+            )));
+        }
+        Ok(o)
+    }
+    fn fails(&self, args: &[&str], reason: &str) -> io::Result<()> {
+        let o = self.command(args).output()?;
+        let err = String::from_utf8_lossy(&o.stderr);
+        if o.status.success() || !err.contains(reason) {
+            return Err(io::Error::other(format!(
+                "{args:?}: expected failure containing {reason:?}, got {err}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+const INSTALL: &[&str] = &["install", "kit", "--recipes", "."];
+
+#[test]
+fn build_run_export_and_restore_offline() {
+    let p = Project::new().unwrap();
+    p.fails(
+        &[INSTALL, &["--offline"]].concat(),
+        "offline: missing source",
+    )
+    .unwrap();
+    let result = p
+        .ok(&["run", "kit", "--recipes", ".", "--", "demo"])
+        .unwrap();
+    assert_eq!(result.stdout, b"--disable-doc\n");
+    assert!(!p.path("result").is_symlink());
+    fs::remove_file(p.path("source.tar.gz")).unwrap();
+    let exported = p
+        .ok(&[
+            "export",
+            "kit",
+            "--recipes",
+            ".",
+            "--offline",
+            "-o",
+            "kit.tar.gz",
+        ])
+        .unwrap();
+    assert!(String::from_utf8_lossy(&exported.stderr).contains("reuse  kit"));
+    let file = fs::File::open(p.path("kit.tar.gz")).unwrap();
+    tar::Archive::new(GzDecoder::new(file))
+        .unpack(p.path("unpacked"))
+        .unwrap();
+    assert_eq!(
+        fs::read(p.path("unpacked/share/lithra/licenses/archive/LICENSE")).unwrap(),
+        b"demo terms"
+    );
+    let status = Command::new(p.path("unpacked/bin/demo"))
+        .env("LITHRA_ROOT", p.path("unpacked"))
+        .output()
+        .unwrap();
+    assert_eq!(status.stdout, result.stdout);
+    let planned = p.ok(&["plan", "kit", "--recipes", "."]).unwrap();
+    let saved = "unpacked/share/lithra/plan.json";
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&fs::read(p.path(saved)).unwrap()).unwrap(),
+        serde_json::from_slice::<serde_json::Value>(&planned.stdout).unwrap()
+    );
+    fs::remove_file(p.path("archive.mr")).unwrap();
+    let restored = p
+        .command(&["restore", saved, "--offline"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    assert!(restored.status.success(), "{restored:?}");
+    assert_eq!(
+        fs::read(p.path("result/bin/message")).unwrap(),
+        result.stdout
+    );
+}
+
+#[test]
+fn failed_changes_preserve_active_and_previous_outputs() {
+    let p = Project::new().unwrap();
+    p.ok(INSTALL).unwrap();
+    let first = fs::read_link(p.path("result")).unwrap();
+    let edit = [
+        INSTALL,
+        &["--offline", "--set", r#"archive.flag="--two words""#],
+    ]
+    .concat();
+    p.ok(&edit).unwrap();
+    let second = fs::read_link(p.path("result")).unwrap();
+    assert_ne!(first, second);
+    assert_eq!(
+        fs::read(second.join("bin/message")).unwrap(),
+        b"--two words\n"
+    );
+    p.ok(&edit).unwrap();
+    p.fails(
+        &[INSTALL, &["--set", r#"archive.flag="fail""#]].concat(),
+        "intentional failure",
+    )
+    .unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), second);
+    p.ok(&["rollback"]).unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), first);
+    p.ok(&["rollback"]).unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), second);
+    fs::write(first.join("bin/demo"), "tampered").unwrap();
+    p.fails(&["rollback"], "damaged").unwrap();
+    p.fails(INSTALL, "damaged").unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), second);
+}
+
+#[test]
+fn rejects_bad_hashes_and_preserves_unmanaged_files() {
+    let p = Project::new().unwrap();
+    fs::write(p.path("result"), "mine").unwrap();
+    p.fails(
+        &[
+            INSTALL,
+            &[
+                "--set",
+                r#"archive.hash="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=""#,
+            ],
+        ]
+        .concat(),
+        "SHA-256 mismatch",
+    )
+    .unwrap();
+    assert_eq!(fs::read_dir(p.path(".lithra/store")).unwrap().count(), 0);
+    p.fails(INSTALL, "refusing to replace").unwrap();
+    assert_eq!(fs::read(p.path("result")).unwrap(), b"mine");
+    p.fails(
+        &["export", "kit", "--recipes", ".", "-o", "result"],
+        "exist",
+    )
+    .unwrap();
+    assert_eq!(fs::read(p.path("result")).unwrap(), b"mine");
+}
+
+#[test]
+fn rejects_unreachable_and_unsafe_plan_entries_before_building() {
+    let p = Project::new().unwrap();
+    let json = p.ok(&["plan", "kit", "--recipes", "."]).unwrap();
+    let mut plan: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    plan["root"] = "archive".into();
+    let save = |plan: &serde_json::Value| fs::write(p.path("bad.json"), plan.to_string());
+    save(&plan).unwrap();
+    p.fails(&["restore", "bad.json"], "unreachable").unwrap();
+    plan["packages"][0]["name"] = "../outside".into();
+    save(&plan).unwrap();
+    p.fails(&["restore", "bad.json"], "invalid package name")
+        .unwrap();
+    assert_eq!(
+        fs::read_dir(p.path(".lithra/downloads")).unwrap().count(),
+        0
+    );
+    assert!(!p.path("result").exists());
+}
+
+#[test]
+fn concurrent_installs_publish_one_output_and_detect_archive_damage() {
+    use std::process::Stdio;
+    let p = Project::new().unwrap();
+    let a = p
+        .command(INSTALL)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let b = p.ok(INSTALL).unwrap();
+    let a = a.wait_with_output().unwrap();
+    assert!(a.status.success(), "{a:?}");
+    assert_eq!(a.stdout, b.stdout);
+    assert_eq!(fs::read_dir(p.path(".lithra/store")).unwrap().count(), 2);
+    let downloads = fs::read_dir(p.path(".lithra/downloads"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(downloads, b"corrupt").unwrap();
+    p.fails(
+        &[INSTALL, &["--offline", "--set", r#"archive.flag="--new""#]].concat(),
+        "SHA-256 mismatch",
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read(p.path("result/bin/message")).unwrap(),
+        b"--disable-doc\n"
+    );
+}
+
+#[test]
+fn toolkit_rejects_duplicate_executables() {
+    let p = Project::new().unwrap();
+    let json = p.ok(&["plan", "kit", "--recipes", "."]).unwrap();
+    let mut plan: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let mut other = plan["packages"][0].clone();
+    other["name"] = "other".into();
+    plan["packages"][1]["dependencies"] = serde_json::json!(["archive", "other"]);
+    plan["packages"].as_array_mut().unwrap().insert(1, other);
+    fs::write(p.path("collision.json"), plan.to_string()).unwrap();
+    p.fails(&["restore", "collision.json"], "toolkit collision")
+        .unwrap();
+    assert!(!p.path("result").is_symlink());
+}
+
+#[test]
+fn refuses_writes_through_an_active_link() {
+    let p = Project::new().unwrap();
+    p.ok(INSTALL).unwrap();
+    p.fails(
+        &[INSTALL, &["-o", "result/nested"]].concat(),
+        "inside the package store",
+    )
+    .unwrap();
+    p.fails(
+        &[
+            "export",
+            "kit",
+            "--recipes",
+            ".",
+            "-o",
+            "result/bin/kit.tar.gz",
+        ],
+        "inside the package store",
+    )
+    .unwrap();
+    p.ok(INSTALL).unwrap();
+}

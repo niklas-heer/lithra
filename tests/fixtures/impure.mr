@@ -3,5 +3,5 @@ import lithra
 pub extern fn version() -> String
 
 pub fn package() -> lithra.Package {
-    lithra.Package(name: "impure", version: version())
+    lithra.Package(build: lithra.Build::Toolkit, name: "impure", version: version())
 }

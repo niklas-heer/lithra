@@ -5,17 +5,30 @@ pub record Source {
     configure: List<String> = [],
 }
 
+pub record Crate {
+    url: String,
+    sha256: String,
+    binary: String,
+    features: List<String> = [],
+}
+
+pub record Module {
+    url: String,
+    sha256: String,
+    binary: String,
+    ldflags: String = "",
+}
+
 pub enum Build {
-    Nixpkgs,
     Configure(Source),
+    Cargo(Crate),
+    Go(Module),
     Toolkit,
 }
 
-/// Dependencies are named override inputs, build inputs or toolkit members.
 pub record Package {
     name: String,
     version: String,
+    build: Build,
     dependencies: List<String> = [],
-    flags: Map<String, Bool> = [:],
-    build: Build = Build::Nixpkgs,
 }

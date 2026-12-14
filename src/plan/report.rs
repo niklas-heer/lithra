@@ -7,7 +7,8 @@ impl Package {
     fn label(&self) -> String {
         let kind = match self.build {
             Build::Configure(_) => "source",
-            Build::Nixpkgs => "nixpkgs",
+            Build::Cargo(_) => "cargo",
+            Build::Go(_) => "go",
             Build::Toolkit => "toolkit",
         };
         format!("{} {}  [{kind}]", self.name, self.version)
@@ -106,11 +107,16 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
 
     field(lines, "version", &old.version, &new.version);
     field(lines, "dependencies", &old.dependencies, &new.dependencies);
-    field(lines, "flags", &old.flags, &new.flags);
+
     if let (Build::Configure(a), Build::Configure(b)) = (&old.build, &new.build) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
         field(lines, "configure", &a.configure, &b.configure);
+    } else if let (Build::Cargo(a), Build::Cargo(b)) = (&old.build, &new.build) {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "binary", &a.binary, &b.binary);
+        field(lines, "features", &a.features, &b.features);
     } else {
         field(lines, "build", &old.build, &new.build);
     }

@@ -1,5 +1,8 @@
 import lithra
 
 pub pure fn package() -> lithra.Package {
-    lithra.Package(name: "leaf", version: "1")
+    lithra.Package(build: lithra.Build::Configure(lithra.Source(
+        url: "https://example.org/leaf.tar.gz",
+        sha256: "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    )), name: "leaf", version: "1")
 }

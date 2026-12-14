@@ -1,11 +1,11 @@
 <h1 align="center">Lithra</h1>
-<p align="center"><strong>Build a toolbox. See what changes. Share it as one file.</strong></p>
+<p align="center"><strong>Build a toolbox from source. Change one option. Roll back offline.</strong></p>
 
-Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into a build plan. Inspect the plan offline, change a dependency's options, then send a teammate a single Nix file they can build without Lithra.
+Lithra builds command-line tools from typed [Morrow](https://morrow-lang.org/) recipes. It keeps packages in your project and can export a single archive that runs on a compatible machine. You need no Nix installation, daemon or root access.
 
-## Try it in a minute
+## Try it
 
-Build the CLI with Rust 1.97.1. Only installation and building an exported file require Nix.
+Build the CLI with Rust 1.97.1 on a Unix host. You can inspect the recipes offline once you have the CLI.
 
 ```sh
 cargo build --release --locked
@@ -16,16 +16,35 @@ lithra plan toolbox --tree
 
 ```text
 toolbox 1  [toolkit]
-├── fd 10.5.2  [nixpkgs]
-├── ripgrep 15.2.0  [nixpkgs]
-│   └── pcre2 10.49  [nixpkgs]
+├── fd 10.5.2  [cargo]
+├── ripgrep 15.2.0  [cargo]
+│   └── pcre2 10.49  [source]
 ├── jq 1.8.2  [source]
 │   └── oniguruma 6.9.10  [source]
-├── bat 0.26.1  [nixpkgs]
-└── fzf 0.75.0  [nixpkgs]
+├── bat 0.26.1  [cargo]
+└── fzf 0.75.0  [go]
 ```
 
-Remove regular expression support from jq. See which recipes that affects before downloading anything.
+The first build downloads and compiles source. For the full toolbox, install curl, a C/C++ toolchain, make, pkg-config, Rust with Cargo, Go and zlib development files. The full build has been tested on x86-64 Linux.
+
+Start with jq alone. `run` builds the selected package and runs one of its executables. It sets `LITHRA_ROOT` and prepends the package’s bin directory to PATH for that process.
+
+```sh
+lithra run jq -- jq -n '"lithra" | test("^lith")'
+# true
+```
+
+Install all five tools. Lithra reuses the jq build. Ask jq to inspect its own build plan.
+
+```sh
+lithra install toolbox
+./result/bin/jq -r '.packages[] | select(.name == "jq") | .dependencies[]' result/share/lithra/plan.json
+# oniguruma
+```
+
+## Change one option and roll back
+
+Preview the effect of removing regular expressions from [jq](src/recipes/jq.mr).
 
 ```sh
 lithra diff toolbox --set jq.regex=false
@@ -39,56 +58,53 @@ lithra diff toolbox --set jq.regex=false
 ~ toolbox (via jq)
 ```
 
-The [jq recipe](src/recipes/jq.mr) changes the library and build argument together. The toolkit changes because it includes jq. The tree and diff cover explicit recipe inputs. Other packages from nixpkgs may still use the same library internally.
-
-## Let jq inspect its own build
-
-With `nix-build` on your PATH, install the default toolbox and ask its copy of jq which packages Lithra builds from source.
+After the first build, try the change offline. The other four tools keep their cached builds.
 
 ```sh
-lithra install toolbox
-./result/bin/jq -r '.packages[] | select(.build | type == "object") | .name' result/share/lithra/plan.json
-# oniguruma
-# jq
+lithra install toolbox --offline --set jq.regex=false
+./result/bin/jq -n '"lithra" | test("^lith")'  # reports missing regex support
+lithra rollback
+./result/bin/jq -n '"lithra" | test("^lith")'  # true
 ```
 
-Try a second configuration alongside the first. The default jq returns `true`. The smaller variant reports that regular expression support is unavailable.
-
-```sh
-lithra install toolbox --set jq.regex=false -o minimal
-./result/bin/jq -n '"lithra" | test("^lith")'
-./minimal/bin/jq -n '"lithra" | test("^lith")'
-```
-
-Each installation creates a local Nix result link. Your shell profile and system packages stay unchanged.
+Lithra switches the local `result` symlink only after a successful build. Rollback swaps the current and previous installations. Use `-o NAME` with both commands to manage a separate link. Your shell profile stays unchanged.
 
 ## Share a build
 
 ```sh
-lithra export toolbox --set toolbox.interactive=false > toolbox.nix
-nix-build toolbox.nix -o shared
+lithra export toolbox -o toolbox.tar.gz
+mkdir unpacked
+tar -xzf toolbox.tar.gz -C unpacked
+./unpacked/bin/rg --version
 ```
 
-Send just `toolbox.nix`. It includes the resolved plan, source hashes, pinned nixpkgs revision and build instructions. The recipient needs Nix and access to any missing inputs. Nix builds for the recipient's platform. Review recipes, exported files and upstream sources before building. Keep secrets out of the plan.
+The recipient needs a compatible OS, CPU and runtime libraries. The archive includes binaries, available manual pages, the resolved plan and top-level upstream license files for the explicit packages. Lithra prints a SHA-256 digest and refuses to overwrite an existing archive.
 
-## Write or customize a recipe
-
-- [Source builds](src/recipes/oniguruma.mr) use `Build::Configure`. Supply an HTTPS release archive, its SHA-256 hash in SRI format and any configure arguments. The archive must ship a configure script and support make and make install. Nix checks the hash and runs upstream build code.
-- [Nixpkgs recipes](src/recipes/ripgrep.mr) select a top-level package by name. Dependencies and Boolean flags become override arguments. The version must match the pinned snapshot.
-- [Toolkits](src/recipes/toolbox.mr) combine the executables and manual pages of their direct dependencies. Each toolkit includes its plan at `share/lithra/plan.json`.
-
-Each `NAME.mr` imports the provided [lithra module](src/lithra.mr) and exports a pure `package` function. Use `--recipes DIR` to replace the bundled catalog with a trusted directory. Rust loads only reachable recipes, rejects cycles and limits a plan to 256 packages and 64 levels.
-
-Run `lithra plan toolbox` for JSON. Repeat `--set package.key=JSON` to edit several options. A shared package has one configuration throughout the plan. Unknown fields, duplicate edits and edits to packages outside the graph fail. The root also accepts `--options '{"json":false}'` in place of its own `--set` arguments.
-
-By default, `diff` compares the selected catalog's defaults with your edits. Use `--from-options` to set the baseline root options or `--from-recipes` to compare two directories.
+To rebuild from a saved plan, use Lithra on the destination machine. Restore validates the graph and uses the pinned source URLs and hashes in the JSON file. It can run without the original recipes.
 
 ```sh
-lithra diff ripgrep --options '{"pcre2":false}'
-lithra diff toolbox --from-recipes src/recipes --recipes ./my-recipes
+lithra plan toolbox --set toolbox.interactive=false > tools.json
+lithra restore tools.json -o small
 ```
 
-Read the design decisions on [planning](decisions/2026-12-14_101256761_plan-packages-with-morrow.md) and [source builds](decisions/2026-12-14_103323092_build-packages-from-pinned-source-archives.md).
+## How builds work
+
+Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `package` function. Morrow checks options before the build. Rust resolves reachable recipes, rejects cycles and limits the graph to 256 packages and 64 levels.
+
+| Recipe | What Lithra runs |
+| --- | --- |
+| [Configure](src/recipes/oniguruma.mr) | The archive’s configure script with static libraries enabled, then make and a staged install with DESTDIR |
+| [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
+| [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
+| [Toolkit](src/recipes/toolbox.mr) | Combines executables and manual pages from direct inputs and rejects file collisions |
+
+Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JSON` to edit several inputs. Each package has one configuration per plan. The root also accepts `--options '{"json":false}'` in place of its own `--set` arguments. Use `diff --from-options` or `diff --from-recipes` to change the baseline.
+
+The project’s `.lithra` store keeps verified archives and completed builds. Lithra keys each build by its resolved recipes, dependency output hashes, builder version, OS and CPU architecture. It checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store, for example after changing compilers. Keep the store in place while using its links.
+
+**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extracting single-directory tar.gz archives. Upstream code runs with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
+
+See the [local store decision](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) for the tradeoffs.
 
 ## Development
 

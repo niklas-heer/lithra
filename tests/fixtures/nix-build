@@ -1,6 +1,0 @@
-#!/bin/sh
-# Offline stand-in. Preserve argument boundaries and expose exactly what Nix receives.
-set -eu
-[ "$#" = 7 ] && [ "$1" = --expr ] && [ "$3" = --argstr ] && [ "$4" = planJSON ] && [ "$6" = --out-link ] || exit 42
-[ "$7" = "a local link" ] || exit 43
-printf '%s\n' "$5"

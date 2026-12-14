@@ -1,5 +1,5 @@
 import lithra
 
 pub pure fn package() -> lithra.Package {
-    lithra.Package(name: "middle", version: "1", dependencies: ["leaf"])
+    lithra.Package(build: lithra.Build::Toolkit, name: "middle", version: "1", dependencies: ["leaf"])
 }

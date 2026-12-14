@@ -9,6 +9,11 @@ repository = "https://github.com/niklas-heer/lithra"
 publish = false
 
 [dependencies]
+base64 = "0.22.1"
+flate2 = "1"
+sha2 = { version = "0.11", default-features = false }
+tar = { version = "0.4.46", default-features = false }
+tempfile = "3.27"
 clap = { version = "4.6.7", features = ["derive"] }
 morrow-lang = { version = "1.4.0", default-features = false, features = ["strict-config"] }
 serde = { version = "1", features = ["derive"] }

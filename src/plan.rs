@@ -6,6 +6,7 @@ use std::{
     path::Path,
 };
 
+use base64::{Engine, engine::general_purpose::STANDARD};
 use morrow::{
     CompileOptions, Limits, SourceSet,
     config::{ComposeOptions, ConfigLayer, ConfigProgram},
@@ -17,22 +18,10 @@ const EXPORT: &str = "package";
 const MAX_DEPTH: usize = 64;
 const MAX_PACKAGES: usize = 256;
 
-#[derive(Serialize)]
-struct Pin {
-    rev: &'static str,
-    sha256: &'static str,
-}
-
-// Hash the unpacked GitHub archive. Nix channel snapshots add release metadata.
-const NIXPKGS: Pin = Pin {
-    rev: "d5cc6833999746cffdfe0598f7bc801a57b887a9",
-    sha256: "sha256-Wpz/7x/YWnDIBu7yj6ixe8j6fIMsidd9Y+o1PqPF3iM=",
-};
-
-#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 enum Build {
-    #[default]
-    Nixpkgs,
+    Cargo(Crate),
+    Go(Module),
     Configure(Source),
     Toolkit,
 }
@@ -45,27 +34,53 @@ struct Source {
     configure: Vec<String>,
 }
 
-impl Source {
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Crate {
+    url: String,
+    sha256: String,
+    binary: String,
+    features: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Module {
+    url: String,
+    sha256: String,
+    binary: String,
+    ldflags: String,
+}
+
+impl Build {
+    fn archive(&self) -> Option<(&str, &str)> {
+        let (url, hash) = match self {
+            Self::Configure(s) => (&s.url, &s.sha256),
+            Self::Cargo(s) => (&s.url, &s.sha256),
+            Self::Go(s) => (&s.url, &s.sha256),
+            Self::Toolkit => return None,
+        };
+        Some((url, hash))
+    }
+
     fn validate(&self) -> Result<(), String> {
-        let host = self
-            .url
-            .strip_prefix("https://")
-            .and_then(|s| s.split_once('/'));
+        if let Self::Cargo(Crate { binary, .. }) | Self::Go(Module { binary, .. }) = self
+            && !valid_name(binary)
+        {
+            return Err(format!("invalid executable name {binary:?}"));
+        }
+        let Some((url, hash)) = self.archive() else {
+            return Ok(());
+        };
+        let host = url.strip_prefix("https://").and_then(|s| s.split_once('/'));
         if !matches!(host, Some((name, path)) if !name.is_empty() && !name.contains('@') && !path.is_empty())
-            || self.url.contains(char::is_whitespace)
+            || url.contains(char::is_whitespace)
         {
             return Err("expected an HTTPS archive URL without credentials".into());
         }
-        // SHA-256 encodes as 43 base64 digits and one padding character.
-        let digest = self
-            .sha256
-            .strip_prefix("sha256-")
-            .and_then(|s| s.strip_suffix('='));
-        if !digest.is_some_and(|s| {
-            s.len() == 43
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
-                && s.ends_with(|c| "AEIMQUYcgkosw048".contains(c))
+
+        if !hash.strip_prefix("sha256-").is_some_and(|s| {
+            s.len() == 44 && STANDARD.decode(s).is_ok_and(|bytes| bytes.len() == 32)
         }) {
             return Err("expected a SHA-256 hash in sha256-<base64> format".into());
         }
@@ -79,15 +94,14 @@ struct Package {
     name: String,
     version: String,
     dependencies: Vec<String>,
-    flags: BTreeMap<String, bool>,
-    #[serde(default)]
     build: Build,
 }
 
 /// A closed, dependency-ordered set of recipe outputs for one installation.
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Plan {
-    nixpkgs: Pin,
+    format: u32,
     root: String,
     packages: Vec<Package>,
 }
@@ -120,7 +134,7 @@ impl Plan {
         settings: &BTreeMap<&str, String>,
     ) -> Result<Self, String> {
         let mut plan = Self {
-            nixpkgs: NIXPKGS,
+            format: 1,
             root: root.into(),
             packages: Vec::new(),
         };
@@ -162,7 +176,7 @@ impl Plan {
             .map_err(|e| format!("{}: {e}", path.join(" -> ")))?;
         let mut seen = BTreeSet::new();
         for dependency in &pkg.dependencies {
-            if !seen.insert(dependency) || pkg.flags.contains_key(dependency) {
+            if !seen.insert(dependency) {
                 return Err(format!("{name}: duplicate argument {dependency:?}"));
             }
             self.visit(dependency, recipes, settings, path)?;
@@ -236,22 +250,30 @@ fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result
         .map_err(|e| e.to_string())?;
     let pkg: Package =
         serde_json::from_str(&output).map_err(|e| format!("invalid package: {e}"))?;
-    if pkg.name != name || pkg.version.is_empty() {
+    if pkg.name != name {
         return Err(format!(
             "expected {name} with a version, got {:?} {:?}",
             pkg.name, pkg.version
         ));
     }
-    if pkg.build != Build::Nixpkgs && !pkg.flags.is_empty() {
-        return Err("only nixpkgs recipes accept override flags".into());
-    }
-    match &pkg.build {
-        Build::Configure(archive) => archive.validate()?,
-        Build::Toolkit if pkg.dependencies.is_empty() => return Err("empty toolkit".into()),
-        _ => {}
-    }
+    pkg.validate()?;
     Ok(pkg)
 }
 
 mod report;
 pub use report::catalog;
+
+impl Package {
+    fn validate(&self) -> Result<(), String> {
+        if !valid_name(&self.name) || self.version.is_empty() {
+            return Err(format!("invalid package name or version: {:?}", self.name));
+        }
+        if self.build == Build::Toolkit && self.dependencies.is_empty() {
+            return Err("empty toolkit".into());
+        }
+        self.build.validate()
+    }
+}
+
+mod native;
+pub use native::Store;
