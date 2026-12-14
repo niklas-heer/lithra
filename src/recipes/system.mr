@@ -8,236 +8,278 @@ pub record Options {
 pub pure fn package(options: Options) -> lithra.Package {
     let mut inputs = [kernel(), shell()]
     if options.toolbox {
-        inputs.push(jq())
-        inputs.push(musl())
-        inputs.push(oniguruma())
-        inputs.push(fd())
-        inputs.push(libgcc())
-        inputs.push(jemalloc())
-        inputs.push(libstdcpp())
-        inputs.push(ripgrep())
-        inputs.push(pcre2())
-        inputs.push(bat())
-        inputs.push(libgit2())
-        inputs.push(libcrypto3())
-        inputs.push(llhttp())
-        inputs.push(libssh2())
-        inputs.push(zlib())
-        inputs.push(libssl3())
-        inputs.push(fzf())
+        inputs.push(pkg_jq())
+        inputs.push(pkg_libjq1())
+        inputs.push(pkg_libonig5())
+        inputs.push(pkg_ripgrep())
+        inputs.push(pkg_libpcre2_8_0())
+        inputs.push(pkg_fd_find())
+        inputs.push(pkg_bat())
+        inputs.push(pkg_fzf())
+        inputs.push(pkg_libc6())
+        inputs.push(pkg_libgcc_s1())
+        inputs.push(pkg_libgit2_1_9())
+        inputs.push(pkg_libssh2_1t64())
+        inputs.push(pkg_libssl3t64())
+        inputs.push(pkg_zlib1g())
+        inputs.push(pkg_libhttp_parser2_9())
+        inputs.push(pkg_libmbedtls21())
+        inputs.push(pkg_libmbedx509_7())
+        inputs.push(pkg_libmbedcrypto16())
+        inputs.push(pkg_libgssapi_krb5_2())
+        inputs.push(pkg_libkrb5_3())
+        inputs.push(pkg_libkrb5support0())
+        inputs.push(pkg_libcom_err2())
+        inputs.push(pkg_libk5crypto3())
+        inputs.push(pkg_libkeyutils1())
+        inputs.push(pkg_libzstd1())
     }
     lithra.Package(
         name: "system",
-        version: "1",
+        version: "2",
         build: lithra.Build::Linux(lithra.Linux(hostname: options.hostname, inputs)),
     )
 }
 
 pure fn kernel() -> lithra.Input {
-    let version = "6.18.67-r0"
     lithra.Input(
-        name: "linux-virt",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/linux-virt-{version}.apk",
-        sha256: "sha256-EZruLFNTQPkFPNg1+AuvJiPdO2caOkqo+yI+20Wx1jc=",
-        files: ["boot/vmlinuz-virt": "boot/vmlinuz"],
+        name: "linux-cloud", version: "6.12.117-1",
+        url: "https://deb.debian.org/debian/pool/main/l/linux-signed-amd64/linux-image-6.12.117+deb13-cloud-amd64_6.12.117-1_amd64.deb",
+        sha256: "sha256-6Yk+UpXQVJuIUmEfEqS4tfbMS4Eo3MIIa5hHeTuQSrc=",
+        files: ["boot/vmlinuz-6.12.117+deb13-cloud-amd64": "boot/vmlinuz"],
     )
 }
 
 pure fn shell() -> lithra.Input {
-    let version = "1.37.0-r31"
     lithra.Input(
-        name: "busybox-static",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-static-{version}.apk",
-        sha256: "sha256-jw46a8Md+TsvaTPOCzPIgLgYwt/46wbTNF0cbpPzq1k=",
-        files: ["bin/busybox.static": "bin/busybox"],
+        name: "busybox-static", version: "1:1.37.0-6+b9",
+        url: "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb",
+        sha256: "sha256-WYo/2Sva/DTNgRlrKVKtNukQ5HpOzxYvjOXo4mJZjlM=",
+        files: ["usr/bin/busybox": "bin/busybox"],
     )
 }
 
-pure fn jq() -> lithra.Input {
-    let version = "1.8.2-r0"
+pure fn pkg_jq() -> lithra.Input {
     lithra.Input(
-        name: "jq",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jq-{version}.apk",
-        sha256: "sha256-iDJ2+YHp6QMlEFucynVsA4q5OjGOx4Q/mVJ0vIDZtY8=",
-        files: ["usr/bin/jq": "usr/bin/jq", "usr/lib/libjq.so.1.0.4": "usr/lib/libjq.so.1"],
+        name: "jq", version: "1.7.1-6+deb13u4",
+        url: "https://deb.debian.org/debian/pool/main/j/jq/jq_1.7.1-6+deb13u4_amd64.deb",
+        sha256: "sha256-c1A5L3AOIORreuF0pX9U5OoQbdVZdTZG1im05hi/K/8=",
+        files: ["usr/bin/jq": "usr/bin/jq"],
     )
 }
 
-pure fn musl() -> lithra.Input {
-    let version = "1.2.5-r24"
+pure fn pkg_libjq1() -> lithra.Input {
     lithra.Input(
-        name: "musl",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-{version}.apk",
-        sha256: "sha256-1J1wM5LxptL+gi2xtX5hc1BjB34a2EbV9A15/lB+xyc=",
-        files: ["lib/ld-musl-x86_64.so.1": "lib/ld-musl-x86_64.so.1"],
+        name: "libjq1", version: "1.7.1-6+deb13u4",
+        url: "https://deb.debian.org/debian/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_amd64.deb",
+        sha256: "sha256-cLssvWbVraQ0kGeun2HQVgs7NZ1CA/LAUcpXcxU64Lo=",
+        files: ["usr/lib/x86_64-linux-gnu/libjq.so.1.0.4": "lib/libjq.so.1"],
     )
 }
 
-pure fn oniguruma() -> lithra.Input {
-    let version = "6.9.10-r0"
+pure fn pkg_libonig5() -> lithra.Input {
     lithra.Input(
-        name: "oniguruma",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/oniguruma-{version}.apk",
-        sha256: "sha256-FzjM/RIQNs7n7bL3ggzYqmG63/W8noXFnZMKXPxbZi8=",
-        files: ["usr/lib/libonig.so.5.5.0": "usr/lib/libonig.so.5"],
+        name: "libonig5", version: "6.9.9-1+b1",
+        url: "https://deb.debian.org/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_amd64.deb",
+        sha256: "sha256-Or7hMGliRAUFALzHhw47TLgt3YcUns4/1VAQw9Th0Yw=",
+        files: ["usr/lib/x86_64-linux-gnu/libonig.so.5.4.0": "lib/libonig.so.5"],
     )
 }
 
-pure fn fd() -> lithra.Input {
-    let version = "10.2.0-r3"
+pure fn pkg_ripgrep() -> lithra.Input {
     lithra.Input(
-        name: "fd",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fd-{version}.apk",
-        sha256: "sha256-MYKCv8VhdWpMMAsE+2Koii1rCbHb7d7QcD85WoKbMJg=",
-        files: ["usr/bin/fd": "usr/bin/fd"],
-    )
-}
-
-pure fn libgcc() -> lithra.Input {
-    let version = "15.2.0-r2"
-    lithra.Input(
-        name: "libgcc",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-{version}.apk",
-        sha256: "sha256-QnnRTL9DMRMS06fUNhn0wV7eLkbVYIukIe0Vfe1XxwA=",
-        files: ["usr/lib/libgcc_s.so.1": "usr/lib/libgcc_s.so.1"],
-    )
-}
-
-pure fn jemalloc() -> lithra.Input {
-    let version = "5.3.0-r6"
-    lithra.Input(
-        name: "jemalloc",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jemalloc-{version}.apk",
-        sha256: "sha256-BLofYxV8RPKJawuNGSwiKOVCPyUVy/rMec4rZRc2Cjk=",
-        files: ["usr/lib/libjemalloc.so.2": "usr/lib/libjemalloc.so.2"],
-    )
-}
-
-pure fn libstdcpp() -> lithra.Input {
-    let version = "15.2.0-r2"
-    lithra.Input(
-        name: "libstdc++",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-{version}.apk",
-        sha256: "sha256-1L4pZ6BteLSZ9eE2Mj9OvlGtNns4GTOzNpU5SZxPV1I=",
-        files: ["usr/lib/libstdc++.so.6.0.34": "usr/lib/libstdc++.so.6"],
-    )
-}
-
-pure fn ripgrep() -> lithra.Input {
-    let version = "15.1.0-r0"
-    lithra.Input(
-        name: "ripgrep",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/ripgrep-{version}.apk",
-        sha256: "sha256-6xCD98DuBX06Pwun/sjMc5M9+e2dJx558PYNTjxe/uk=",
+        name: "ripgrep", version: "14.1.1-1+b4",
+        url: "https://deb.debian.org/debian/pool/main/r/rust-ripgrep/ripgrep_14.1.1-1+b4_amd64.deb",
+        sha256: "sha256-fgwyUQwmTDEzX+O5rjerdtzSL30WJ6CghRilvyixesI=",
         files: ["usr/bin/rg": "usr/bin/rg"],
     )
 }
 
-pure fn pcre2() -> lithra.Input {
-    let version = "10.49-r0"
+pure fn pkg_libpcre2_8_0() -> lithra.Input {
     lithra.Input(
-        name: "pcre2",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pcre2-{version}.apk",
-        sha256: "sha256-2AV5F1Me1e6tHUzMjdPvYw5NkMBYfpuf6v5WxPlUJl8=",
-        files: ["usr/lib/libpcre2-8.so.0.16.1": "usr/lib/libpcre2-8.so.0"],
+        name: "libpcre2-8-0", version: "10.46-1~deb13u3",
+        url: "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_amd64.deb",
+        sha256: "sha256-4ib2YdkY8E2vOM28SAa37X1u+Vx+sK3mkvw1DjGXAEA=",
+        files: ["usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0": "lib/libpcre2-8.so.0"],
     )
 }
 
-pure fn bat() -> lithra.Input {
-    let version = "0.26.1-r0"
+pure fn pkg_fd_find() -> lithra.Input {
     lithra.Input(
-        name: "bat",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/bat-{version}.apk",
-        sha256: "sha256-eI44k4k5LHGWXBPtafaT62sA/e1Fn7stwGdKMIWNHBE=",
-        files: ["usr/bin/bat": "usr/bin/bat"],
+        name: "fd-find", version: "10.2.0-1+b5",
+        url: "https://deb.debian.org/debian/pool/main/r/rust-fd-find/fd-find_10.2.0-1+b5_amd64.deb",
+        sha256: "sha256-FVTGiS23vhDUxr2/GfetQXKCahttAeXMU3uB1rAttNE=",
+        files: ["usr/lib/cargo/bin/fd": "usr/bin/fd"],
     )
 }
 
-pure fn libgit2() -> lithra.Input {
-    let version = "1.9.7-r0"
+pure fn pkg_bat() -> lithra.Input {
     lithra.Input(
-        name: "libgit2",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libgit2-{version}.apk",
-        sha256: "sha256-byOnr/4qWqsT1N0BS0Kv+Lt7L6tMcSFOpIyEO9DUOlg=",
-        files: ["usr/lib/libgit2.so.1.9.7": "usr/lib/libgit2.so.1.9"],
+        name: "bat", version: "0.25.0-2+b2",
+        url: "https://deb.debian.org/debian/pool/main/r/rust-bat/bat_0.25.0-2+b2_amd64.deb",
+        sha256: "sha256-ybB9YsxwclNXbyrD2isvYl/ksL5IEreqXddWTwRfynA=",
+        files: ["usr/bin/batcat": "usr/bin/bat"],
     )
 }
 
-pure fn libcrypto3() -> lithra.Input {
-    let version = "3.5.10-r0"
+pure fn pkg_fzf() -> lithra.Input {
     lithra.Input(
-        name: "libcrypto3",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-{version}.apk",
-        sha256: "sha256-42Mw+BpRd9y5130U6ooZVjJppF1b9+j4tvTVTUpR+G8=",
-        files: ["usr/lib/libcrypto.so.3": "usr/lib/libcrypto.so.3"],
-    )
-}
-
-pure fn llhttp() -> lithra.Input {
-    let version = "9.3.0-r0"
-    lithra.Input(
-        name: "llhttp",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/llhttp-{version}.apk",
-        sha256: "sha256-W3pQ+n1NG1oabVii8may17hjMqHYlvez1PTaZoeBuoI=",
-        files: ["usr/lib/libllhttp.so.9.3.0": "usr/lib/libllhttp.so.9.3"],
-    )
-}
-
-pure fn libssh2() -> lithra.Input {
-    let version = "1.11.1-r4"
-    lithra.Input(
-        name: "libssh2",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssh2-{version}.apk",
-        sha256: "sha256-E6WMCsHHHf1dFV2+NRI9GjUo/HT9dHX9gn8BuXaBRgU=",
-        files: ["usr/lib/libssh2.so.1.0.1": "usr/lib/libssh2.so.1"],
-    )
-}
-
-pure fn zlib() -> lithra.Input {
-    let version = "1.4-r0"
-    lithra.Input(
-        name: "zlib",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-{version}.apk",
-        sha256: "sha256-Iv9a5rcErBeG1lZdyz9d3kieRKUDgpelZTgrdvZW7gg=",
-        files: ["usr/lib/libz.so.1.4": "usr/lib/libz.so.1"],
-    )
-}
-
-pure fn libssl3() -> lithra.Input {
-    let version = "3.5.10-r0"
-    lithra.Input(
-        name: "libssl3",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-{version}.apk",
-        sha256: "sha256-eJuaYWdfTAMYgYqJKz1XZIN9Pp1yaDzYa5LTkjhcT6M=",
-        files: ["usr/lib/libssl.so.3": "usr/lib/libssl.so.3"],
-    )
-}
-
-pure fn fzf() -> lithra.Input {
-    let version = "0.67.0-r6"
-    lithra.Input(
-        name: "fzf",
-        version,
-        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fzf-{version}.apk",
-        sha256: "sha256-uQWIeDdqt6b49RLJsxQEjOs6LXwcGbMF7NrlVFbTo5o=",
+        name: "fzf", version: "0.60.3-1+b2",
+        url: "https://deb.debian.org/debian/pool/main/f/fzf/fzf_0.60.3-1+b2_amd64.deb",
+        sha256: "sha256-UWJLkXarP1zrvKcynv10JAv6igebnSSVPe6NTNNSs/U=",
         files: ["usr/bin/fzf": "usr/bin/fzf"],
+    )
+}
+
+pure fn pkg_libc6() -> lithra.Input {
+    lithra.Input(
+        name: "libc6", version: "2.41-12+deb13u5",
+        url: "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_amd64.deb",
+        sha256: "sha256-tZsGJc0aeRN11A2rI6TV09BkHj0KdzUBvs3Dclt/mc8=",
+        files: ["usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2": "lib64/ld-linux-x86-64.so.2", "usr/lib/x86_64-linux-gnu/libc.so.6": "lib/libc.so.6", "usr/lib/x86_64-linux-gnu/libm.so.6": "lib/libm.so.6", "usr/lib/x86_64-linux-gnu/libresolv.so.2": "lib/libresolv.so.2"],
+    )
+}
+
+pure fn pkg_libgcc_s1() -> lithra.Input {
+    lithra.Input(
+        name: "libgcc-s1", version: "14.2.0-19",
+        url: "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb",
+        sha256: "sha256-PHGRe0kNGheu1DGWonh6JW7PBgUmzbICFqdL7cBhsVA=",
+        files: ["usr/lib/x86_64-linux-gnu/libgcc_s.so.1": "lib/libgcc_s.so.1"],
+    )
+}
+
+pure fn pkg_libgit2_1_9() -> lithra.Input {
+    lithra.Input(
+        name: "libgit2-1.9", version: "1.9.0+ds-2+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/libg/libgit2/libgit2-1.9_1.9.0+ds-2+deb13u1_amd64.deb",
+        sha256: "sha256-L7S2UD+48UOoA1B3ud6ZEYMmrCsmVld55xxGSOAede4=",
+        files: ["usr/lib/x86_64-linux-gnu/libgit2.so.1.9.0": "lib/libgit2.so.1.9"],
+    )
+}
+
+pure fn pkg_libssh2_1t64() -> lithra.Input {
+    lithra.Input(
+        name: "libssh2-1t64", version: "1.11.1-1+deb13u2",
+        url: "https://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_amd64.deb",
+        sha256: "sha256-27ECTBktTSkrfPqQK5YHbP6BtWpe7U+yjaNui/VD5Jo=",
+        files: ["usr/lib/x86_64-linux-gnu/libssh2.so.1.0.1": "lib/libssh2.so.1"],
+    )
+}
+
+pure fn pkg_libssl3t64() -> lithra.Input {
+    lithra.Input(
+        name: "libssl3t64", version: "3.5.9-1~deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_amd64.deb",
+        sha256: "sha256-/++5rzY+DkWSJRslM+sGRTyORw93cuQCY8SyEpJRptU=",
+        files: ["usr/lib/x86_64-linux-gnu/libcrypto.so.3": "lib/libcrypto.so.3", "usr/lib/x86_64-linux-gnu/libssl.so.3": "lib/libssl.so.3"],
+    )
+}
+
+pure fn pkg_zlib1g() -> lithra.Input {
+    lithra.Input(
+        name: "zlib1g", version: "1:1.3.dfsg+really1.3.1-1+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb",
+        sha256: "sha256-jCfDQiMFA7c9/eYpZCw7NS6HtVTgbWDPWHcvI2owXOs=",
+        files: ["usr/lib/x86_64-linux-gnu/libz.so.1.3.1": "lib/libz.so.1"],
+    )
+}
+
+pure fn pkg_libhttp_parser2_9() -> lithra.Input {
+    lithra.Input(
+        name: "libhttp-parser2.9", version: "2.9.4-6+b2",
+        url: "https://deb.debian.org/debian/pool/main/h/http-parser/libhttp-parser2.9_2.9.4-6+b2_amd64.deb",
+        sha256: "sha256-6yJv1HvsIWoCymKCqzSKNRXRgyxY7fHXGyteeUjvPQM=",
+        files: ["usr/lib/x86_64-linux-gnu/libhttp_parser.so.2.9.4": "lib/libhttp_parser.so.2.9"],
+    )
+}
+
+pure fn pkg_libmbedtls21() -> lithra.Input {
+    lithra.Input(
+        name: "libmbedtls21", version: "3.6.6-0.1~deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedtls21_3.6.6-0.1~deb13u1_amd64.deb",
+        sha256: "sha256-nigFBa+l9apwNOSU50Zsgtjpry6zvy7fRrqwvXti4aw=",
+        files: ["usr/lib/x86_64-linux-gnu/libmbedtls.so.3.6.6": "lib/libmbedtls.so.21"],
+    )
+}
+
+pure fn pkg_libmbedx509_7() -> lithra.Input {
+    lithra.Input(
+        name: "libmbedx509-7", version: "3.6.6-0.1~deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedx509-7_3.6.6-0.1~deb13u1_amd64.deb",
+        sha256: "sha256-4LZjDvz56uLgUXJJZXa8MjW+E0prv42kzzVw+6ZfZbg=",
+        files: ["usr/lib/x86_64-linux-gnu/libmbedx509.so.3.6.6": "lib/libmbedx509.so.7"],
+    )
+}
+
+pure fn pkg_libmbedcrypto16() -> lithra.Input {
+    lithra.Input(
+        name: "libmbedcrypto16", version: "3.6.6-0.1~deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedcrypto16_3.6.6-0.1~deb13u1_amd64.deb",
+        sha256: "sha256-s4uvLsrKeyizAF00uBCO6bF2gUJrIGYoE5lek5rqbfo=",
+        files: ["usr/lib/x86_64-linux-gnu/libmbedcrypto.so.3.6.6": "lib/libmbedcrypto.so.16"],
+    )
+}
+
+pure fn pkg_libgssapi_krb5_2() -> lithra.Input {
+    lithra.Input(
+        name: "libgssapi-krb5-2", version: "1.21.3-5+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u1_amd64.deb",
+        sha256: "sha256-MIR8H95CQFZ9ftOuq09lXdWRIDdYuFfoXoJARarnApk=",
+        files: ["usr/lib/x86_64-linux-gnu/libgssapi_krb5.so.2.2": "lib/libgssapi_krb5.so.2"],
+    )
+}
+
+pure fn pkg_libkrb5_3() -> lithra.Input {
+    lithra.Input(
+        name: "libkrb5-3", version: "1.21.3-5+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5-3_1.21.3-5+deb13u1_amd64.deb",
+        sha256: "sha256-R9cdan8uWbm65fiWAjl1lIBRE7lYia0Y+nA81Tq6/Jc=",
+        files: ["usr/lib/x86_64-linux-gnu/libkrb5.so.3.3": "lib/libkrb5.so.3"],
+    )
+}
+
+pure fn pkg_libkrb5support0() -> lithra.Input {
+    lithra.Input(
+        name: "libkrb5support0", version: "1.21.3-5+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5support0_1.21.3-5+deb13u1_amd64.deb",
+        sha256: "sha256-OgrNizeVXA4QLHVrUsl98qMfZ7lkU8Ndq3DfIY0wkRc=",
+        files: ["usr/lib/x86_64-linux-gnu/libkrb5support.so.0.1": "lib/libkrb5support.so.0"],
+    )
+}
+
+pure fn pkg_libcom_err2() -> lithra.Input {
+    lithra.Input(
+        name: "libcom-err2", version: "1.47.2-3+b12",
+        url: "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_amd64.deb",
+        sha256: "sha256-vUPgILj+05nbPuvwmBEfEPukxDb/+ZzK1yzH4nyXZOw=",
+        files: ["usr/lib/x86_64-linux-gnu/libcom_err.so.2.1": "lib/libcom_err.so.2"],
+    )
+}
+
+pure fn pkg_libk5crypto3() -> lithra.Input {
+    lithra.Input(
+        name: "libk5crypto3", version: "1.21.3-5+deb13u1",
+        url: "https://deb.debian.org/debian/pool/main/k/krb5/libk5crypto3_1.21.3-5+deb13u1_amd64.deb",
+        sha256: "sha256-faB+5nS0fx8L58yJMXwlMQCGofF2EhfQ9y5q4sWmm4Q=",
+        files: ["usr/lib/x86_64-linux-gnu/libk5crypto.so.3.1": "lib/libk5crypto.so.3"],
+    )
+}
+
+pure fn pkg_libkeyutils1() -> lithra.Input {
+    lithra.Input(
+        name: "libkeyutils1", version: "1.6.3-6",
+        url: "https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_amd64.deb",
+        sha256: "sha256-CxGtF74DALY61O60xkUP7STTS3t0DyPlNj3LKe5tXro=",
+        files: ["usr/lib/x86_64-linux-gnu/libkeyutils.so.1.10": "lib/libkeyutils.so.1"],
+    )
+}
+
+pure fn pkg_libzstd1() -> lithra.Input {
+    lithra.Input(
+        name: "libzstd1", version: "1.5.7+dfsg-1",
+        url: "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_amd64.deb",
+        sha256: "sha256-L2oq6s/JJeuosArJE5vEv8z4yssJ65PeBnB0smlI7vk=",
+        files: ["usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7": "lib/libzstd.so.1"],
     )
 }

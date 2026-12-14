@@ -1,280 +1,627 @@
 {
-  "format": 1,
-  "base": "sha256-VuKBAgXBel3/eM3XssKvTM3vFvGNdl1bsPUnQ4sTZnY=",
-  "kernel": "sha256-EZruLFNTQPkFPNg1+AuvJiPdO2caOkqo+yI+20Wx1jc=",
+  "format": 2,
+  "base": "sha256-WYo/2Sva/DTNgRlrKVKtNukQ5HpOzxYvjOXo4mJZjlM=",
+  "kernel": "sha256-6Yk+UpXQVJuIUmEfEqS4tfbMS4Eo3MIIa5hHeTuQSrc=",
   "roots": [
     "jq",
     "ripgrep",
-    "git",
-    "darkhttpd"
+    "git"
   ],
   "packages": [
     {
-      "name": "brotli-libs",
-      "version": "1.2.1-r0",
-      "bytes": 429434,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/brotli-libs-1.2.1-r0.apk",
-      "sha256": "sha256-zz3AiSiVi7Qv5xwHoXnKM6254sNB2qKdiHdwYZVthPU=",
+      "name": "dash",
+      "version": "0.5.12-12",
+      "bytes": 98504,
+      "url": "https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.12-12_amd64.deb",
+      "sha256": "sha256-qJAstthlATR2SiX7gK7IWJ2FjvcezhaApi6EgWw3uwQ=",
       "dependencies": [
-        "musl"
+        "debianutils",
+        "libc6"
       ]
     },
     {
-      "name": "busybox",
-      "version": "1.37.0-r31",
-      "bytes": 504729,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r31.apk",
-      "sha256": "sha256-fmaPRZIfSSSxUB7NSoC9rEnoKwkbuI8BLDBm3MkyVCk=",
+      "name": "debianutils",
+      "version": "5.23.2",
+      "bytes": 92360,
+      "url": "https://deb.debian.org/debian/pool/main/d/debianutils/debianutils_5.23.2_amd64.deb",
+      "sha256": "sha256-cg5D/aMWZ2B2SYtCJK0zGASd6v5gzHxgEBEEjeA+6X0=",
       "dependencies": [
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "busybox-binsh",
-      "version": "1.37.0-r31",
-      "bytes": 1568,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r31.apk",
-      "sha256": "sha256-M8R1dusIvzVr+TNkhYWwatywMAfSdui2r90WP9hg2WY=",
-      "dependencies": [
-        "busybox"
-      ]
-    },
-    {
-      "name": "c-ares",
-      "version": "1.34.9-r0",
-      "bytes": 113079,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/c-ares-1.34.9-r0.apk",
-      "sha256": "sha256-kKXaaGMLMs3b1eX9aPDyRPBl+BL5f97TJSgA2+bGyFw=",
-      "dependencies": [
-        "musl"
-      ]
-    },
-    {
-      "name": "ca-certificates-bundle",
-      "version": "20261020-r0",
-      "bytes": 107116,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ca-certificates-bundle-20261020-r0.apk",
-      "sha256": "sha256-pMXeG/N2Us2Yy+ca7CCVEq4FCKlklhlXpsllD3leRsQ=",
+      "name": "gcc-14-base",
+      "version": "14.2.0-19",
+      "bytes": 49432,
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb",
+      "sha256": "sha256-W2gl3kJjgkt4xMUfZHZBTztOicKrY+gdyLm1UB6GfPY=",
       "dependencies": []
     },
     {
-      "name": "darkhttpd",
-      "version": "1.17-r0",
-      "bytes": 19820,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/darkhttpd-1.17-r0.apk",
-      "sha256": "sha256-WN/LEvxA5pQcsElOtiD8EFXwGutdWUnGZ+6Ps4gdAQc=",
-      "dependencies": [
-        "busybox-binsh",
-        "musl"
-      ]
-    },
-    {
       "name": "git",
-      "version": "2.52.1-r0",
-      "bytes": 3448022,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/git-2.52.1-r0.apk",
-      "sha256": "sha256-XrbDckApi2dMW6X6Nu57BeGW35opdAv7WcXWvMkSjb0=",
+      "version": "1:2.47.3-0+deb13u1",
+      "bytes": 8861572,
+      "url": "https://deb.debian.org/debian/pool/main/g/git/git_2.47.3-0+deb13u1_amd64.deb",
+      "sha256": "sha256-PjVmL9XEat1WFwPlQDGh2K2d9FgRknaJ8KURIrE75yI=",
       "dependencies": [
-        "libcurl",
-        "libexpat",
-        "musl",
-        "pcre2",
-        "zlib"
+        "git-man",
+        "libc6",
+        "libcurl3t64-gnutls",
+        "liberror-perl",
+        "libexpat1",
+        "libpcre2-8-0",
+        "perl",
+        "zlib1g"
       ]
     },
     {
-      "name": "git-init-template",
-      "version": "2.52.1-r0",
-      "bytes": 10360,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/git-init-template-2.52.1-r0.apk",
-      "sha256": "sha256-VDPRDyNA/d4zgl0uIDhh+HjZjEBjQzkuozq97iVp/Ls=",
+      "name": "git-man",
+      "version": "1:2.47.3-0+deb13u1",
+      "bytes": 2204692,
+      "url": "https://deb.debian.org/debian/pool/main/g/git/git-man_2.47.3-0+deb13u1_all.deb",
+      "sha256": "sha256-tYMGtg4d/5IOHhi8fh5Jny73UYQZCrPZhlexZZab98k=",
       "dependencies": []
     },
     {
       "name": "jq",
-      "version": "1.8.2-r0",
-      "bytes": 155510,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jq-1.8.2-r0.apk",
-      "sha256": "sha256-iDJ2+YHp6QMlEFucynVsA4q5OjGOx4Q/mVJ0vIDZtY8=",
+      "version": "1.7.1-6+deb13u4",
+      "bytes": 78900,
+      "url": "https://deb.debian.org/debian/pool/main/j/jq/jq_1.7.1-6+deb13u4_amd64.deb",
+      "sha256": "sha256-c1A5L3AOIORreuF0pX9U5OoQbdVZdTZG1im05hi/K/8=",
       "dependencies": [
-        "musl",
-        "oniguruma"
+        "libc6",
+        "libjq1"
       ]
     },
     {
-      "name": "libcrypto3",
-      "version": "3.5.10-r0",
-      "bytes": 1981270,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.10-r0.apk",
-      "sha256": "sha256-42Mw+BpRd9y5130U6ooZVjJppF1b9+j4tvTVTUpR+G8=",
+      "name": "libbrotli1",
+      "version": "1.1.0-2+deb13u1",
+      "bytes": 303640,
+      "url": "https://deb.debian.org/debian/pool/main/b/brotli/libbrotli1_1.1.0-2+deb13u1_amd64.deb",
+      "sha256": "sha256-20aCTGD+5Gr/PMC+Pl9za8YGyuZpsfsXUWpB6AcyUak=",
       "dependencies": [
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "libcurl",
-      "version": "8.23.0-r0",
-      "bytes": 364575,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcurl-8.23.0-r0.apk",
-      "sha256": "sha256-014IzjuvvK8aaFEqwxSDvZPnla1ejYv9dq2jEG2BtWk=",
+      "name": "libbz2-1.0",
+      "version": "1.0.8-6",
+      "bytes": 37912,
+      "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_amd64.deb",
+      "sha256": "sha256-y6TNoEJEteSBuxVSS8PJg6fRtvMwATubOBcGovy2UxA=",
       "dependencies": [
-        "brotli-libs",
-        "c-ares",
-        "ca-certificates-bundle",
-        "libcrypto3",
-        "libidn2",
-        "libpsl",
-        "libssl3",
-        "musl",
-        "nghttp2-libs",
-        "zlib",
-        "zstd-libs"
+        "libc6"
       ]
     },
     {
-      "name": "libexpat",
-      "version": "2.11.0-r0",
-      "bytes": 65229,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.11.0-r0.apk",
-      "sha256": "sha256-U905ui3/cMIlLqge5ycok0HqKHNeji1PNmT55eXCF2M=",
+      "name": "libc6",
+      "version": "2.41-12+deb13u5",
+      "bytes": 2850108,
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_amd64.deb",
+      "sha256": "sha256-tZsGJc0aeRN11A2rI6TV09BkHj0KdzUBvs3Dclt/mc8=",
       "dependencies": [
-        "musl"
+        "libgcc-s1"
       ]
     },
     {
-      "name": "libgcc",
-      "version": "15.2.0-r2",
-      "bytes": 80358,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk",
-      "sha256": "sha256-QnnRTL9DMRMS06fUNhn0wV7eLkbVYIukIe0Vfe1XxwA=",
+      "name": "libcom-err2",
+      "version": "1.47.2-3+b12",
+      "bytes": 25036,
+      "url": "https://deb.debian.org/debian/pool/main/e/e2fsprogs/libcom-err2_1.47.2-3+b12_amd64.deb",
+      "sha256": "sha256-vUPgILj+05nbPuvwmBEfEPukxDb/+ZzK1yzH4nyXZOw=",
       "dependencies": [
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "libidn2",
-      "version": "2.3.8-r0",
-      "bytes": 104625,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libidn2-2.3.8-r0.apk",
-      "sha256": "sha256-UmJ14R5Em5nlJk4LoyYl+hKnjEJt5hN4+LXMCvX8cBQ=",
+      "name": "libcrypt1",
+      "version": "1:4.4.38-1",
+      "bytes": 90072,
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt1_4.4.38-1_amd64.deb",
+      "sha256": "sha256-DrwUTWYuMZeYLRvzp7izXKhF5UxogR3gMosfDXxnWFw=",
       "dependencies": [
-        "libunistring",
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "libpsl",
-      "version": "0.21.5-r3",
-      "bytes": 54695,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libpsl-0.21.5-r3.apk",
-      "sha256": "sha256-hq2jCdRg6odos0DL+DxyNKFWT4/qnDcPsZ8CiioWWJE=",
+      "name": "libcurl3t64-gnutls",
+      "version": "8.14.1-2+deb13u7",
+      "bytes": 384636,
+      "url": "https://deb.debian.org/debian/pool/main/c/curl/libcurl3t64-gnutls_8.14.1-2+deb13u7_amd64.deb",
+      "sha256": "sha256-lHXFkbM4uBhZ7m0GvyqfuwG1LxhMI1r6f25/FlITblU=",
       "dependencies": [
-        "libidn2",
-        "libunistring",
-        "musl"
+        "libbrotli1",
+        "libc6",
+        "libgnutls30t64",
+        "libgssapi-krb5-2",
+        "libidn2-0",
+        "libldap2",
+        "libnettle8t64",
+        "libnghttp2-14",
+        "libnghttp3-9",
+        "libngtcp2-16",
+        "libngtcp2-crypto-gnutls8",
+        "libpsl5t64",
+        "librtmp1",
+        "libssh2-1t64",
+        "libzstd1",
+        "zlib1g"
       ]
     },
     {
-      "name": "libssl3",
-      "version": "3.5.10-r0",
-      "bytes": 383417,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.10-r0.apk",
-      "sha256": "sha256-eJuaYWdfTAMYgYqJKz1XZIN9Pp1yaDzYa5LTkjhcT6M=",
+      "name": "libdb5.3t64",
+      "version": "5.3.28+dfsg2-9",
+      "bytes": 703676,
+      "url": "https://deb.debian.org/debian/pool/main/d/db5.3/libdb5.3t64_5.3.28+dfsg2-9_amd64.deb",
+      "sha256": "sha256-GNAlEO54tn5FBLoFAXZ5eiAP8kIUp80xgIKrYK178/w=",
       "dependencies": [
-        "libcrypto3",
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "libunistring",
-      "version": "1.4.1-r0",
-      "bytes": 743482,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libunistring-1.4.1-r0.apk",
-      "sha256": "sha256-7KXrZsisZMynFg+3ZrFeiF910YwV0JGdCt7ph6U7lHM=",
+      "name": "liberror-perl",
+      "version": "0.17030-1",
+      "bytes": 26872,
+      "url": "https://deb.debian.org/debian/pool/main/libe/liberror-perl/liberror-perl_0.17030-1_all.deb",
+      "sha256": "sha256-BhEKlyvcUvbG1mFd3b6X+DbGHQ42xoXvQQfC6qgfhx8=",
       "dependencies": [
-        "musl"
+        "perl"
       ]
     },
     {
-      "name": "musl",
-      "version": "1.2.5-r24",
-      "bytes": 414107,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk",
-      "sha256": "sha256-1J1wM5LxptL+gi2xtX5hc1BjB34a2EbV9A15/lB+xyc=",
-      "dependencies": []
-    },
-    {
-      "name": "nghttp2-libs",
-      "version": "1.69.0-r0",
-      "bytes": 63226,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nghttp2-libs-1.69.0-r0.apk",
-      "sha256": "sha256-5SpTJbhyBEntTxI6MyAnlDYbaxZMEnq9tLPAV0Z+ekE=",
+      "name": "libexpat1",
+      "version": "2.9.0-1~deb13u1",
+      "bytes": 125744,
+      "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.9.0-1~deb13u1_amd64.deb",
+      "sha256": "sha256-/v+HR3LK6QSuTSTpF7NWZJUr7EtK6RAKTt2lp/p0aDI=",
       "dependencies": [
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "oniguruma",
-      "version": "6.9.10-r0",
-      "bytes": 187202,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/oniguruma-6.9.10-r0.apk",
-      "sha256": "sha256-FzjM/RIQNs7n7bL3ggzYqmG63/W8noXFnZMKXPxbZi8=",
+      "name": "libffi8",
+      "version": "3.4.8-2",
+      "bytes": 24144,
+      "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_amd64.deb",
+      "sha256": "sha256-Dr3DQN4zMzY5w8Y4dM1LFawug9+h7zBTt+769JGfT2g=",
       "dependencies": [
-        "musl"
+        "libc6"
       ]
     },
     {
-      "name": "pcre2",
-      "version": "10.49-r0",
-      "bytes": 323103,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pcre2-10.49-r0.apk",
-      "sha256": "sha256-2AV5F1Me1e6tHUzMjdPvYw5NkMBYfpuf6v5WxPlUJl8=",
+      "name": "libgcc-s1",
+      "version": "14.2.0-19",
+      "bytes": 72772,
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb",
+      "sha256": "sha256-PHGRe0kNGheu1DGWonh6JW7PBgUmzbICFqdL7cBhsVA=",
       "dependencies": [
-        "musl"
+        "gcc-14-base",
+        "libc6"
+      ]
+    },
+    {
+      "name": "libgdbm-compat4t64",
+      "version": "1.24-2",
+      "bytes": 50280,
+      "url": "https://deb.debian.org/debian/pool/main/g/gdbm/libgdbm-compat4t64_1.24-2_amd64.deb",
+      "sha256": "sha256-LL1Dzy379X/0gYi1150pz36o8N7aphqwvMAuzv9Q6gE=",
+      "dependencies": [
+        "libc6",
+        "libgdbm6t64"
+      ]
+    },
+    {
+      "name": "libgdbm6t64",
+      "version": "1.24-2",
+      "bytes": 75176,
+      "url": "https://deb.debian.org/debian/pool/main/g/gdbm/libgdbm6t64_1.24-2_amd64.deb",
+      "sha256": "sha256-57QsaMOR4nhzOts8Hv2s0k1mCGK9e6wO+8EKkeVpbfw=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libgmp10",
+      "version": "2:6.3.0+dfsg-3",
+      "bytes": 560220,
+      "url": "https://deb.debian.org/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_amd64.deb",
+      "sha256": "sha256-0NAmXrAXcPF6/Q98jAYi+AR53Pu+E2U6DevuxhRk5iI=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libgnutls30t64",
+      "version": "3.8.9-3+deb13u4",
+      "bytes": 1469024,
+      "url": "https://deb.debian.org/debian/pool/main/g/gnutls28/libgnutls30t64_3.8.9-3+deb13u4_amd64.deb",
+      "sha256": "sha256-GKi9/ZHH47ywFxnVWitWhJxxYLNPH1KxxP391BvxNSs=",
+      "dependencies": [
+        "libc6",
+        "libgmp10",
+        "libhogweed6t64",
+        "libidn2-0",
+        "libnettle8t64",
+        "libp11-kit0",
+        "libtasn1-6",
+        "libunistring5"
+      ]
+    },
+    {
+      "name": "libgssapi-krb5-2",
+      "version": "1.21.3-5+deb13u1",
+      "bytes": 138356,
+      "url": "https://deb.debian.org/debian/pool/main/k/krb5/libgssapi-krb5-2_1.21.3-5+deb13u1_amd64.deb",
+      "sha256": "sha256-MIR8H95CQFZ9ftOuq09lXdWRIDdYuFfoXoJARarnApk=",
+      "dependencies": [
+        "libc6",
+        "libcom-err2",
+        "libk5crypto3",
+        "libkrb5-3",
+        "libkrb5support0"
+      ]
+    },
+    {
+      "name": "libhogweed6t64",
+      "version": "3.10.1-1",
+      "bytes": 335240,
+      "url": "https://deb.debian.org/debian/pool/main/n/nettle/libhogweed6t64_3.10.1-1_amd64.deb",
+      "sha256": "sha256-sFntFVEVrAnaKVMi3kjuHtWO9fpF7cyeEv8OlGNu8l8=",
+      "dependencies": [
+        "libc6",
+        "libgmp10",
+        "libnettle8t64"
+      ]
+    },
+    {
+      "name": "libidn2-0",
+      "version": "2.3.8-2",
+      "bytes": 109096,
+      "url": "https://deb.debian.org/debian/pool/main/libi/libidn2/libidn2-0_2.3.8-2_amd64.deb",
+      "sha256": "sha256-kLA5vNxFePjhxJNa3427Ul42oWTe79u7jEW6w0fUgng=",
+      "dependencies": [
+        "libc6",
+        "libunistring5"
+      ]
+    },
+    {
+      "name": "libjq1",
+      "version": "1.7.1-6+deb13u4",
+      "bytes": 167808,
+      "url": "https://deb.debian.org/debian/pool/main/j/jq/libjq1_1.7.1-6+deb13u4_amd64.deb",
+      "sha256": "sha256-cLssvWbVraQ0kGeun2HQVgs7NZ1CA/LAUcpXcxU64Lo=",
+      "dependencies": [
+        "libc6",
+        "libonig5"
+      ]
+    },
+    {
+      "name": "libk5crypto3",
+      "version": "1.21.3-5+deb13u1",
+      "bytes": 81152,
+      "url": "https://deb.debian.org/debian/pool/main/k/krb5/libk5crypto3_1.21.3-5+deb13u1_amd64.deb",
+      "sha256": "sha256-faB+5nS0fx8L58yJMXwlMQCGofF2EhfQ9y5q4sWmm4Q=",
+      "dependencies": [
+        "libc6",
+        "libkrb5support0"
+      ]
+    },
+    {
+      "name": "libkeyutils1",
+      "version": "1.6.3-6",
+      "bytes": 9456,
+      "url": "https://deb.debian.org/debian/pool/main/k/keyutils/libkeyutils1_1.6.3-6_amd64.deb",
+      "sha256": "sha256-CxGtF74DALY61O60xkUP7STTS3t0DyPlNj3LKe5tXro=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libkrb5-3",
+      "version": "1.21.3-5+deb13u1",
+      "bytes": 326056,
+      "url": "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5-3_1.21.3-5+deb13u1_amd64.deb",
+      "sha256": "sha256-R9cdan8uWbm65fiWAjl1lIBRE7lYia0Y+nA81Tq6/Jc=",
+      "dependencies": [
+        "libc6",
+        "libcom-err2",
+        "libk5crypto3",
+        "libkeyutils1",
+        "libkrb5support0",
+        "libssl3t64"
+      ]
+    },
+    {
+      "name": "libkrb5support0",
+      "version": "1.21.3-5+deb13u1",
+      "bytes": 33124,
+      "url": "https://deb.debian.org/debian/pool/main/k/krb5/libkrb5support0_1.21.3-5+deb13u1_amd64.deb",
+      "sha256": "sha256-OgrNizeVXA4QLHVrUsl98qMfZ7lkU8Ndq3DfIY0wkRc=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libldap2",
+      "version": "2.6.10+dfsg-1",
+      "bytes": 193576,
+      "url": "https://deb.debian.org/debian/pool/main/o/openldap/libldap2_2.6.10+dfsg-1_amd64.deb",
+      "sha256": "sha256-YAaeSlUMqJARP6idMAFBd4GxjhRuxdY30x42jeyZCb0=",
+      "dependencies": [
+        "libc6",
+        "libsasl2-2",
+        "libssl3t64"
+      ]
+    },
+    {
+      "name": "libnettle8t64",
+      "version": "3.10.1-1",
+      "bytes": 305436,
+      "url": "https://deb.debian.org/debian/pool/main/n/nettle/libnettle8t64_3.10.1-1_amd64.deb",
+      "sha256": "sha256-GwPUqc2cgUO6UP5jlvNpN+kBoxfUktF59FloYsFzHP4=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libnghttp2-14",
+      "version": "1.64.0-1.1+deb13u2",
+      "bytes": 75412,
+      "url": "https://deb.debian.org/debian/pool/main/n/nghttp2/libnghttp2-14_1.64.0-1.1+deb13u2_amd64.deb",
+      "sha256": "sha256-pcELQn+dxiV1Sp8yOwfyp2kyoQFhiI5uBAyPlEjBPwU=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libnghttp3-9",
+      "version": "1.8.0-1",
+      "bytes": 67656,
+      "url": "https://deb.debian.org/debian/pool/main/n/nghttp3/libnghttp3-9_1.8.0-1_amd64.deb",
+      "sha256": "sha256-OI5MM7coKcvw0Jiv3IU5+lunRY7dsHf1U4/bTVU4cWs=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libngtcp2-16",
+      "version": "1.11.0-1+deb13u1",
+      "bytes": 131904,
+      "url": "https://deb.debian.org/debian/pool/main/n/ngtcp2/libngtcp2-16_1.11.0-1+deb13u1_amd64.deb",
+      "sha256": "sha256-Yn7sgeu9SMTmCR9c2dxQcLeStwdQAO7WCrCMfaqWHK8=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libngtcp2-crypto-gnutls8",
+      "version": "1.11.0-1+deb13u1",
+      "bytes": 29524,
+      "url": "https://deb.debian.org/debian/pool/main/n/ngtcp2/libngtcp2-crypto-gnutls8_1.11.0-1+deb13u1_amd64.deb",
+      "sha256": "sha256-Kn8QnAxNtqgA5GYcXl404fH4PIFiSCJ2GD0a2p2nyWw=",
+      "dependencies": [
+        "libc6",
+        "libgnutls30t64",
+        "libngtcp2-16"
+      ]
+    },
+    {
+      "name": "libonig5",
+      "version": "6.9.9-1+b1",
+      "bytes": 189396,
+      "url": "https://deb.debian.org/debian/pool/main/libo/libonig/libonig5_6.9.9-1+b1_amd64.deb",
+      "sha256": "sha256-Or7hMGliRAUFALzHhw47TLgt3YcUns4/1VAQw9Th0Yw=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libp11-kit0",
+      "version": "0.25.5-3",
+      "bytes": 425240,
+      "url": "https://deb.debian.org/debian/pool/main/p/p11-kit/libp11-kit0_0.25.5-3_amd64.deb",
+      "sha256": "sha256-eEvyBj4WbIvIUaMmI7dOvYXEmQQ6nVfFu9ZPpjRH9Fo=",
+      "dependencies": [
+        "libc6",
+        "libffi8"
+      ]
+    },
+    {
+      "name": "libpcre2-8-0",
+      "version": "10.46-1~deb13u3",
+      "bytes": 299148,
+      "url": "https://deb.debian.org/debian/pool/main/p/pcre2/libpcre2-8-0_10.46-1~deb13u3_amd64.deb",
+      "sha256": "sha256-4ib2YdkY8E2vOM28SAa37X1u+Vx+sK3mkvw1DjGXAEA=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libperl5.40",
+      "version": "5.40.1-6+deb13u1",
+      "bytes": 4325996,
+      "url": "https://deb.debian.org/debian/pool/main/p/perl/libperl5.40_5.40.1-6+deb13u1_amd64.deb",
+      "sha256": "sha256-5Ed3/0etJI0d69V+H5arXokGGjQQCK45iAujtfwV8nM=",
+      "dependencies": [
+        "libbz2-1.0",
+        "libc6",
+        "libcrypt1",
+        "libdb5.3t64",
+        "libgdbm-compat4t64",
+        "libgdbm6t64",
+        "perl-modules-5.40",
+        "zlib1g"
+      ]
+    },
+    {
+      "name": "libpsl5t64",
+      "version": "0.21.2-1.1+b1",
+      "bytes": 57188,
+      "url": "https://deb.debian.org/debian/pool/main/libp/libpsl/libpsl5t64_0.21.2-1.1+b1_amd64.deb",
+      "sha256": "sha256-WdQrsfnrwNF3b+YW77CKeoVosFmC4A9wsDxjhj23aKs=",
+      "dependencies": [
+        "libc6",
+        "libidn2-0",
+        "libunistring5"
+      ]
+    },
+    {
+      "name": "librtmp1",
+      "version": "2.4+20151223.gitfa8646d.1-2+b5",
+      "bytes": 58840,
+      "url": "https://deb.debian.org/debian/pool/main/r/rtmpdump/librtmp1_2.4+20151223.gitfa8646d.1-2+b5_amd64.deb",
+      "sha256": "sha256-k7qiAEy+bIchuegb7tB4YSVArvEglwtHUTBcUcZpc2g=",
+      "dependencies": [
+        "libc6",
+        "libgmp10",
+        "libgnutls30t64",
+        "libhogweed6t64",
+        "libnettle8t64",
+        "zlib1g"
+      ]
+    },
+    {
+      "name": "libsasl2-2",
+      "version": "2.1.28+dfsg1-9",
+      "bytes": 57512,
+      "url": "https://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-2_2.1.28+dfsg1-9_amd64.deb",
+      "sha256": "sha256-ZuSdeuAmgRtJoAUPGLAyWWCiYl/9H/YNkbeESoFfqdI=",
+      "dependencies": [
+        "libc6",
+        "libsasl2-modules-db",
+        "libssl3t64"
+      ]
+    },
+    {
+      "name": "libsasl2-modules-db",
+      "version": "2.1.28+dfsg1-9",
+      "bytes": 19768,
+      "url": "https://deb.debian.org/debian/pool/main/c/cyrus-sasl2/libsasl2-modules-db_2.1.28+dfsg1-9_amd64.deb",
+      "sha256": "sha256-pcOGWfvWLDPG2b+ivkPnWlctGBhTGq0y3XTQpYzEvRk=",
+      "dependencies": [
+        "libc6",
+        "libdb5.3t64"
+      ]
+    },
+    {
+      "name": "libssh2-1t64",
+      "version": "1.11.1-1+deb13u2",
+      "bytes": 245240,
+      "url": "https://deb.debian.org/debian/pool/main/libs/libssh2/libssh2-1t64_1.11.1-1+deb13u2_amd64.deb",
+      "sha256": "sha256-27ECTBktTSkrfPqQK5YHbP6BtWpe7U+yjaNui/VD5Jo=",
+      "dependencies": [
+        "libc6",
+        "libssl3t64",
+        "zlib1g"
+      ]
+    },
+    {
+      "name": "libssl3t64",
+      "version": "3.5.9-1~deb13u1",
+      "bytes": 2464736,
+      "url": "https://deb.debian.org/debian/pool/main/o/openssl/libssl3t64_3.5.9-1~deb13u1_amd64.deb",
+      "sha256": "sha256-/++5rzY+DkWSJRslM+sGRTyORw93cuQCY8SyEpJRptU=",
+      "dependencies": [
+        "libc6",
+        "libzstd1",
+        "openssl-provider-legacy",
+        "zlib1g"
+      ]
+    },
+    {
+      "name": "libtasn1-6",
+      "version": "4.20.0-2+deb13u1",
+      "bytes": 50112,
+      "url": "https://deb.debian.org/debian/pool/main/libt/libtasn1-6/libtasn1-6_4.20.0-2+deb13u1_amd64.deb",
+      "sha256": "sha256-I/7G4GWDziutmywEybSF6QRA4lmxq/hnfNgNPOYIMa0=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libunistring5",
+      "version": "1.3-2",
+      "bytes": 476768,
+      "url": "https://deb.debian.org/debian/pool/main/libu/libunistring/libunistring5_1.3-2_amd64.deb",
+      "sha256": "sha256-bdNJC+8G6hCW8y0Qdmt+AWz1eb+uhFHRt98VzgW4qkY=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "libzstd1",
+      "version": "1.5.7+dfsg-1",
+      "bytes": 303836,
+      "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_amd64.deb",
+      "sha256": "sha256-L2oq6s/JJeuosArJE5vEv8z4yssJ65PeBnB0smlI7vk=",
+      "dependencies": [
+        "libc6"
+      ]
+    },
+    {
+      "name": "openssl-provider-legacy",
+      "version": "3.5.9-1~deb13u1",
+      "bytes": 322440,
+      "url": "https://deb.debian.org/debian/pool/main/o/openssl/openssl-provider-legacy_3.5.9-1~deb13u1_amd64.deb",
+      "sha256": "sha256-Z8cJBMjUlLRjHhNqa9tpLLtEUVdX1jxV570dIBb58J8=",
+      "dependencies": [
+        "libc6",
+        "libssl3t64"
+      ]
+    },
+    {
+      "name": "perl",
+      "version": "5.40.1-6+deb13u1",
+      "bytes": 267736,
+      "url": "https://deb.debian.org/debian/pool/main/p/perl/perl_5.40.1-6+deb13u1_amd64.deb",
+      "sha256": "sha256-7xRcJHeH1vQNze/VtBdQJISCfN4NVVmYwX/Vsn7B4d0=",
+      "dependencies": [
+        "libperl5.40",
+        "perl-base",
+        "perl-modules-5.40"
+      ]
+    },
+    {
+      "name": "perl-base",
+      "version": "5.40.1-6+deb13u1",
+      "bytes": 1666320,
+      "url": "https://deb.debian.org/debian/pool/main/p/perl/perl-base_5.40.1-6+deb13u1_amd64.deb",
+      "sha256": "sha256-t5VGQTeg9NRD/JKE9Lk+iD+4OIPLUzrfMArGYIB6NSo=",
+      "dependencies": [
+        "libc6",
+        "libcrypt1"
+      ]
+    },
+    {
+      "name": "perl-modules-5.40",
+      "version": "5.40.1-6+deb13u1",
+      "bytes": 3013728,
+      "url": "https://deb.debian.org/debian/pool/main/p/perl/perl-modules-5.40_5.40.1-6+deb13u1_all.deb",
+      "sha256": "sha256-TEbN2PMTWqHJXwfoF/jl2b5ZBodEGsHCfjqMSUAPNc4=",
+      "dependencies": [
+        "perl-base"
       ]
     },
     {
       "name": "ripgrep",
-      "version": "15.1.0-r0",
-      "bytes": 1419665,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/ripgrep-15.1.0-r0.apk",
-      "sha256": "sha256-6xCD98DuBX06Pwun/sjMc5M9+e2dJx558PYNTjxe/uk=",
+      "version": "14.1.1-1+b4",
+      "bytes": 1433568,
+      "url": "https://deb.debian.org/debian/pool/main/r/rust-ripgrep/ripgrep_14.1.1-1+b4_amd64.deb",
+      "sha256": "sha256-fgwyUQwmTDEzX+O5rjerdtzSL30WJ6CghRilvyixesI=",
       "dependencies": [
-        "libgcc",
-        "musl",
-        "pcre2"
+        "libc6",
+        "libgcc-s1",
+        "libpcre2-8-0"
       ]
     },
     {
-      "name": "ssl_client",
-      "version": "1.37.0-r31",
-      "bytes": 4683,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r31.apk",
-      "sha256": "sha256-UT6pZmgB4YDb3QAnw1yIFSVuFSCQMgiK0MhWQ6KtX4U=",
+      "name": "zlib1g",
+      "version": "1:1.3.dfsg+really1.3.1-1+deb13u1",
+      "bytes": 88720,
+      "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb",
+      "sha256": "sha256-jCfDQiMFA7c9/eYpZCw7NS6HtVTgbWDPWHcvI2owXOs=",
       "dependencies": [
-        "libcrypto3",
-        "libssl3",
-        "musl"
-      ]
-    },
-    {
-      "name": "zlib",
-      "version": "1.4-r0",
-      "bytes": 56762,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk",
-      "sha256": "sha256-Iv9a5rcErBeG1lZdyz9d3kieRKUDgpelZTgrdvZW7gg=",
-      "dependencies": [
-        "musl"
-      ]
-    },
-    {
-      "name": "zstd-libs",
-      "version": "1.6.0-r1",
-      "bytes": 346649,
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.6.0-r1.apk",
-      "sha256": "sha256-a0upltTUGjYb19H9LND+3SQ2087F/JRNe0ia1/ViGWA=",
-      "dependencies": [
-        "musl"
+        "libc6"
       ]
     }
   ]

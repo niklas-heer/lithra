@@ -125,11 +125,11 @@ fn render(sys: &System) -> io::Result<String> {
             for svc in &sys.services {
                 writeln!(
                     text,
-                    "            lithra.Service(name: {}, user: {}, run: {}, ready: {}),",
+                    "            lithra.Service(name: {}, user: {}, run: {}, ready: {}, retries: {}),",
                     serde_json::to_string(&svc.name)?,
                     serde_json::to_string(&svc.user)?,
                     serde_json::to_string(&svc.run)?,
-                    serde_json::to_string(&svc.ready)?
+                    serde_json::to_string(&svc.ready)?, svc.retries
                 )
                 .map_err(Error::other)?;
             }

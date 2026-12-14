@@ -4,7 +4,7 @@ use super::{
     system::{cpio::Cpio, validate_hostname},
     validate_pin,
 };
-use flate2::{Compression, read::MultiGzDecoder, write::GzEncoder};
+use flate2::{Compression, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -24,7 +24,7 @@ const SCRIPTS: &[(&str, &[u8])] = &[
 ];
 
 pub(super) fn hash_builder(key: &mut Sha256) {
-    key.update(b"forge-v1");
+    key.update(b"forge-v2");
     for (_, bytes) in SCRIPTS {
         key.update(Sha256::digest(bytes));
     }
@@ -107,7 +107,7 @@ impl Forge {
             if pin.name == "busybox-static" {
                 emit("busybox", &shell(&path)?)?;
             } else {
-                emit(&format!("{}.apk", pin.name), &fs::read(path)?)?;
+                emit(&format!("{}.deb", pin.name), &fs::read(path)?)?;
             }
         }
         Ok(())
@@ -255,11 +255,10 @@ fn digest_line(lines: &mut Vec<u8>, name: &str, data: &[u8]) -> io::Result<()> {
 }
 
 fn shell(path: &Path) -> io::Result<Vec<u8>> {
-    let mut tar = tar::Archive::new(MultiGzDecoder::new(File::open(path)?));
-    tar.set_ignore_zeros(true);
+    let mut tar = super::deb::data(File::open(path)?)?;
     for entry in tar.entries()? {
         let mut entry = entry?;
-        if entry.path()?.as_ref() == Path::new("bin/busybox.static")
+        if entry.path()?.as_ref() == Path::new("./usr/bin/busybox")
             && entry.header().entry_type().is_file()
             && entry.size() <= 16 * 1024 * 1024
         {

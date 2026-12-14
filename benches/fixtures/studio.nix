@@ -1,12 +1,13 @@
 {
   hostname = "studio";
-  packages = [ "jq" "ripgrep" "git" "darkhttpd" ];
+  packages = [ "jq" "ripgrep" "git" ];
   users = [ "dev" ];
   build = [ "echo '{\"message\":\"Hello from Lithra\"}' > /out/index.html" ];
   services = [{
     name = "site";
     user = "dev";
-    run = "darkhttpd /opt/project --port 8080";
+    retries = 2;
+    run = "exec busybox httpd -f -p 8080 -h /opt/project";
     ready = "wget -qO- http://127.0.0.1:8080 | jq -e .message";
   }];
   checks = [

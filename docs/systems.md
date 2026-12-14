@@ -7,10 +7,10 @@ Use x86-64 Linux, Bubblewrap with unprivileged user namespaces and `qemu-system-
 ```sh
 lithra os init
 lithra os plan
-lithra os search darkhttpd
+lithra os search ripgrep
 lithra os lock
-lithra os why oniguruma
-# jq -> oniguruma
+lithra os why libonig5
+# jq -> libjq1 -> libonig5
 lithra os --offline dev -- git --version
 lithra os --offline switch
 lithra os --offline reproduce
@@ -20,11 +20,13 @@ The first lock needs network access. Commit the recipe and its sibling lock toge
 
 ## Choose packages
 
-List exact package names from the Alpine 3.23 main and community repositories. Run `lithra os lock` after changing those names or to refresh versions. Lithra runs Alpine’s resolver against signed indexes, downloads up to eight archives concurrently and checks signatures before publishing the lock. The lock records package versions, archive URLs, SHA-256 digests and dependency edges. It also pins the base filesystem and kernel by digest.
+Use exact package names from the pinned Debian 13 amd64 main index. The index digest comes from [signed release metadata](https://snapshot.debian.org/archive/debian/20261124T000000Z/dists/trixie/InRelease). Lithra verifies the pinned index and each archive. It downloads up to eight packages at once. The lock includes URLs, versions, digests and dependency edges. It pins the kernel and static BusyBox separately. Dash runs project commands so the shell respects the package order on PATH.
 
-Run `lithra os --offline lock` to verify every cached input. Keep a copy of the downloads for long-term builds. Mirrors can remove old versions. The base filesystem includes its own packages. The dependency report covers the requested graph, including shared-library providers, and can miss implicit or ambiguous providers.
+**Upgrading an existing project** requires a new lock. Replace old package names with names from `lithra os search`, then run `lithra os lock`. For example, use `gcc` with `libc6-dev` for the C project. Studio now runs `busybox httpd`. Rebuild signed caches after switching to format 2. Keep copies of old inputs if you need to reproduce previous generations.
 
-The builder installs packages without running their installation scripts. Some packages need extra setup or ownership information. The guest uses a virtual-machine kernel and a RAM filesystem. Start with the [schema](../src/plan/native/os/schema.mr) for the available settings.
+The [resolver](../src/plan/native/os/packages.rs) follows required dependencies, version constraints and virtual providers. It picks the first available alternative. It does not backtrack across conflicts or install recommendations. Lithra unpacks data members inside Bubblewrap and skips distribution setup scripts. Packages that depend on those scripts or on implicit system tools may need extra configuration.
+
+Run `lithra os --offline lock` to verify every cached input. The index stays fixed until a Lithra update changes its pin. Refreshing a lock with the same CLI will not pick up newer security updates. Keep the downloads for long-term builds.
 
 ## Develop and build offline
 
@@ -41,7 +43,15 @@ lithra os -f examples/project/system.mr --offline boot --check
 
 Each build step runs in a fresh shell in a Bubblewrap namespace with no external network. The builder mounts only declared project files at `/src`. Steps share `/out`, which becomes `/opt/project` in the guest. The build key includes source contents. A hostname change can reuse the development environment.
 
-`reproduce` assembles a second system from the cached archives in a fresh store and compares the SHA-256 digests of the kernel and initramfs. This includes project builds. It reuses Alpine binaries. The [Forge workflow](../README.md#rebuild-the-kernel-inside-the-guest) compiles Linux and userspace from source. The older Configure, Go and Cargo builders still use host tools.
+`reproduce` assembles a second system from the cached archives in a fresh store and compares the SHA-256 digests of the kernel and initramfs. This includes project builds. It reuses the pinned binary archives. The [Forge workflow](../README.md#rebuild-the-kernel-inside-the-guest) compiles Linux and userspace from source. The older Configure, Go and Cargo builders still use host tools.
+
+The [workbench](../examples/workbench.mr) tests Git, compression tools, Python and SQLite together. It builds a ZIP file, unpacks it in the guest and queries the result.
+
+```sh
+lithra os -f examples/workbench.mr lock
+lithra os -f examples/workbench.mr --offline boot --check
+lithra os -f examples/workbench.mr --offline reproduce
+```
 
 ## Change and roll back a system
 
@@ -61,6 +71,19 @@ Merge compares evaluated settings against the base. It combines package, source 
 
 `switch` boots the candidate, runs service readiness probes and checks, then atomically replaces the local `current` symlink. `rollback` verifies and swaps the two most recent generations. Use `-o NAME` with both commands to manage separate profiles. Booting a profile works even with a broken working recipe.
 
+## Keep homes across upgrades
+
+Create an ext4 disk outside the project. The command needs `mkfs.ext4` and refuses to replace an existing file. The default size is 256 MiB.
+
+```sh
+lithra os state ../homes.img --mib 512
+lithra os --offline boot --profile current --state ../homes.img
+```
+
+Set a root password at the guest console on first boot. Log in as root and use `exit` to shut down. The next boot uses the same password and mounts the saved `/home` and `/root`. User IDs remain stable across recipe edits. Add `--nvme` to present the same disk through NVMe instead of virtio.
+
+**Keep the disk private and backed up.** It contains the password hash and unencrypted files. Attach it only to trusted images. Rolling back a system leaves the disk unchanged. Automated checks, activation, VNC sessions and signed cache operations never attach it. A boot without a disk still gives anyone at the console a disposable root shell.
+
 ## Try a desktop
 
 From the checkout, lock and test the [desktop](../examples/desktop.mr). The guest starts TigerVNC, twm and xterm as the user `dev`. It checks for a terminal window before declaring success.
@@ -73,7 +96,7 @@ lithra os -f examples/desktop.mr --offline boot --vnc 5900
 
 Open a VNC viewer on 127.0.0.1 port 5900. **Use a trusted single-user host.** Other local users can connect without a password until you type `exit` at the serial prompt. This mode uses restricted QEMU networking and requires `desktop: true` and `network: false`.
 
-Ordinary boots have only loopback by default. Set `network: true` for a virtio network adapter and DHCP. Memory is in MiB. Service commands must stay in the foreground. Readiness probes run as root. The current init script checks startup and has no restart policy.
+Ordinary boots have only loopback by default. Set `network: true` for a virtio network adapter and DHCP. Memory is in MiB. Service commands must stay in the foreground. Readiness probes run as root. Set `retries: 2` on a service to restart it after a nonzero exit up to twice. The default is zero and the limit is ten. Each restart repeats the readiness check. A timeout or exhausted retries during startup fails the boot check. The guest keeps logs under `/run/service-NAME.log`.
 
 ## Share a signed image
 
@@ -96,7 +119,7 @@ lithra os --offline install --boot-dir ./staging
 
 After a successful QEMU test, Lithra writes a versioned kernel and initramfs under `staging/lithra` and Boot Loader Specification entries under `staging/loader/entries`. A later install preserves the prior entry. An existing compatible loader can select either generation.
 
-Use a disposable boot tree. The installer leaves partitioning, EFI loader setup and firmware defaults to the operator. Both entries boot a temporary RAM system with a root console. There is no persistent home directory, user authentication at the console or general hardware support. We tested both entries with systemd-boot and OVMF in QEMU.
+Use a disposable boot tree. The installer leaves partitioning, EFI loader setup and firmware defaults to the operator. Both entries boot a temporary RAM system with a root console. The state disk and password login currently apply to QEMU boots with `--state`. We tested Studio with systemd-boot and OVMF in QEMU. Physical machines may need additional drivers and firmware.
 
 ## Editor support
 

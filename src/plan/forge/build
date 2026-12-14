@@ -1,15 +1,25 @@
 #!/bin/busybox sh
 # Runs in a fresh filesystem, either inside Bubblewrap or in the booted seed.
-set -eu
+set -euo pipefail
 umask 022
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C TZ=UTC
 export SOURCE_DATE_EPOCH=1704067200 KCONFIG_NOTIMESTAMP=1
 export KBUILD_BUILD_TIMESTAMP='Mon Jan  1 00:00:00 UTC 2024'
 export KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
 cd /
-/bin/busybox mkdir -p /tmp /root /work /output/boot /usr/bin /sbin /usr/sbin
-for file in /inputs/*.apk; do /bin/busybox tar xzf "$file"; done
-/bin/busybox --install -s /bin
+if [ "$#" = 0 ]; then
+    /bin/busybox mkdir -p /tmp /root /work /output/boot /usr/bin /sbin /usr/sbin
+    /bin/busybox --install -s /bin
+    ln -sfn usr/lib /lib
+    ln -sfn usr/lib64 /lib64
+    for file in /inputs/*.deb; do
+        /bin/busybox ar -p "$file" data.tar.xz | /bin/busybox tar xJf -
+    done
+    ln -sf /usr/bin/bash /bin/bash
+    ln -sf /usr/bin/perl /bin/perl
+    ln -sf /usr/bin/bash /bin/sh
+    exec /bin/bash /inputs/build compile
+fi
 jobs=$(nproc)
 [ "$jobs" -le 8 ] || jobs=8
 root=/output/runtime
@@ -17,7 +27,8 @@ mkdir -p "$root"/usr/bin "$root"/bin
 unpack() {
     cd /work
     mkdir "$1"
-    tar --no-same-owner -xf "/inputs/$1.src" --strip-components=1 -C "$1"
+    case "$1" in linux) zip=J ;; busybox) zip=j ;; *) zip=z ;; esac
+    tar --no-same-owner -x"$zip"f "/inputs/$1.src" --strip-components=1 -C "$1"
     cd "$1"
 }
 
@@ -29,7 +40,9 @@ for option in 64BIT SMP PRINTK BUG MULTIUSER POSIX_TIMERS HIGH_RES_TIMERS FUTEX 
     BLK_DEV_INITRD RD_GZIP TTY SERIAL_8250 SERIAL_8250_CONSOLE UNIX98_PTYS \
     PROC_FS SYSFS TMPFS DEVTMPFS FILE_LOCKING KERNEL_GZIP KALLSYMS RANDOMIZE_BASE \
     STACKPROTECTOR_STRONG STACKPROTECTOR RELOCATABLE UNWINDER_FRAME_POINTER \
-    PARAVIRT HYPERVISOR_GUEST KVM_GUEST PCI ACPI NET UNIX INET SYSVIPC; do
+    PARAVIRT HYPERVISOR_GUEST KVM_GUEST PCI ACPI NET UNIX INET SYSVIPC \
+    BLOCK BLK_DEV VIRTIO_MENU VIRTIO_PCI VIRTIO_BLK EXT4_FS NETDEVICES VIRTIO_NET \
+    PACKET EFI EFI_STUB EFI_PARTITION SCSI BLK_DEV_SD ATA SATA_AHCI NVME_CORE BLK_DEV_NVME; do
     scripts/config -e "$option"
 done
 scripts/config --set-str LOCALVERSION -lithra --set-val NR_CPUS 8 \
@@ -50,6 +63,16 @@ CFLAGS='-O2 -fno-stack-protector -std=gnu11' ./configure --prefix=/usr --disable
 make -s -j"$jobs"
 make -s install DESTDIR="$root"
 
+sh tools/musl-gcc.specs.sh "$root/usr/include" "$root/usr/lib" /lib/ld-musl-x86_64.so.1 >/tmp/musl.specs
+mkdir /tmp/cross
+cat >/tmp/cross/gcc <<'EOF'
+#!/bin/sh
+exec /usr/bin/gcc -static -no-pie -specs /tmp/musl.specs "$@"
+EOF
+chmod +x /tmp/cross/gcc
+for dir in linux asm-generic mtd scsi x86_64-linux-gnu/asm; do
+    ln -s "/usr/include/$dir" "/tmp/cross/${dir##*/}"
+done
 echo 'Compiling BusyBox'
 unpack busybox
 make -s defconfig >/tmp/config
@@ -57,12 +80,13 @@ sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/
     s/^CONFIG_TC=y/# CONFIG_TC is not set/
     s/^CONFIG_FEATURE_WTMP=y/# CONFIG_FEATURE_WTMP is not set/
     s/^CONFIG_FEATURE_UTMP=y/# CONFIG_FEATURE_UTMP is not set/' .config
-yes '' | make -s oldconfig >/tmp/config
-make -s -j"$jobs" EXTRA_CFLAGS=-std=gnu11 EXTRA_LDFLAGS="-L$root/usr/lib"
+make -s oldconfig </dev/null >/tmp/config
+make -s -j"$jobs" CC=/tmp/cross/gcc EXTRA_CFLAGS="-std=gnu11 -idirafter /tmp/cross" EXTRA_LDFLAGS="-L$root/usr/lib"
 cp busybox "$root"/bin/
 
 echo 'Compiling GNU Make'
 unpack make
+export CC=/tmp/cross/gcc
 CFLAGS='-O2 -std=gnu11' LDFLAGS="-static -L$root/usr/lib" ./configure \
     --disable-nls --without-guile --disable-load --prefix=/usr >/tmp/make
 make -s -j"$jobs"
@@ -70,10 +94,11 @@ cp make "$root"/usr/bin/
 
 echo 'Bootstrapping TinyCC'
 unpack tinycc
-./configure --config-musl --config-backtrace=no --config-bcheck=no --prefix=/usr \
+./configure --cc="$CC" --config-musl --config-backtrace=no --config-bcheck=no --prefix=/usr \
+    --crtprefix=/usr/lib --libpaths='{B}:/usr/lib' --sysincludepaths='{B}/include:/usr/include' \
     --os-release=linux --extra-cflags='-DCONFIG_TCC_STATIC -std=gnu11 -fcommon' \
     --extra-ldflags='-static -no-pie' >/tmp/tcc
-make -s -j"$jobs" ONE_SOURCE=yes tcc libtcc1.a
+C_INCLUDE_PATH="$root/usr/include" make -s -j"$jobs" ONE_SOURCE=yes tcc libtcc1.a
 mkdir -p "$root"/usr/lib/tcc "$root"/usr/src "$root"/tmp "$root"/dev \
     "$root"/proc "$root"/sys "$root"/root "$root"/etc
 cp -r include libtcc1.a "$root"/usr/lib/tcc/

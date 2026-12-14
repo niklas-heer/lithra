@@ -341,6 +341,7 @@ mod native;
 pub use native::Store;
 pub use native::os;
 
+mod deb;
 mod forge;
 use forge::Forge;
 mod system;

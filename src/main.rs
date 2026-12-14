@@ -250,7 +250,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
             }
             let libs = env::join_paths([root.join("lib"), root.join("usr/lib")])
                 .map_err(|e| e.to_string())?;
-            let mut loader = Command::new(root.join("lib/ld-musl-x86_64.so.1"));
+            let mut loader = Command::new(root.join("lib64/ld-linux-x86-64.so.2"));
             loader
                 .env_remove("LD_PRELOAD")
                 .env_remove("LD_LIBRARY_PATH")

@@ -2,6 +2,8 @@
 
 On 2026-12-14, Lithra took about 1.7 ms to evaluate Studio and print JSON. Nix 2.34.3 took about 19 ms to evaluate the equivalent attribute set. Across three batches, the ratio of median times was 11.1×. This measures a short CLI invocation on one Linux machine. Startup costs matter at this scale.
 
+These results use the Studio recipe at commit `4ad128c`. The current recipe uses a different HTTP server and adds a service retry setting.
+
 The [benchmark](../benches/config.rs) launches fresh processes on an AMD Ryzen 7 PRO 7840U. Each batch alternates which command goes first, discards five warmup pairs and records 101 pairs. It compares parsed JSON on every invocation, outside the timer.
 
 | Batch | Lithra median | Nix median | Lithra p95 | Nix p95 |

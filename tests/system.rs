@@ -31,20 +31,20 @@ fn member(name: &str, data: &[u8]) -> io::Result<Vec<u8>> {
 }
 
 fn fixture(dir: &Path) -> io::Result<Value> {
-    let mut apk = member(".PKGINFO", b"ignored metadata")?;
-    apk.extend(member("payload/kernel", b"test kernel")?);
-    apk.extend(member("payload/shell", b"test busybox")?);
-    let hash = format!("sha256-{}", STANDARD.encode(Sha256::digest(&apk)));
+    let mut archive = member("metadata", b"ignored metadata")?;
+    archive.extend(member("payload/kernel", b"test kernel")?);
+    archive.extend(member("payload/shell", b"test busybox")?);
+    let hash = format!("sha256-{}", STANDARD.encode(Sha256::digest(&archive)));
     let cache = dir.join(".lithra/downloads");
     fs::create_dir_all(&cache)?;
     fs::write(
         cache.join(URL_SAFE_NO_PAD.encode(Sha256::digest(&hash))),
-        apk,
+        archive,
     )?;
     Ok(json!({"format":1,"root":"demo","packages":[{
         "name":"demo","version":"1","dependencies":[],
         "build":{"Linux":{"hostname":"demo","inputs":[{
-            "name":"base","version":"1","url":"https://example.invalid/test.apk","sha256":hash,
+            "name":"base","version":"1","url":"https://example.invalid/test.tar.gz","sha256":hash,
             "files":{"payload/kernel":"boot/vmlinuz","payload/shell":"bin/busybox"}
         }]}}
     }]}))
@@ -155,7 +155,7 @@ fn minimal_guest_selects_only_two_pinned_archives() {
         .as_array()
         .unwrap();
     assert_eq!(inputs.len(), 2);
-    assert_eq!(inputs[0]["name"], "linux-virt");
+    assert_eq!(inputs[0]["name"], "linux-cloud");
     assert_eq!(inputs[1]["name"], "busybox-static");
     assert!(!dir.path().join(".lithra").exists());
 }
@@ -319,7 +319,7 @@ fn boot_checks_the_serial_console_and_emulator_status() {
     fs::write(dir.join("demo.mr"), format!(r#"import lithra
 pub pure fn package() -> lithra.Package {{
     let input = lithra.Input(
-        name: "base", version: "1", url: "https://example.invalid/test.apk", sha256: "{hash}",
+        name: "base", version: "1", url: "https://example.invalid/test.tar.gz", sha256: "{hash}",
         files: ["payload/kernel": "boot/vmlinuz", "payload/shell": "bin/busybox"],
     )
     lithra.Package(name: "demo", version: "1", build: lithra.Build::Linux(lithra.Linux(hostname: "demo", inputs: [input])))
@@ -357,6 +357,71 @@ exit "$STATUS"
         assert!(
             String::from_utf8_lossy(&out.stdout).contains(message),
             "{out:?}"
+        );
+    }
+}
+
+#[test]
+fn deb_data_skips_odd_length_control_member_and_refuses_malformed_header() {
+    use lzma_rust2::{XzOptions, XzWriter};
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = fixture(dir.path()).unwrap();
+    let mut payload =
+        tar::Builder::new(XzWriter::new(Vec::new(), XzOptions::with_preset(0)).unwrap());
+    for name in ["./payload/kernel", "./payload/shell"] {
+        let mut header = tar::Header::new_gnu();
+        header.set_mode(0o755);
+        header.set_size(4);
+        header.set_cksum();
+        payload
+            .append_data(&mut header, name, &b"data"[..])
+            .unwrap();
+    }
+    let data = payload.into_inner().unwrap().finish().unwrap();
+    for valid in [true, false] {
+        let mut bytes = b"!<arch>\n".to_vec();
+        for (name, body) in [
+            ("debian-binary", &b"2.0\n"[..]),
+            ("control.tar.xz", &b"odd"[..]),
+            ("data.tar.xz", data.as_slice()),
+        ] {
+            let trailer = if valid { "`" } else { "!" };
+            writeln!(
+                bytes,
+                "{name:<16}{:<12}{:<6}{:<6}{:<8}{:<10}{trailer}",
+                0,
+                0,
+                0,
+                100_644,
+                body.len()
+            )
+            .unwrap();
+            bytes.extend(body);
+            if !body.len().is_multiple_of(2) {
+                bytes.push(b'\n');
+            }
+        }
+        let hash = format!("sha256-{}", STANDARD.encode(Sha256::digest(&bytes)));
+        fs::write(
+            dir.path()
+                .join(".lithra/downloads")
+                .join(URL_SAFE_NO_PAD.encode(Sha256::digest(&hash))),
+            bytes,
+        )
+        .unwrap();
+        let image = &mut plan["packages"][0]["build"]["Linux"]["inputs"][0];
+        image["url"] = "https://example.invalid/payload.deb".into();
+        image["sha256"] = hash.into();
+        fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
+        let output = cli(dir.path())
+            .args(["restore", "plan.json", "--offline"])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), valid, "{output:?}");
+        assert_eq!(
+            fs::read(dir.path().join("result/boot/vmlinuz")).unwrap(),
+            b"data"
         );
     }
 }

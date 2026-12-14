@@ -10,19 +10,26 @@ Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux 
 ```sh
 lithra os init
 lithra os lock
-lithra os why oniguruma
+lithra os why libonig5
 lithra os --offline dev -- git --version
 lithra os --offline switch
 lithra os --offline reproduce
 ```
 
-The first lock downloads signed Alpine packages. The switch boots a web service as an unprivileged user and tests the response before updating the local profile. Reproduce builds a second image offline and checks both digests.
+Lithra starts from an empty directory and assembles the system from verified Debian archives. The first lock downloads a pinned index and the packages it selects. The switch boots a web service as an unprivileged user and tests the response before updating the local profile. Reproduce builds a second image offline and checks both digests.
+
+To keep home directories across boots, create a private disk outside the project. This requires `mkfs.ext4`. Set the root password in the guest on first boot.
+
+```sh
+lithra os state ../homes.img
+lithra os --offline boot --profile current --state ../homes.img
+```
 
 See the [systems guide](docs/systems.md) for a graphical desktop, source builds, branches, rollback, signed caches and editor support. The [configuration benchmark](docs/configuration-benchmark.md) measures one part of the workflow against Nix.
 
 ## Make a machine that can make another
 
-Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge with Bubblewrap and downloads about 240 MiB. If you already built Forge, add `--offline`.
+Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge with Bubblewrap and downloads about 224 MiB. If you already built Forge, add `--offline`.
 
 ```sh
 lithra pack -o ember
@@ -75,7 +82,7 @@ mise run build-static
 export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
 ```
 
-Preview the inputs and build the guest. The first install downloads about 240 MiB and compiles the kernel. Allow several minutes and 4 GiB of working space.
+Preview the inputs and build the guest. The first install downloads about 224 MiB and compiles the kernel. Allow several minutes and 4 GiB of working space.
 
 ```sh
 lithra plan forge --tree
@@ -112,11 +119,11 @@ lithra boot forge --offline --rebuild
 
 This command gives the VM six CPUs and 6.5 GiB of RAM. It boots a seed containing the source archives, pinned build tools and expected image hashes. The guest verifies the inputs and runs the [same build script](src/plan/forge/build) in a fresh filesystem. It compares the new kernel and initial RAM filesystem with the host build using SHA-256. The CLI fails if either hash differs or the guest stops before confirming both checks.
 
-**What still needs prebuilt binaries?** The small guest can compile C programs and reproduce its own compiler. A full rebuild uses 60 pinned Alpine bootstrap archives, including GCC and binutils. They stay in the build environment. The guest does not rebuild GCC, Rust, Morrow or the Lithra CLI. Use trusted recipes and archives. See the [build record](decisions/2026-12-14_191140527_rebuild-linux-and-its-userspace-from-pinned-sources.md) for the verified hashes.
+**What still needs prebuilt binaries?** The small guest can compile C programs and reproduce its own compiler. A full rebuild uses 63 pinned Debian bootstrap archives, including GCC and binutils. They stay in the build environment. The guest does not rebuild GCC, Rust, Morrow or the Lithra CLI. Use trusted recipes and archives. See the [build record](decisions/2026-12-14_232459791_build-guests-from-individual-archives.md) for the verified hashes.
 
 ## Keep an offline copy
 
-The static CLI can pack the verified build, the CLI itself, the saved plan and all 65 downloads. Keep the hidden `.lithra` directory when moving the extracted bundle. Other projects’ downloads and rollback history stay behind.
+The static CLI can pack the verified build, the CLI itself, the saved plan and all 68 downloads. Keep the hidden `.lithra` directory when moving the extracted bundle. Other projects’ downloads and rollback history stay behind.
 
 ```sh
 lithra export forge --with-inputs --offline -o forge.tar.gz
@@ -130,7 +137,7 @@ To name the machine, add `--set 'forge.hostname="studio"'` to the build and boot
 
 ## Boot the prebuilt toolbox
 
-The separate [system recipe](src/recipes/system.mr) assembles a guest from pinned Alpine binaries. With the static CLI it needs no host shell, compiler, package manager or shared libraries.
+The separate [system recipe](src/recipes/system.mr) assembles a guest from pinned Debian binaries. With the static CLI it needs no host shell, compiler, package manager or shared libraries.
 
 ```sh
 lithra plan system --tree
@@ -138,7 +145,7 @@ lithra install system -o guest
 lithra run system --offline -- jq -n '"lithra" | test("^lith")'
 ```
 
-The recipe selects a kernel, BusyBox, musl, five tools and their runtime libraries. Lithra reads only the named files and runs no package installer scripts. The first install downloads missing inputs. Later builds can use the local cache.
+The recipe selects a kernel, BusyBox, glibc, five tools and their runtime libraries. Lithra reads only the named files and runs no package installer scripts. The first install downloads missing inputs. Later builds can use the local cache.
 
 `run system` invokes the guest’s loader directly on x86-64 Linux. To boot the kernel, use QEMU. This guest runs in memory with a local root console. It has no network interface or persistent disk. Type `exit` to shut it down.
 

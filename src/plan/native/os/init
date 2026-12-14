@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 export PATH=/opt/project/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/root TERM=linux
-trap 'echo LITHRA CHECK FAILED; poweroff -f' EXIT
+trap 'echo LITHRA CHECK FAILED; sync; poweroff -f' EXIT
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
@@ -11,41 +11,141 @@ chmod 1777 /tmp /dev/shm
 cd /etc/lithra
 hostname -F hostname
 echo "Lithra | $(hostname) | Linux $(uname -r)"
+if grep -qw 'lithra\.state' /proc/cmdline; then
+    if grep -qw 'lithra\.nvme' /proc/cmdline; then
+        disk=/dev/nvme0n1
+    else
+        insmod virtio_blk.ko
+        disk=/dev/vda
+    fi
+    tries=0
+    until test -b "$disk"; do
+        tries=$((tries+1))
+        test "$tries" -le 50 || exit 1
+        sleep 0.1
+    done
+    mkdir /state
+    mount -t ext4 -o nodev,nosuid "$disk" /state
+    chmod 700 /state
+    mkdir -p /state/home /state/root
+    mount --bind /state/home /home
+    mount --bind /state/root /root
+    if ! test -f /state/shadow; then
+        echo 'Set the root password for this state disk.'
+        umask 077
+        echo 'root:!:::::::' >/etc/shadow
+        /usr/bin/busybox passwd -a sha512 root
+        grep -q '^root:\$6\$' /etc/shadow
+        cp /etc/shadow /state/shadow.new
+        mv /state/shadow.new /state/shadow
+        umask 022
+    fi
+    cp /state/shadow /etc/shadow
+    chmod 600 /etc/shadow
+    sync
+fi
 ip link set lo up
 if test -f network || grep -qw 'lithra\.display' /proc/cmdline; then
-    for module in af_packet failover net_failover virtio_net; do insmod "$module.ko"; done
+    for module in failover net_failover virtio_net; do insmod "$module.ko"; done
     ip link set eth0 up
-    udhcpc -n -q -t 4 -i eth0
+    cat >/run/dhcp <<'DHCP'
+#!/bin/sh
+case "$1" in
+    bound|renew)
+        ip addr add "$ip/$mask" dev "$interface"
+        ip route replace default via "${router%% *}"
+        for server in $dns; do echo "nameserver $server"; done >/etc/resolv.conf
+        ;;
+esac
+DHCP
+    chmod 700 /run/dhcp
+    udhcpc -n -q -t 4 -i eth0 -s /run/dhcp
 fi
-while read -r user; do adduser -D "$user"; done <users
+
+# Reserve old user IDs even when a generation removes or reorders accounts.
+accounts=/run/accounts
+if grep -qw 'lithra\.state' /proc/cmdline; then accounts=/state/accounts; fi
+touch "$accounts"
+while read -r user; do
+    uid=$(awk -v name="$user" '$1 == name {print $2}' "$accounts")
+    if test -z "$uid"; then
+        uid=$((1000 + $(wc -l <"$accounts")))
+        echo "$user $uid" >>"$accounts"
+    fi
+    echo "$user:!:$uid:$uid:$user:/home/$user:/bin/sh" >>/etc/passwd
+    echo "$user:x:$uid:" >>/etc/group
+    mkdir -p "/home/$user"
+    chown "$uid:$uid" "/home/$user"
+    chmod 700 "/home/$user"
+done <users
+
+supervise() {
+    left=$(cat "$item/retries")
+    while true; do
+        /usr/bin/busybox su -s /bin/sh "$user" -c "exec /bin/sh /etc/lithra/$item/run" &
+        child=$!
+        tries=0
+        while kill -0 "$child" 2>/dev/null; do
+            sleep 0.1
+            if timeout 2 /bin/sh -e "$item/ready" >/dev/null 2>&1; then
+                echo "$child" >"/run/$item.pid"
+                break
+            fi
+            tries=$((tries+1))
+            if test "$tries" -ge 30; then
+                echo "Readiness timed out for $item"
+                kill "$child" 2>/dev/null || true
+                return 1
+            fi
+        done
+        status=0
+        wait "$child" || status=$?
+        rm -f "/run/$item.pid"
+        if test "$status" -eq 0; then echo "$item stopped"; return; fi
+        if test "$left" -eq 0; then echo "$item exhausted retries"; return 1; fi
+        echo "Restarting $item ($left retries left)"
+        left=$((left - 1))
+        sleep 0.2
+    done
+}
+
+ready() {
+    test -s "/run/$item.pid" && kill -0 "$(cat "/run/$item.pid")" 2>/dev/null
+}
+
 while read -r item; do
     user=$(cat "$item/user")
     echo "Starting $item as $user"
-    su -s /bin/sh "$user" -c "exec /bin/sh /etc/lithra/$item/run" >"/tmp/$item.log" 2>&1 &
+    supervise </dev/null >"/run/$item.log" 2>&1 &
     pid=$!
-    if ! test -s "$item/ready"; then sleep 0.1; fi
-    tries=0
-    until timeout 2 /bin/sh -e "$item/ready" >/dev/null 2>&1; do
-        tries=$((tries+1))
-        if ! kill -0 "$pid" 2>/dev/null || test "$tries" -ge 30; then
-            cat "/tmp/$item.log"
+    until ready; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            cat "/run/$item.log"
             echo "Readiness failed for $item"
             exit 1
         fi
         sleep 0.1
     done
-    echo "$pid" >>/tmp/service-pids
 done <order
 timeout 60 /bin/sh -eo pipefail checks
-if test -f /tmp/service-pids; then
-    while read -r pid; do kill -0 "$pid"; done </tmp/service-pids
-fi
+while read -r item; do
+    if ! ready; then cat "/run/$item.log"; exit 1; fi
+done <order
 if grep -qw 'lithra\.check' /proc/cmdline; then
     echo 'LITHRA CHECK PASSED'
+elif grep -qw 'lithra\.state' /proc/cmdline; then
+    cd /root
+    echo 'Log in as root. Log out to shut down.'
+    setsid cttyhack /usr/bin/busybox login || true
+    if grep -q '^root:\$[56]\$' /etc/shadow; then
+        cp /etc/shadow /state/shadow.new
+        mv /state/shadow.new /state/shadow
+    fi
 else
     cd /root
     echo 'Type exit to power down.'
     /bin/sh -i || true
 fi
 trap - EXIT
+sync
 poweroff -f

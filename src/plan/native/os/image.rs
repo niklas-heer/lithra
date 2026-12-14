@@ -2,11 +2,7 @@ use super::{
     Error, Lock, Path, PathBuf, Store, System, checked, fs, io, packages, parent, sandbox,
 };
 use crate::plan::{native::archive::checksum, system::cpio::Cpio};
-use flate2::{
-    Compression,
-    read::{GzDecoder, MultiGzDecoder},
-    write::GzEncoder,
-};
+use flate2::{Compression, write::GzEncoder};
 use std::{
     fs::File,
     io::{Read, Write},
@@ -38,6 +34,8 @@ impl Project {
 
         h.update(include_bytes!("image.rs"));
         h.update(include_bytes!("packages.rs"));
+        h.update(include_bytes!("assemble"));
+        h.update(include_bytes!("../../deb.rs"));
         h.update(&serde_json::to_vec(&(&sys.sources, &sys.build, &lock))?);
         for file in &sys.sources {
             let path = base.join(file);
@@ -106,7 +104,10 @@ impl Project {
         let output = work.join("out");
         fs::create_dir(&output)?;
         for dir in ["src", "out", "work", "opt/project"] {
-            fs::create_dir_all(root.join(dir))?;
+            let path = root.join(dir);
+            if path.canonicalize()? != path || !path.is_dir() {
+                return Err(Error::other("invalid project mount point"));
+            }
         }
         for step in &self.sys.build {
             checked(
@@ -231,11 +232,13 @@ impl Project {
             order.push_str(&item);
             order.push('\n');
             let dir = format!("etc/lithra/{item}");
+            let retries = service.retries.to_string();
             a.dir(&dir)?;
             for (file, value) in [
                 ("user", &service.user),
                 ("run", &service.run),
                 ("ready", &service.ready),
+                ("retries", &retries),
             ] {
                 a.file(&format!("{dir}/{file}"), value.as_bytes(), false)?;
             }
@@ -255,28 +258,21 @@ fn lines(values: &[String]) -> String {
 
 fn kernel(store: &Store, dir: &Path, archive: &mut Cpio<impl Write>, net: bool) -> io::Result<()> {
     let path = store.fetch(packages::KERNEL, packages::KERNEL_HASH)?;
-    let mut tar = tar::Archive::new(MultiGzDecoder::new(File::open(path)?));
-    tar.set_ignore_zeros(true);
+    let mut tar = crate::plan::deb::data(File::open(path)?)?;
     for entry in tar.entries()? {
         let mut file = entry?;
         let path = file.path()?.into_owned();
-        if path == Path::new("boot/vmlinuz-virt") {
+        if path == Path::new("./boot/vmlinuz-6.12.117+deb13-cloud-amd64") {
             io::copy(&mut file, &mut File::create(dir.join("vmlinuz"))?)?;
-            if !net {
-                break;
-            }
-        } else if net
-            && let Some(name) = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .and_then(|s| s.strip_suffix(".ko.gz"))
-            && matches!(
-                name,
-                "af_packet" | "virtio_net" | "net_failover" | "failover"
-            )
+        } else if let Some(name) = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|s| s.strip_suffix(".ko.xz"))
+            && (name == "virtio_blk"
+                || (net && matches!(name, "virtio_net" | "net_failover" | "failover")))
         {
             let mut data = Vec::new();
-            GzDecoder::new(file).read_to_end(&mut data)?;
+            lzma_rust2::XzReader::new(file, false).read_to_end(&mut data)?;
             archive.file(&format!("etc/lithra/{name}.ko"), &data, false)?;
         }
     }

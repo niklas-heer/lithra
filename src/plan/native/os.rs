@@ -26,6 +26,8 @@ pub struct Service {
     pub run: String,
     pub user: String,
     pub ready: String,
+    #[serde(default)]
+    pub retries: u8,
 }
 
 /// Evaluated machine settings. Shell commands run only in the build namespace or VM.
@@ -93,6 +95,9 @@ impl System {
         }
         check_names(self.services.iter().map(|s| s.name.as_str()), "service")?;
         for svc in &self.services {
+            if svc.retries > 10 {
+                return Err(Error::other("expected retries in 0..10"));
+            }
             if svc.run.trim().is_empty() || (svc.user != "root" && !self.users.contains(&svc.user))
             {
                 return Err(Error::other(format!(
@@ -108,7 +113,7 @@ impl System {
                 .iter()
                 .any(|name| !packages::safe(name) || !names.insert(name))
         {
-            return Err(Error::other("expected distinct Alpine package names"));
+            return Err(Error::other("expected distinct package names"));
         }
         Ok(())
     }
@@ -156,7 +161,11 @@ impl Lock {
     pub fn why(&self, name: &str) -> io::Result<String> {
         let by_name: BTreeMap<_, _> = self.packages.iter().map(|p| (p.name.as_str(), p)).collect();
         let mut lines = Vec::new();
-        for root in &self.roots {
+        let mut roots = self.roots.clone();
+        if !roots.iter().any(|r| r == "dash") {
+            roots.push("dash".into());
+        }
+        for root in &roots {
             let mut queue = VecDeque::from([(root.as_str(), root.clone())]);
             let mut seen = BTreeSet::new();
             while let Some((next, path)) = queue.pop_front() {

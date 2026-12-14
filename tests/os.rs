@@ -69,7 +69,10 @@ fn bindings_explain_real_dependencies_and_lock_drift() {
         .replace("\"jq\"", "pkgs.pkg_jq()");
     fs::write(dir.join("system.mr"), recipe).unwrap();
     assert_eq!(os(dir, &["plan"]).stdout, before.stdout);
-    assert_eq!(os(dir, &["why", "oniguruma"]).stdout, b"jq -> oniguruma\n");
+    assert_eq!(
+        os(dir, &["why", "libonig5"]).stdout,
+        b"jq -> libjq1 -> libonig5\n"
+    );
     fs::write(dir.join("system.mr"), EXAMPLE.replace("\"jq\"", "\"sed\"")).unwrap();
     let stale = os(dir, &["--offline", "build"]);
     assert!(!stale.status.success());
@@ -176,4 +179,40 @@ fn language_server_resolves_generated_modules() {
     assert!(response.contains("pkg_jq"), "{response}");
     assert!(response.contains("E0200"));
     assert!(!response.contains("E0100"));
+}
+
+#[test]
+fn existing_disks_and_ephemeral_checks_are_protected() {
+    let dir = tempdir().unwrap();
+    let file = dir.path().join("data.img");
+    fs::write(&file, b"important").unwrap();
+    let create = os(dir.path(), &["state", "data.img"]);
+    assert!(!create.status.success());
+    assert!(String::from_utf8_lossy(&create.stderr).contains("already exists"));
+    for args in [
+        &["boot", "--check", "--state", "data.img"][..],
+        &["boot", "--vnc", "5900", "--state", "data.img"],
+        &["boot", "--nvme"],
+        &["state", "new.img", "--mib", "1"],
+    ] {
+        assert_eq!(os(dir.path(), args).status.code(), Some(2));
+    }
+    assert_eq!(fs::read(&file).unwrap(), b"important");
+    assert!(!dir.path().join(".lithra").exists());
+}
+
+#[test]
+fn rejects_stale_archive_locks_and_invalid_restart_limits() {
+    let dir = tempdir().unwrap();
+    let recipe = dir.path().join("system.mr");
+    fs::write(&recipe, EXAMPLE.replace("retries: 2", "retries: 11")).unwrap();
+    assert!(!os(dir.path(), &["plan"]).status.success());
+    fs::write(&recipe, EXAMPLE).unwrap();
+    let mut lock: Value = serde_json::from_str(LOCK).unwrap();
+    lock["format"] = 1.into();
+    fs::write(recipe.with_extension("lock"), lock.to_string()).unwrap();
+    let output = os(dir.path(), &["--offline", "build"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stale system lock"));
+    assert!(!dir.path().join(".lithra").exists());
 }

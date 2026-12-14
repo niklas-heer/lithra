@@ -1,5 +1,6 @@
 mod boot;
 mod changes;
+mod state;
 use super::Cache;
 use clap::{Args, Subcommand};
 use lithra::os::Project;
@@ -27,7 +28,7 @@ enum Action {
     Init,
     /// Evaluate typed settings without opening the store.
     Plan,
-    /// Find a package in Alpine main or community.
+    /// Find a package in the pinned package index.
     Search { term: String },
     /// Pin and download the complete dependency graph.
     Lock,
@@ -52,8 +53,20 @@ enum Action {
     },
     /// Assemble and verify the kernel and initramfs.
     Build,
+    /// Create a private ext4 data disk for persistent logins.
+    State {
+        path: PathBuf,
+        #[arg(long, default_value_t = 256, value_parser=clap::value_parser!(u32).range(64..=65536))]
+        mib: u32,
+    },
     /// Boot in QEMU without changing the boot profile.
     Boot {
+        /// Persist homes and authenticate the console using a disk created by os state.
+        #[arg(long, conflicts_with_all=["check","vnc"])]
+        state: Option<PathBuf>,
+        /// Attach the state disk through `NVMe` instead of virtio.
+        #[arg(long, requires = "state")]
+        nvme: bool,
         /// Expose a desktop guest on one loopback-only VNC port.
         #[arg(long,conflicts_with="check",value_parser=clap::value_parser!(u16).range(1024..))]
         vnc: Option<u16>,
@@ -106,14 +119,23 @@ enum Action {
 impl Os {
     pub fn run(self) -> io::Result<()> {
         match self.action {
+            Action::State { path, mib } => return state::create(&path, mib),
             Action::Keygen { secret, public } => return lithra::os::keygen(&secret, &public),
             Action::Boot {
                 check,
                 profile: Some(link),
+                state,
+                nvme,
                 vnc,
             } => {
                 let (out, sys) = self.cache.open().map_err(Error::other)?.profile(&link)?;
-                return boot(&sys, &out, check, vnc);
+                return boot(
+                    &sys,
+                    &out,
+                    check,
+                    vnc,
+                    state.as_deref().map(|path| (path, nvme)),
+                );
             }
             Action::Rollback { profile } => {
                 let path = self
@@ -210,17 +232,29 @@ impl Os {
         let out = project.build(&store)?;
         match action {
             Action::Build => println!("{}", out.display()),
-            Action::Boot { check, vnc, .. } => {
+            Action::Boot {
+                check,
+                vnc,
+                state,
+                nvme,
+                ..
+            } => {
                 drop(store);
-                boot(project.system(), &out, check, vnc)?;
+                boot(
+                    project.system(),
+                    &out,
+                    check,
+                    vnc,
+                    state.as_deref().map(|path| (path, nvme)),
+                )?;
             }
             Action::Install { boot_dir } => {
-                boot(project.system(), &out, true, None)?;
+                boot(project.system(), &out, true, None, None)?;
                 boot::install(&boot_dir, &out, project.key(), &project.system().hostname)?;
                 println!("Installed {} in {}", project.key(), boot_dir.display());
             }
             Action::Switch { profile } => {
-                boot(project.system(), &out, true, None)?;
+                boot(project.system(), &out, true, None, None)?;
                 project.activate(&store, &profile)?;
                 println!("{} -> {}", profile.display(), out.display());
             }
@@ -230,7 +264,13 @@ impl Os {
     }
 }
 
-fn boot(sys: &System, out: &Path, check: bool, vnc: Option<u16>) -> io::Result<()> {
+fn boot(
+    sys: &System,
+    out: &Path,
+    check: bool,
+    vnc: Option<u16>,
+    state: Option<(&Path, bool)>,
+) -> io::Result<()> {
     let mut vm = Command::new("qemu-system-x86_64");
     vm.args([
         "-machine",
@@ -264,6 +304,11 @@ fn boot(sys: &System, out: &Path, check: bool, vnc: Option<u16>) -> io::Result<(
     } else {
         vm.args(["-nic", "none"]);
     }
+    if let Some((path, nvme)) = state {
+        // Older profiles open an unauthenticated console and ignore the state flag.
+        Lock::read(&out.join("system.json"), sys)?;
+        state::attach(&mut vm, path, nvme)?;
+    }
     vm.args(["-no-reboot", "-nographic", "-kernel"])
         .arg(out.join("vmlinuz"))
         .arg("-initrd")
@@ -271,6 +316,10 @@ fn boot(sys: &System, out: &Path, check: bool, vnc: Option<u16>) -> io::Result<(
         .arg("-append")
         .arg(if vnc.is_some() {
             "console=ttyS0 quiet panic=-1 lithra.display"
+        } else if matches!(state, Some((_, true))) {
+            "console=ttyS0 quiet panic=-1 lithra.state lithra.nvme"
+        } else if state.is_some() {
+            "console=ttyS0 quiet panic=-1 lithra.state"
         } else if check {
             "console=ttyS0 quiet panic=-1 lithra.check"
         } else {

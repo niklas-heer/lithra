@@ -53,9 +53,9 @@ impl Linux {
             for (source, dest) in &input.files {
                 let allowed = dest == "boot/vmlinuz"
                     || dest == "bin/busybox"
-                    || dest
-                        .rsplit_once('/')
-                        .is_some_and(|(dir, _)| matches!(dir, "usr/bin" | "usr/lib" | "lib"));
+                    || dest.rsplit_once('/').is_some_and(|(dir, _)| {
+                        matches!(dir, "usr/bin" | "usr/lib" | "lib" | "lib64")
+                    });
                 if !allowed
                     || !valid_path(source)
                     || !valid_path(dest)
@@ -77,7 +77,8 @@ impl Linux {
         let dest = File::create(boot.join("initramfs.gz"))?;
         let mut archive = Cpio::new(GzEncoder::new(dest, Compression::fast()));
         for dir in [
-            "bin", "dev", "etc", "lib", "proc", "root", "sys", "tmp", "usr", "usr/bin", "usr/lib",
+            "bin", "dev", "etc", "lib", "lib64", "proc", "root", "sys", "tmp", "usr", "usr/bin",
+            "usr/lib",
         ] {
             archive.dir(dir)?;
         }
@@ -93,6 +94,7 @@ impl Linux {
         for sub in [
             "runtime/bin",
             "runtime/lib",
+            "runtime/lib64",
             "runtime/usr/bin",
             "runtime/usr/lib",
         ] {
@@ -109,14 +111,29 @@ impl Linux {
 
 impl Input {
     fn extract<W: Write>(&self, file: File, out: &Path, output: &mut Cpio<W>) -> io::Result<()> {
-        // APK v2 stores signatures, metadata and data in successive gzip streams.
-        // Materialize only validated regular files. Never execute package scripts.
+        if Path::new(&self.url)
+            .extension()
+            .is_some_and(|ext| ext == "deb")
+        {
+            return self.collect(super::deb::data(file)?, out, output);
+        }
         let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
         tar.set_ignore_zeros(true);
+        self.collect(tar, out, output)
+    }
+
+    fn collect(
+        &self,
+        mut tar: tar::Archive<impl Read>,
+        out: &Path,
+        output: &mut Cpio<impl Write>,
+    ) -> io::Result<()> {
         let mut missing = self.files.clone();
         for entry in tar.entries()? {
             let mut item = entry?;
-            let Some(dest) = missing.remove(item.path()?.to_string_lossy().as_ref()) else {
+            let Some(dest) =
+                missing.remove(item.path()?.to_string_lossy().trim_start_matches("./"))
+            else {
                 continue;
             };
             if !item.header().entry_type().is_file() || item.size() > 128 * 1024 * 1024 {

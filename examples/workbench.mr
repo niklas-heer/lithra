@@ -1,0 +1,25 @@
+import lithra
+
+/// Build a release archive and query its contents without network access.
+pub pure fn system() -> lithra.System {
+    lithra.System(
+        hostname: "workbench",
+        memory: 1536,
+        packages: [
+            "git", "python3", "sqlite3", "jq", "ripgrep", "curl",
+            "rsync", "zip", "unzip", "zstd", "make", "patch",
+        ],
+        build: [
+            "cd /tmp && git init -q && echo '{\"name\":\"Lithra\"}' > project.json && git add project.json && git write-tree > /out/tree && touch -t 202401010000 project.json && zip -Xq /out/release.zip project.json",
+        ],
+        checks: [
+            "rg '^[0-9a-f]{40}$' /opt/project/tree",
+            "cd /tmp && rsync -a /opt/project/release.zip . && unzip -q release.zip",
+            "jq -r .name project.json | zstd -q | zstd -qd | grep -Fx Lithra",
+            "sqlite3 /tmp/release.db 'create table projects(name);'",
+            "python3 -c \"import json, sqlite3; db = sqlite3.connect('/tmp/release.db'); db.execute('insert into projects values (?)', [json.load(open('project.json'))['name']]); db.commit()\"",
+            "sqlite3 /tmp/release.db 'select name from projects' | grep -Fx Lithra",
+            "curl --version && make --version && patch --version",
+        ],
+    )
+}

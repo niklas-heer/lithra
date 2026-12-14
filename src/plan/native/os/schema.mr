@@ -4,6 +4,8 @@ pub record Service {
     run: String,
     user: String = "root",
     ready: String = "",
+    /// Restart a failed foreground command at most this many times.
+    retries: Int = 0,
 }
 
 pub record System {

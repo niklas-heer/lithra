@@ -63,6 +63,14 @@ lithra os --offline dev -- sh -ec 'git --version; ! touch /work/forbidden; ! tou
 lithra os --offline reproduce
 lithra os --offline switch
 original=$(readlink current)
+lithra os fork retry.mr
+sed -i 's|run: "exec busybox|run: "if ! test -f /tmp/once; then touch /tmp/once; exit 1; fi; exec busybox|' retry.mr
+lithra os -f retry.mr --offline boot --check
+sed -i 's|run: ".*",|run: "exit 1",|' retry.mr
+if lithra os -f retry.mr --offline switch >retries.log 2>&1; then exit 1; fi
+test "$(grep -c 'Restarting service-site' retries.log)" = 2
+grep -F 'exhausted retries' retries.log
+test "$original" = "$(readlink current)"
 lithra os fork experiment.mr
 sed -i s/studio/experiment/ experiment.mr
 lithra os -f experiment.mr --offline switch
