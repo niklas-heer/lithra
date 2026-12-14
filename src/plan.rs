@@ -29,13 +29,59 @@ const NIXPKGS: Pin = Pin {
     sha256: "sha256-Wpz/7x/YWnDIBu7yj6ixe8j6fIMsidd9Y+o1PqPF3iM=",
 };
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, PartialEq, Serialize)]
+enum Build {
+    #[default]
+    Nixpkgs,
+    Configure(Source),
+    Toolkit,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Source {
+    url: String,
+    sha256: String,
+    configure: Vec<String>,
+}
+
+impl Source {
+    fn validate(&self) -> Result<(), String> {
+        let host = self
+            .url
+            .strip_prefix("https://")
+            .and_then(|s| s.split_once('/'));
+        if !matches!(host, Some((name, path)) if !name.is_empty() && !name.contains('@') && !path.is_empty())
+            || self.url.contains(char::is_whitespace)
+        {
+            return Err("expected an HTTPS archive URL without credentials".into());
+        }
+        // SHA-256 encodes as 43 base64 digits and one padding character.
+        let digest = self
+            .sha256
+            .strip_prefix("sha256-")
+            .and_then(|s| s.strip_suffix('='));
+        if !digest.is_some_and(|s| {
+            s.len() == 43
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/'))
+                && s.ends_with(|c| "AEIMQUYcgkosw048".contains(c))
+        }) {
+            return Err("expected a SHA-256 hash in sha256-<base64> format".into());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Package {
     name: String,
     version: String,
     dependencies: Vec<String>,
     flags: BTreeMap<String, bool>,
+    #[serde(default)]
+    build: Build,
 }
 
 /// A closed, dependency-ordered set of recipe outputs for one installation.
@@ -57,12 +103,35 @@ impl Plan {
         recipes: Option<&Path>,
         options: Option<&str>,
     ) -> Result<Self, String> {
+        let settings = options
+            .map(|json| (root, json.to_owned()))
+            .into_iter()
+            .collect();
+        Self::resolve_with(root, recipes, &settings)
+    }
+
+    /// Resolve a plan with one strict JSON options object per named package.
+    ///
+    /// # Errors
+    /// As for [`Self::resolve`], plus an error for any unused override.
+    pub fn resolve_with(
+        root: &str,
+        recipes: Option<&Path>,
+        settings: &BTreeMap<&str, String>,
+    ) -> Result<Self, String> {
         let mut plan = Self {
             nixpkgs: NIXPKGS,
             root: root.into(),
             packages: Vec::new(),
         };
-        plan.visit(root, recipes, options, &mut Vec::new())?;
+        plan.visit(root, recipes, settings, &mut Vec::new())?;
+        for name in settings.keys() {
+            if !plan.packages.iter().any(|pkg| pkg.name == *name) {
+                return Err(format!(
+                    "unused options: {name} is not in the plan for {root}"
+                ));
+            }
+        }
         Ok(plan)
     }
 
@@ -70,7 +139,7 @@ impl Plan {
         &mut self,
         name: &str,
         recipes: Option<&Path>,
-        options: Option<&str>,
+        settings: &BTreeMap<&str, String>,
         path: &mut Vec<String>,
     ) -> Result<(), String> {
         if !valid_name(name) {
@@ -89,14 +158,14 @@ impl Plan {
             ));
         }
         path.push(name.into());
-        let pkg =
-            evaluate(name, recipes, options).map_err(|e| format!("{}: {e}", path.join(" -> ")))?;
+        let pkg = evaluate(name, recipes, settings.get(name).map(String::as_str))
+            .map_err(|e| format!("{}: {e}", path.join(" -> ")))?;
         let mut seen = BTreeSet::new();
         for dependency in &pkg.dependencies {
             if !seen.insert(dependency) || pkg.flags.contains_key(dependency) {
                 return Err(format!("{name}: duplicate argument {dependency:?}"));
             }
-            self.visit(dependency, recipes, None, path)?;
+            self.visit(dependency, recipes, settings, path)?;
         }
         path.pop();
         self.packages.push(pkg);
@@ -111,16 +180,27 @@ fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
 }
 
+const CATALOG: &[(&str, &str)] = &[
+    ("bat", include_str!("recipes/bat.mr")),
+    ("fd", include_str!("recipes/fd.mr")),
+    ("fzf", include_str!("recipes/fzf.mr")),
+    ("jq", include_str!("recipes/jq.mr")),
+    ("oniguruma", include_str!("recipes/oniguruma.mr")),
+    ("pcre2", include_str!("recipes/pcre2.mr")),
+    ("ripgrep", include_str!("recipes/ripgrep.mr")),
+    ("toolbox", include_str!("recipes/toolbox.mr")),
+];
+
 fn source(name: &str, recipes: Option<&Path>) -> Result<String, String> {
     if let Some(dir) = recipes {
         let file = dir.join(format!("{name}.mr"));
         return fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()));
     }
-    match name {
-        "ripgrep" => Ok(include_str!("recipes/ripgrep.mr").into()),
-        "pcre2" => Ok(include_str!("recipes/pcre2.mr").into()),
-        _ => Err(format!("unknown package {name:?}")),
-    }
+    CATALOG
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, text)| (*text).to_owned())
+        .ok_or_else(|| format!("unknown package {name:?} (try lithra list)"))
 }
 
 fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result<Package, String> {
@@ -162,5 +242,16 @@ fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result
             pkg.name, pkg.version
         ));
     }
+    if pkg.build != Build::Nixpkgs && !pkg.flags.is_empty() {
+        return Err("only nixpkgs recipes accept override flags".into());
+    }
+    match &pkg.build {
+        Build::Configure(archive) => archive.validate()?,
+        Build::Toolkit if pkg.dependencies.is_empty() => return Err("empty toolkit".into()),
+        _ => {}
+    }
     Ok(pkg)
 }
+
+mod report;
+pub use report::catalog;

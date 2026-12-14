@@ -1,0 +1,20 @@
+import lithra
+
+pub record Options {
+    regex: Bool = true,
+}
+
+pub pure fn package(options: Options) -> lithra.Package {
+    let version = "1.8.2"
+    let source = lithra.Source(
+        url: f"https://github.com/jqlang/jq/releases/download/jq-{version}/jq-{version}.tar.gz",
+        sha256: "sha256-cbjW6PX+gfbG0NEQ44kiUfbOdu0JWr0xXibm4Rk6868=",
+        configure: if options.regex { ["--with-oniguruma"] } else { ["--without-oniguruma"] },
+    )
+    lithra.Package(
+        name: "jq",
+        version,
+        dependencies: if options.regex { ["oniguruma"] } else { [] },
+        build: lithra.Build::Configure(source),
+    )
+}

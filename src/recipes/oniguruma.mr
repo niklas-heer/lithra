@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let version = "6.9.10"
+    let source = lithra.Source(
+        url: f"https://github.com/kkos/oniguruma/releases/download/v{version}/onig-{version}.tar.gz",
+        sha256: "sha256-Klz8WuJZ5Ol/hraN//wVLNr/6U4gYLdwy4JyONdp/AU=",
+    )
+    lithra.Package(name: "oniguruma", version, build: lithra.Build::Configure(source))
+}

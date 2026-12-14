@@ -1,0 +1,12 @@
+import lithra
+
+pub record Options {
+    url: String = "https://example.org/archive.tar.gz",
+    hash: String = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    flag: String = "--disable-doc",
+}
+
+pub pure fn package(options: Options) -> lithra.Package {
+    let source = lithra.Source(url: options.url, sha256: options.hash, configure: [options.flag])
+    lithra.Package(name: "archive", version: "1", build: lithra.Build::Configure(source))
+}

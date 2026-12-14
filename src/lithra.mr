@@ -1,7 +1,21 @@
-/// A pinned nixpkgs package and the arguments Lithra supplies to its override.
+/// A release archive that ships a configure script and builds with make.
+pub record Source {
+    url: String,
+    sha256: String,
+    configure: List<String> = [],
+}
+
+pub enum Build {
+    Nixpkgs,
+    Configure(Source),
+    Toolkit,
+}
+
+/// Dependencies are named override inputs, build inputs or toolkit members.
 pub record Package {
     name: String,
     version: String,
     dependencies: List<String> = [],
     flags: Map<String, Bool> = [:],
+    build: Build = Build::Nixpkgs,
 }

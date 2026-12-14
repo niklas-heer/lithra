@@ -1,0 +1,117 @@
+//! Offline views over the same resolved plan used for installation.
+use std::collections::BTreeSet;
+
+use super::{Build, CATALOG, Package, Plan, evaluate};
+
+impl Package {
+    fn label(&self) -> String {
+        let kind = match self.build {
+            Build::Configure(_) => "source",
+            Build::Nixpkgs => "nixpkgs",
+            Build::Toolkit => "toolkit",
+        };
+        format!("{} {}  [{kind}]", self.name, self.version)
+    }
+}
+
+/// List the embedded recipes with their default versions and build methods.
+///
+/// # Errors
+/// Returns an error if a bundled recipe cannot be evaluated.
+pub fn catalog() -> Result<String, String> {
+    let mut lines = Vec::new();
+    for (name, _) in CATALOG {
+        lines.push(evaluate(name, None, None)?.label());
+    }
+    Ok(lines.join("\n"))
+}
+
+impl Plan {
+    fn find(&self, name: &str) -> Option<&Package> {
+        self.packages.iter().find(|p| p.name == name)
+    }
+
+    /// Show direct inputs, expanding each shared dependency only once.
+    #[must_use]
+    pub fn tree(&self) -> String {
+        let mut lines = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![(&self.root, String::new(), true)];
+        while let Some((name, mut prefix, last)) = stack.pop() {
+            let Some(pkg) = self.find(name) else { continue };
+            let mut line = prefix.clone();
+            if name != &self.root {
+                line.push_str(if last { "└── " } else { "├── " });
+                prefix.push_str(if last { "    " } else { "│   " });
+            }
+            line.push_str(&pkg.label());
+            if seen.insert(name) {
+                for (i, dep) in pkg.dependencies.iter().rev().enumerate() {
+                    stack.push((dep, prefix.clone(), i == 0));
+                }
+            } else {
+                line.push_str(" (shared)");
+            }
+            lines.push(line);
+        }
+        lines.join("\n")
+    }
+
+    /// Compare recipe outputs by name. A changed input can cause its consumers to rebuild.
+    #[must_use]
+    pub fn diff(&self, after: &Self) -> String {
+        let mut lines = Vec::new();
+        for old in &self.packages {
+            if after.find(&old.name).is_none() {
+                lines.push(format!("- {}", old.label()));
+            }
+        }
+        // Dependency order lets us propagate an edit to consumers in a single pass.
+        let mut affected = BTreeSet::new();
+        for new in &after.packages {
+            match self.find(&new.name) {
+                None => lines.push(format!("+ {}", new.label())),
+                Some(old) if old != new => {
+                    lines.push(format!("~ {}", new.name));
+                    changes(old, new, &mut lines);
+                }
+                Some(_) => {
+                    let inputs = new
+                        .dependencies
+                        .iter()
+                        .filter(|dep| affected.contains(*dep))
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if inputs.is_empty() {
+                        continue;
+                    }
+                    lines.push(format!("~ {} (via {})", new.name, inputs.join(", ")));
+                }
+            }
+            affected.insert(new.name.clone());
+        }
+        if lines.is_empty() {
+            return "No recipe changes.".into();
+        }
+        lines.join("\n")
+    }
+}
+
+fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
+    fn field<T: std::fmt::Debug + PartialEq>(lines: &mut Vec<String>, name: &str, a: &T, b: &T) {
+        if a != b {
+            lines.push(format!("  {name}: {a:?} -> {b:?}"));
+        }
+    }
+
+    field(lines, "version", &old.version, &new.version);
+    field(lines, "dependencies", &old.dependencies, &new.dependencies);
+    field(lines, "flags", &old.flags, &new.flags);
+    if let (Build::Configure(a), Build::Configure(b)) = (&old.build, &new.build) {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "configure", &a.configure, &b.configure);
+    } else {
+        field(lines, "build", &old.build, &new.build);
+    }
+}

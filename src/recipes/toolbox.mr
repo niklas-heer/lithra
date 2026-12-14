@@ -1,0 +1,22 @@
+import lithra
+
+pub record Options {
+    search: Bool = true,
+    json: Bool = true,
+    interactive: Bool = true,
+}
+
+pub pure fn package(options: Options) -> lithra.Package {
+    let mut tools = ["fd"]
+    if options.search {
+        tools.push("ripgrep")
+    }
+    if options.json {
+        tools.push("jq")
+    }
+    if options.interactive {
+        tools.push("bat")
+        tools.push("fzf")
+    }
+    lithra.Package(name: "toolbox", version: "1", dependencies: tools, build: lithra.Build::Toolkit)
+}
