@@ -1,0 +1,40 @@
+#!/bin/busybox sh
+export PATH=/usr/bin:/bin HOME=/root TERM=linux
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+hostname -F /etc/hostname
+echo "Lithra Linux | $(hostname) | $(uname -r) | $(uname -m)"
+echo "Image inputs are listed in /etc/lithra.json"
+
+check() {
+    set -eo pipefail
+    if [ -x /usr/bin/jq ]; then
+        jq -e '.inputs | length > 2' /etc/lithra.json
+        fd -HI -t f '^lithra.json$' /etc
+        bat --plain --paging=never /etc/lithra.json | jq -r '.inputs[].name' | rg --pcre2 '^(?=rip)\w+' | fzf --filter rg | grep -x ripgrep
+    fi
+    if [ -x /bin/lithra ]; then
+        cd /seed
+        lithra plan system --tree
+        lithra restore plan.json --offline -o rebuilt
+        cd rebuilt
+        sha256sum -c /seed/SHA256SUMS
+        echo "Lithra offline rebuild matched"
+        cd /seed
+        lithra seed plan.json --offline -o next.img
+        sha256sum next.img
+    fi
+}
+
+if grep -qw lithra.check /proc/cmdline; then
+    (check)
+    if [ "$?" = 0 ]; then echo "LITHRA CHECK PASSED"; else echo "LITHRA CHECK FAILED"; fi
+else
+    [ ! -d /seed ] || cd /seed
+    echo "Type exit to shut down."
+    /bin/sh -i
+fi
+poweroff -f
+reboot -f

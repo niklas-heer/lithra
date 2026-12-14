@@ -9,6 +9,7 @@ impl Package {
             Build::Configure(_) => "source",
             Build::Cargo(_) => "cargo",
             Build::Go(_) => "go",
+            Build::Linux(_) => "linux-x86_64",
             Build::Toolkit => "toolkit",
         };
         format!("{} {}  [{kind}]", self.name, self.version)
@@ -54,6 +55,19 @@ impl Plan {
                 line.push_str(" (shared)");
             }
             lines.push(line);
+            if let Build::Linux(system) = &pkg.build {
+                for (i, pin) in system.inputs.iter().enumerate() {
+                    let mark = if i == system.inputs.len().saturating_sub(1) {
+                        "└──"
+                    } else {
+                        "├──"
+                    };
+                    lines.push(format!(
+                        "{prefix}{mark} {} {}  [pinned]",
+                        pin.name, pin.version
+                    ));
+                }
+            }
         }
         lines.join("\n")
     }
@@ -108,7 +122,21 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
     field(lines, "version", &old.version, &new.version);
     field(lines, "dependencies", &old.dependencies, &new.dependencies);
 
-    if let (Build::Configure(a), Build::Configure(b)) = (&old.build, &new.build) {
+    if let (Build::Linux(a), Build::Linux(b)) = (&old.build, &new.build) {
+        field(lines, "hostname", &a.hostname, &b.hostname);
+        for input in &a.inputs {
+            match b.inputs.iter().find(|p| p.name == input.name) {
+                None => lines.push(format!("  - {} {}", input.name, input.version)),
+                Some(after) if input != after => field(lines, &input.name, input, after),
+                Some(_) => {}
+            }
+        }
+        for input in &b.inputs {
+            if !a.inputs.iter().any(|p| p.name == input.name) {
+                lines.push(format!("  + {} {}", input.name, input.version));
+            }
+        }
+    } else if let (Build::Configure(a), Build::Configure(b)) = (&old.build, &new.build) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
         field(lines, "configure", &a.configure, &b.configure);

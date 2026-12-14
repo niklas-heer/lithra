@@ -12,8 +12,35 @@ use std::{
     process::{Command, Stdio},
 };
 
+fn download(url: &str, mut dest: &File) -> io::Result<()> {
+    static CLIENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        let config = ureq::Agent::config_builder()
+            .https_only(true)
+            .timeout_global(Some(std::time::Duration::from_mins(3)))
+            .build();
+        ureq::Agent::new_with_config(config)
+    });
+    let mut retries = [1, 2].into_iter();
+    let mut response = loop {
+        match CLIENT.get(url).call() {
+            Ok(response) => break response,
+            Err(error) => {
+                if !matches!(error, ureq::Error::StatusCode(400..=499))
+                    && let Some(delay) = retries.next()
+                {
+                    std::thread::sleep(std::time::Duration::from_secs(delay));
+                    continue;
+                }
+                return Err(Error::other(format!("download {url}: {error}")));
+            }
+        }
+    };
+    io::copy(&mut response.body_mut().as_reader(), &mut dest)?;
+    Ok(())
+}
+
 impl Store {
-    pub(super) fn fetch(&self, url: &str, hash: &str) -> io::Result<PathBuf> {
+    pub(in crate::plan) fn fetch(&self, url: &str, hash: &str) -> io::Result<PathBuf> {
         let downloads = self.root.join("downloads");
         let archive = downloads.join(ID.encode(Sha256::digest(hash)));
         let verify = |file: &Path| -> io::Result<()> {
@@ -34,25 +61,7 @@ impl Store {
             return Err(Error::other(format!("offline: missing source {url}")));
         }
         let tmp = tempfile::NamedTempFile::new_in(downloads)?;
-        let status = Command::new("curl")
-            .args([
-                "-q",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--proto",
-                "=https",
-                "--retry",
-                "2",
-                "--output",
-            ])
-            .arg(tmp.path())
-            .arg(url)
-            .status()?;
-        if !status.success() {
-            return Err(Error::other(format!("curl {url}: {status}")));
-        }
+        download(url, tmp.as_file())?;
         verify(tmp.path())?;
         tmp.persist(&archive)?;
         Ok(archive)
@@ -66,6 +75,9 @@ impl Store {
         out: &Path,
         prefix: &Path,
     ) -> io::Result<()> {
+        if let Build::Linux(system) = build {
+            return system.assemble(self, out);
+        }
         let Some((url, hash)) = build.archive() else {
             return toolkit(inputs, out);
         };
@@ -144,7 +156,9 @@ impl Store {
                 }
                 builder.run(&mut go)?;
             }
-            Build::Toolkit => return Err(Error::other("unexpected toolkit archive")),
+            Build::Toolkit | Build::Linux(_) => {
+                return Err(Error::other("unexpected toolkit archive"));
+            }
         }
         Ok(())
     }
@@ -256,4 +270,35 @@ fn merge(src: &Path, dest: &Path, root: &Path) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+impl Store {
+    /// Write an initramfs containing this static CLI and all verified image inputs.
+    ///
+    /// # Errors
+    /// Requires a static x86-64 Linux CLI, one Linux recipe and a new filename.
+    pub fn seed(&self, plan: &crate::Plan, file: &Path) -> io::Result<()> {
+        if !cfg!(all(
+            target_arch = "x86_64",
+            target_os = "linux",
+            target_env = "musl",
+            target_feature = "crt-static"
+        )) {
+            return Err(Error::other(
+                "seed requires the static x86_64-unknown-linux-musl CLI (mise run build-static)",
+            ));
+        }
+        self.check_destination(file)?;
+        let [pkg] = plan.packages.as_slice() else {
+            return Err(Error::other("expected a Linux image plan"));
+        };
+        let Build::Linux(system) = &pkg.build else {
+            return Err(Error::other("expected a Linux image recipe"));
+        };
+        let base = self.realize(plan)?;
+        let tmp = tempfile::NamedTempFile::new_in(super::parent(file))?;
+        system.write_seed(self, &base, tmp.as_file())?;
+        tmp.persist_noclobber(file)?;
+        Ok(())
+    }
 }

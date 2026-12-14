@@ -1,11 +1,52 @@
 <h1 align="center">Lithra</h1>
-<p align="center"><strong>Build a toolbox from source. Change one option. Roll back offline.</strong></p>
+<p align="center"><strong>Boot a Linux system that can rebuild itself offline.</strong></p>
 
-Lithra builds command-line tools from typed [Morrow](https://morrow-lang.org/) recipes. It keeps packages in your project and can export a single archive that runs on a compatible machine. You need no Nix installation, daemon or root access.
+Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into an x86-64 Linux guest or a local collection of command-line tools. The static CLI can fetch, verify and assemble the guest without a host shell, compiler, package manager or shared libraries.
 
-## Try it
+## Boot Linux
 
-Build the CLI with Rust 1.97.1 on a Unix host. You can inspect the recipes offline once you have the CLI.
+On x86-64 Linux, use the static Lithra binary or build it with Rust 1.97.1, Clang and mise.
+
+```sh
+rustup target add x86_64-unknown-linux-musl
+mise run build-static
+export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
+lithra plan system --tree
+lithra install system -o guest
+lithra run system --offline -- jq -n '"lithra" | test("^lith")'
+```
+
+The [system recipe](src/recipes/system.mr) pins prebuilt Alpine Linux archives by SHA-256. It selects a kernel, BusyBox, musl, five tools and their runtime libraries. Lithra reads only the named files and runs no package installer scripts. The first install downloads missing inputs. Later builds can use the local cache.
+
+`run system` invokes the guest’s loader directly on x86-64 Linux. To boot the kernel, use QEMU. This guest runs in memory with a local root console. It has no network interface or persistent disk. Type `exit` to shut it down.
+
+```sh
+qemu-system-x86_64 -m 768 -nic none -nographic -no-reboot \
+  -kernel guest/boot/vmlinuz -initrd guest/boot/initramfs.gz \
+  -append 'console=ttyS0 quiet'
+```
+
+Set `--set system.toolbox=false` for a kernel and shell alone. Use `--set 'system.hostname="workbench"'` to name the guest.
+
+## Verify an offline rebuild
+
+A seed adds the static Lithra executable, the saved build plan and all its pinned inputs to the initial RAM filesystem. Keep the seed if you need to rebuild after the upstream packages disappear.
+
+```sh
+lithra seed guest/share/lithra/plan.json --offline -o seed.img
+sha256sum seed.img
+qemu-system-x86_64 -m 768 -nic none -nographic -no-reboot \
+  -kernel guest/boot/vmlinuz -initrd seed.img \
+  -append 'console=ttyS0 quiet panic=-1 lithra.check'
+```
+
+The guest runs the tools, extracts the kernel, regenerates the RAM filesystem and checks both SHA-256 hashes. It then builds another seed and prints the hash of `next.img`. Compare that value with the host’s `seed.img`. Changing the embedded CLI changes the seed.
+
+Omit `lithra.check` for an interactive shell in `/seed`. Run `lithra restore plan.json --offline -o rebuilt` there to inspect the rebuilt files. See the [image decision](decisions/2026-12-14_175615773_assemble-bootable-linux-images-offline.md) for the bootstrap requirements.
+
+## Build tools from source
+
+The separate `toolbox` recipe compiles packages with host tools. Its versions can differ from the guest’s. Build the regular CLI with Rust 1.97.1 on a Unix host, or use the static CLI above.
 
 ```sh
 cargo build --release --locked
@@ -25,7 +66,7 @@ toolbox 1  [toolkit]
 └── fzf 0.75.0  [go]
 ```
 
-The first build downloads and compiles source. For the full toolbox, install curl, a C/C++ toolchain, make, pkg-config, Rust with Cargo, Go and zlib development files. The full build has been tested on x86-64 Linux.
+The first build downloads and compiles source. For the full toolbox, install a C/C++ toolchain, make, pkg-config, Rust with Cargo, Go and zlib development files. The full build has been tested on x86-64 Linux.
 
 Start with jq alone. `run` builds the selected package and runs one of its executables. It sets `LITHRA_ROOT` and prepends the package’s bin directory to PATH for that process.
 
@@ -93,6 +134,7 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 
 | Recipe | What Lithra runs |
 | --- | --- |
+| [Linux](src/recipes/system.mr) | Extracts pinned files and writes the kernel, runtime and initial RAM filesystem |
 | [Configure](src/recipes/oniguruma.mr) | The archive’s configure script with static libraries enabled, then make and a staged install with DESTDIR |
 | [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
 | [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
@@ -102,7 +144,7 @@ Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JS
 
 The project’s `.lithra` store keeps verified archives and completed builds. Lithra keys each build by its resolved recipes, dependency output hashes, builder version, OS and CPU architecture. It checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store, for example after changing compilers. Keep the store in place while using its links.
 
-**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extracting single-directory tar.gz archives. Upstream code runs with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
+**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extraction. Source recipes use single-directory tar.gz archives and run upstream code with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
 
 See the [local store decision](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) for the tradeoffs.
 

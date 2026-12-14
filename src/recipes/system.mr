@@ -1,0 +1,243 @@
+import lithra
+
+pub record Options {
+    hostname: String = "lithra",
+    toolbox: Bool = true,
+}
+
+pub pure fn package(options: Options) -> lithra.Package {
+    let mut inputs = [kernel(), shell()]
+    if options.toolbox {
+        inputs.push(jq())
+        inputs.push(musl())
+        inputs.push(oniguruma())
+        inputs.push(fd())
+        inputs.push(libgcc())
+        inputs.push(jemalloc())
+        inputs.push(libstdcpp())
+        inputs.push(ripgrep())
+        inputs.push(pcre2())
+        inputs.push(bat())
+        inputs.push(libgit2())
+        inputs.push(libcrypto3())
+        inputs.push(llhttp())
+        inputs.push(libssh2())
+        inputs.push(zlib())
+        inputs.push(libssl3())
+        inputs.push(fzf())
+    }
+    lithra.Package(
+        name: "system",
+        version: "1",
+        build: lithra.Build::Linux(lithra.Linux(hostname: options.hostname, inputs)),
+    )
+}
+
+pure fn kernel() -> lithra.Input {
+    let version = "6.18.67-r0"
+    lithra.Input(
+        name: "linux-virt",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/linux-virt-{version}.apk",
+        sha256: "sha256-EZruLFNTQPkFPNg1+AuvJiPdO2caOkqo+yI+20Wx1jc=",
+        files: ["boot/vmlinuz-virt": "boot/vmlinuz"],
+    )
+}
+
+pure fn shell() -> lithra.Input {
+    let version = "1.37.0-r31"
+    lithra.Input(
+        name: "busybox-static",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-static-{version}.apk",
+        sha256: "sha256-jw46a8Md+TsvaTPOCzPIgLgYwt/46wbTNF0cbpPzq1k=",
+        files: ["bin/busybox.static": "bin/busybox"],
+    )
+}
+
+pure fn jq() -> lithra.Input {
+    let version = "1.8.2-r0"
+    lithra.Input(
+        name: "jq",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jq-{version}.apk",
+        sha256: "sha256-iDJ2+YHp6QMlEFucynVsA4q5OjGOx4Q/mVJ0vIDZtY8=",
+        files: ["usr/bin/jq": "usr/bin/jq", "usr/lib/libjq.so.1.0.4": "usr/lib/libjq.so.1"],
+    )
+}
+
+pure fn musl() -> lithra.Input {
+    let version = "1.2.5-r24"
+    lithra.Input(
+        name: "musl",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-{version}.apk",
+        sha256: "sha256-1J1wM5LxptL+gi2xtX5hc1BjB34a2EbV9A15/lB+xyc=",
+        files: ["lib/ld-musl-x86_64.so.1": "lib/ld-musl-x86_64.so.1"],
+    )
+}
+
+pure fn oniguruma() -> lithra.Input {
+    let version = "6.9.10-r0"
+    lithra.Input(
+        name: "oniguruma",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/oniguruma-{version}.apk",
+        sha256: "sha256-FzjM/RIQNs7n7bL3ggzYqmG63/W8noXFnZMKXPxbZi8=",
+        files: ["usr/lib/libonig.so.5.5.0": "usr/lib/libonig.so.5"],
+    )
+}
+
+pure fn fd() -> lithra.Input {
+    let version = "10.2.0-r3"
+    lithra.Input(
+        name: "fd",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fd-{version}.apk",
+        sha256: "sha256-MYKCv8VhdWpMMAsE+2Koii1rCbHb7d7QcD85WoKbMJg=",
+        files: ["usr/bin/fd": "usr/bin/fd"],
+    )
+}
+
+pure fn libgcc() -> lithra.Input {
+    let version = "15.2.0-r2"
+    lithra.Input(
+        name: "libgcc",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-{version}.apk",
+        sha256: "sha256-QnnRTL9DMRMS06fUNhn0wV7eLkbVYIukIe0Vfe1XxwA=",
+        files: ["usr/lib/libgcc_s.so.1": "usr/lib/libgcc_s.so.1"],
+    )
+}
+
+pure fn jemalloc() -> lithra.Input {
+    let version = "5.3.0-r6"
+    lithra.Input(
+        name: "jemalloc",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jemalloc-{version}.apk",
+        sha256: "sha256-BLofYxV8RPKJawuNGSwiKOVCPyUVy/rMec4rZRc2Cjk=",
+        files: ["usr/lib/libjemalloc.so.2": "usr/lib/libjemalloc.so.2"],
+    )
+}
+
+pure fn libstdcpp() -> lithra.Input {
+    let version = "15.2.0-r2"
+    lithra.Input(
+        name: "libstdc++",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libstdc++-{version}.apk",
+        sha256: "sha256-1L4pZ6BteLSZ9eE2Mj9OvlGtNns4GTOzNpU5SZxPV1I=",
+        files: ["usr/lib/libstdc++.so.6.0.34": "usr/lib/libstdc++.so.6"],
+    )
+}
+
+pure fn ripgrep() -> lithra.Input {
+    let version = "15.1.0-r0"
+    lithra.Input(
+        name: "ripgrep",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/ripgrep-{version}.apk",
+        sha256: "sha256-6xCD98DuBX06Pwun/sjMc5M9+e2dJx558PYNTjxe/uk=",
+        files: ["usr/bin/rg": "usr/bin/rg"],
+    )
+}
+
+pure fn pcre2() -> lithra.Input {
+    let version = "10.49-r0"
+    lithra.Input(
+        name: "pcre2",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pcre2-{version}.apk",
+        sha256: "sha256-2AV5F1Me1e6tHUzMjdPvYw5NkMBYfpuf6v5WxPlUJl8=",
+        files: ["usr/lib/libpcre2-8.so.0.16.1": "usr/lib/libpcre2-8.so.0"],
+    )
+}
+
+pure fn bat() -> lithra.Input {
+    let version = "0.26.1-r0"
+    lithra.Input(
+        name: "bat",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/bat-{version}.apk",
+        sha256: "sha256-eI44k4k5LHGWXBPtafaT62sA/e1Fn7stwGdKMIWNHBE=",
+        files: ["usr/bin/bat": "usr/bin/bat"],
+    )
+}
+
+pure fn libgit2() -> lithra.Input {
+    let version = "1.9.7-r0"
+    lithra.Input(
+        name: "libgit2",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/libgit2-{version}.apk",
+        sha256: "sha256-byOnr/4qWqsT1N0BS0Kv+Lt7L6tMcSFOpIyEO9DUOlg=",
+        files: ["usr/lib/libgit2.so.1.9.7": "usr/lib/libgit2.so.1.9"],
+    )
+}
+
+pure fn libcrypto3() -> lithra.Input {
+    let version = "3.5.10-r0"
+    lithra.Input(
+        name: "libcrypto3",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-{version}.apk",
+        sha256: "sha256-42Mw+BpRd9y5130U6ooZVjJppF1b9+j4tvTVTUpR+G8=",
+        files: ["usr/lib/libcrypto.so.3": "usr/lib/libcrypto.so.3"],
+    )
+}
+
+pure fn llhttp() -> lithra.Input {
+    let version = "9.3.0-r0"
+    lithra.Input(
+        name: "llhttp",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/llhttp-{version}.apk",
+        sha256: "sha256-W3pQ+n1NG1oabVii8may17hjMqHYlvez1PTaZoeBuoI=",
+        files: ["usr/lib/libllhttp.so.9.3.0": "usr/lib/libllhttp.so.9.3"],
+    )
+}
+
+pure fn libssh2() -> lithra.Input {
+    let version = "1.11.1-r4"
+    lithra.Input(
+        name: "libssh2",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssh2-{version}.apk",
+        sha256: "sha256-E6WMCsHHHf1dFV2+NRI9GjUo/HT9dHX9gn8BuXaBRgU=",
+        files: ["usr/lib/libssh2.so.1.0.1": "usr/lib/libssh2.so.1"],
+    )
+}
+
+pure fn zlib() -> lithra.Input {
+    let version = "1.4-r0"
+    lithra.Input(
+        name: "zlib",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-{version}.apk",
+        sha256: "sha256-Iv9a5rcErBeG1lZdyz9d3kieRKUDgpelZTgrdvZW7gg=",
+        files: ["usr/lib/libz.so.1.4": "usr/lib/libz.so.1"],
+    )
+}
+
+pure fn libssl3() -> lithra.Input {
+    let version = "3.5.10-r0"
+    lithra.Input(
+        name: "libssl3",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-{version}.apk",
+        sha256: "sha256-eJuaYWdfTAMYgYqJKz1XZIN9Pp1yaDzYa5LTkjhcT6M=",
+        files: ["usr/lib/libssl.so.3": "usr/lib/libssl.so.3"],
+    )
+}
+
+pure fn fzf() -> lithra.Input {
+    let version = "0.67.0-r6"
+    lithra.Input(
+        name: "fzf",
+        version,
+        url: f"https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/fzf-{version}.apk",
+        sha256: "sha256-uQWIeDdqt6b49RLJsxQEjOs6LXwcGbMF7NrlVFbTo5o=",
+        files: ["usr/bin/fzf": "usr/bin/fzf"],
+    )
+}

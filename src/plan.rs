@@ -20,6 +20,7 @@ const MAX_PACKAGES: usize = 256;
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 enum Build {
+    Linux(Linux),
     Cargo(Crate),
     Go(Module),
     Configure(Source),
@@ -58,7 +59,7 @@ impl Build {
             Self::Configure(s) => (&s.url, &s.sha256),
             Self::Cargo(s) => (&s.url, &s.sha256),
             Self::Go(s) => (&s.url, &s.sha256),
-            Self::Toolkit => return None,
+            Self::Toolkit | Self::Linux(_) => return None,
         };
         Some((url, hash))
     }
@@ -69,23 +70,31 @@ impl Build {
         {
             return Err(format!("invalid executable name {binary:?}"));
         }
+        if let Self::Linux(system) = self {
+            return system.validate();
+        }
         let Some((url, hash)) = self.archive() else {
             return Ok(());
         };
-        let host = url.strip_prefix("https://").and_then(|s| s.split_once('/'));
-        if !matches!(host, Some((name, path)) if !name.is_empty() && !name.contains('@') && !path.is_empty())
-            || url.contains(char::is_whitespace)
-        {
-            return Err("expected an HTTPS archive URL without credentials".into());
-        }
-
-        if !hash.strip_prefix("sha256-").is_some_and(|s| {
-            s.len() == 44 && STANDARD.decode(s).is_ok_and(|bytes| bytes.len() == 32)
-        }) {
-            return Err("expected a SHA-256 hash in sha256-<base64> format".into());
-        }
-        Ok(())
+        validate_pin(url, hash)
     }
+}
+
+fn validate_pin(url: &str, hash: &str) -> Result<(), String> {
+    let host = url.strip_prefix("https://").and_then(|s| s.split_once('/'));
+    if !matches!(host, Some((name, path)) if !name.is_empty() && !name.contains('@') && !path.is_empty())
+        || url.contains(char::is_whitespace)
+    {
+        return Err("expected an HTTPS archive URL without credentials".into());
+    }
+
+    if !hash
+        .strip_prefix("sha256-")
+        .is_some_and(|s| s.len() == 44 && STANDARD.decode(s).is_ok_and(|bytes| bytes.len() == 32))
+    {
+        return Err("expected a SHA-256 hash in sha256-<base64> format".into());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -107,6 +116,14 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// Whether this plan produces a bootable Linux system with a bundled runtime.
+    #[must_use]
+    pub fn is_linux_image(&self) -> bool {
+        self.packages
+            .last()
+            .is_some_and(|p| matches!(p.build, Build::Linux(_)))
+    }
+
     /// Resolve only the requested package and its transitive recipe dependencies.
     /// A custom directory replaces the bundled catalog. Options apply to the root.
     ///
@@ -202,6 +219,7 @@ const CATALOG: &[(&str, &str)] = &[
     ("oniguruma", include_str!("recipes/oniguruma.mr")),
     ("pcre2", include_str!("recipes/pcre2.mr")),
     ("ripgrep", include_str!("recipes/ripgrep.mr")),
+    ("system", include_str!("recipes/system.mr")),
     ("toolbox", include_str!("recipes/toolbox.mr")),
 ];
 
@@ -271,9 +289,15 @@ impl Package {
         if self.build == Build::Toolkit && self.dependencies.is_empty() {
             return Err("empty toolkit".into());
         }
+        if matches!(self.build, Build::Linux(_)) && !self.dependencies.is_empty() {
+            return Err("Linux images take only pinned file inputs".into());
+        }
         self.build.validate()
     }
 }
 
 mod native;
 pub use native::Store;
+
+mod system;
+use system::Linux;

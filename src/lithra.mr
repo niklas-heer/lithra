@@ -19,7 +19,22 @@ pub record Module {
     ldflags: String = "",
 }
 
+/// Only regular files named in this mapping enter the guest.
+pub record Input {
+    name: String,
+    version: String,
+    url: String,
+    sha256: String,
+    files: Map<String, String>,
+}
+
+pub record Linux {
+    hostname: String,
+    inputs: List<Input>,
+}
+
 pub enum Build {
+    Linux(Linux),
     Configure(Source),
     Cargo(Crate),
     Go(Module),

@@ -152,6 +152,9 @@ impl Store {
             let mut inputs = Vec::with_capacity(pkg.dependencies.len());
             let mut key = Sha256::new();
             key.update(format!("lithra-build-v1/{OS}/{ARCH}/"));
+            if matches!(pkg.build, Build::Linux(_)) {
+                key.update(include_bytes!("system/init"));
+            }
             key.update(&plan_json);
             for dep in &pkg.dependencies {
                 let (input_out, input_digest) = outputs

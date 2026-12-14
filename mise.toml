@@ -35,6 +35,11 @@ run = [
 description = "Build the release binary"
 run = "cargo build --locked --release"
 
+[tasks.build-static]
+description = "Build the standalone Linux CLI for x86-64 hosts and guest images"
+env = { CC_x86_64_unknown_linux_musl = "clang", CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld" }
+run = "cargo build --locked --release --target x86_64-unknown-linux-musl"
+
 [tasks.clean]
 description = "Remove all local build output in target/"
 run = "cargo clean"

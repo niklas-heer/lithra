@@ -1,10 +1,9 @@
-//! Exercise the real CLI with a local release archive and a stand-in for curl.
+//! Exercise the real CLI with a local, verified release archive.
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
-    os::unix::fs::PermissionsExt,
     path::PathBuf,
     process::{Command, Output},
 };
@@ -46,7 +45,11 @@ MAKE
         tar.append_data(&mut header, "demo/LICENSE", notice.as_slice())?;
         let data = tar.into_inner()?.finish()?;
         let hash = STANDARD.encode(Sha256::digest(&data));
-        fs::write(project.path("source.tar.gz"), data)?;
+        let dir = project.path(".lithra/downloads");
+        fs::create_dir_all(&dir)?;
+        let key = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(Sha256::digest(format!("sha256-{hash}")));
+        fs::write(dir.join(key), data)?;
         fs::write(
             project.path("archive.mr"),
             include_str!("fixtures/archive.mr")
@@ -59,15 +62,6 @@ pub pure fn package() -> lithra.Package {
     lithra.Package(name: "kit", version: "1", build: lithra.Build::Toolkit, dependencies: ["archive"])
 }"#,
         )?;
-        fs::write(
-            project.path("curl"),
-            r#"#!/bin/sh
-set -eu
-while [ "$1" != "--output" ]; do shift; done
-cp source.tar.gz "$2"
-"#,
-        )?;
-        fs::set_permissions(project.path("curl"), fs::Permissions::from_mode(0o755))?;
         Ok(project)
     }
     fn path(&self, name: &str) -> PathBuf {
@@ -76,9 +70,17 @@ cp source.tar.gz "$2"
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lithra"));
         cmd.current_dir(self.0.path())
-            .args(args)
             .env("HOME", self.0.path())
-            .env("PATH", format!("{}:/usr/bin:/bin", self.0.path().display()));
+            .env("PATH", "/usr/bin:/bin");
+        if let Some((action, rest)) = args.split_first() {
+            cmd.arg(action);
+            if matches!(*action, "install" | "export" | "restore" | "run")
+                && !rest.contains(&"--offline")
+            {
+                cmd.arg("--offline");
+            }
+            cmd.args(rest);
+        }
         cmd
     }
     fn ok(&self, args: &[&str]) -> io::Result<Output> {
@@ -109,7 +111,7 @@ const INSTALL: &[&str] = &["install", "kit", "--recipes", "."];
 fn build_run_export_and_restore_offline() {
     let p = Project::new().unwrap();
     p.fails(
-        &[INSTALL, &["--offline"]].concat(),
+        &[INSTALL, &["--offline", "--store", "empty"]].concat(),
         "offline: missing source",
     )
     .unwrap();
@@ -118,7 +120,7 @@ fn build_run_export_and_restore_offline() {
         .unwrap();
     assert_eq!(result.stdout, b"--disable-doc\n");
     assert!(!p.path("result").is_symlink());
-    fs::remove_file(p.path("source.tar.gz")).unwrap();
+
     let exported = p
         .ok(&[
             "export",
@@ -201,6 +203,10 @@ fn failed_changes_preserve_active_and_previous_outputs() {
 fn rejects_bad_hashes_and_preserves_unmanaged_files() {
     let p = Project::new().unwrap();
     fs::write(p.path("result"), "mine").unwrap();
+    let wrong = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(
+        "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    ));
+    fs::write(p.path(".lithra/downloads").join(wrong), b"bad").unwrap();
     p.fails(
         &[
             INSTALL,
@@ -239,7 +245,7 @@ fn rejects_unreachable_and_unsafe_plan_entries_before_building() {
         .unwrap();
     assert_eq!(
         fs::read_dir(p.path(".lithra/downloads")).unwrap().count(),
-        0
+        1
     );
     assert!(!p.path("result").exists());
 }

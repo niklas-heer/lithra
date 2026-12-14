@@ -46,6 +46,15 @@ enum Action {
         #[arg(last = true, required = true, num_args = 1..)]
         command: Vec<std::ffi::OsString>,
     },
+    /// Add Lithra and the verified inputs to a Linux initramfs for offline rebuilds.
+    Seed {
+        /// Saved JSON plan for the system to rebuild inside the guest.
+        plan: PathBuf,
+        #[command(flatten)]
+        cache: Cache,
+        #[arg(short = 'o', long)]
+        output: PathBuf,
+    },
     /// Build and pack an executable .tar.gz for a compatible host.
     Export {
         #[command(flatten)]
@@ -160,6 +169,56 @@ impl Request {
     }
 }
 
+fn read_plan(path: &std::path::Path) -> Result<Plan, String> {
+    let json = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_slice(&json).map_err(|e| e.to_string())
+}
+
+fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Result<(), String> {
+    use std::{env, os::unix::process::CommandExt, process::Command};
+    let (program, args) = command.split_first().ok_or("missing executable")?;
+    if std::path::Path::new(program).file_name() != Some(program.as_os_str()) {
+        return Err("expected a bundled executable name".into());
+    }
+    let out = cache.open()?.realize(plan).map_err(|e| e.to_string())?;
+    let mut cmd = if plan.is_linux_image() {
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            return Err("running guest tools directly requires x86-64 Linux".into());
+        }
+        let root = out.join("runtime");
+        if program == "busybox" {
+            Command::new(root.join("bin/busybox"))
+        } else {
+            let path = root.join("usr/bin").join(program);
+            if !path.is_file() {
+                return Err(format!("missing guest tool {}", program.display()));
+            }
+            let libs = env::join_paths([root.join("lib"), root.join("usr/lib")])
+                .map_err(|e| e.to_string())?;
+            let mut loader = Command::new(root.join("lib/ld-musl-x86_64.so.1"));
+            loader
+                .env_remove("LD_PRELOAD")
+                .env_remove("LD_LIBRARY_PATH")
+                .arg("--library-path")
+                .arg(libs)
+                .arg(path);
+            loader
+        }
+    } else {
+        let bin = out.join("bin");
+        let path = env::join_paths(
+            std::iter::once(bin.clone())
+                .chain(env::var_os("PATH").iter().flat_map(env::split_paths)),
+        )
+        .map_err(|e| e.to_string())?;
+        let mut cmd = Command::new(bin.join(program));
+        cmd.env("PATH", path);
+        cmd
+    };
+    let error = cmd.args(args).env("LITHRA_ROOT", out).exec();
+    Err(format!("cannot run {}: {error}", program.display()))
+}
+
 fn run(action: Action) -> Result<(), String> {
     match action {
         Action::List => println!("{}", lithra::catalog()?),
@@ -191,25 +250,19 @@ fn run(action: Action) -> Result<(), String> {
             cache,
             command,
         } => {
-            use std::{env, os::unix::process::CommandExt, process::Command};
-            let plan = request.resolve()?;
-            let (program, args) = command.split_first().ok_or("missing executable")?;
-            if std::path::Path::new(program).file_name() != Some(program.as_os_str()) {
-                return Err("expected a bundled executable name".into());
-            }
-            let out = cache.open()?.realize(&plan).map_err(|e| e.to_string())?;
-            let bin = out.join("bin");
-            let path = env::join_paths(
-                std::iter::once(bin.clone())
-                    .chain(env::var_os("PATH").iter().flat_map(env::split_paths)),
-            )
-            .map_err(|e| e.to_string())?;
-            let error = Command::new(bin.join(program))
-                .args(args)
-                .env("PATH", path)
-                .env("LITHRA_ROOT", out)
-                .exec();
-            return Err(format!("cannot run {}: {error}", program.display()));
+            run_program(&request.resolve()?, &cache, &command)?;
+        }
+        Action::Seed {
+            plan,
+            cache,
+            output,
+        } => {
+            let plan = read_plan(&plan)?;
+            cache
+                .open()?
+                .seed(&plan, &output)
+                .map_err(|e| e.to_string())?;
+            println!("{}", output.display());
         }
         Action::Export {
             request,
@@ -225,9 +278,7 @@ fn run(action: Action) -> Result<(), String> {
         }
         Action::Install { request, target } => target.activate(Some(&request.resolve()?))?,
         Action::Restore { plan, target } => {
-            let json = std::fs::read(plan).map_err(|e| e.to_string())?;
-            let saved = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
-            target.activate(Some(&saved))?;
+            target.activate(Some(&read_plan(&plan)?))?;
         }
         Action::Rollback(target) => target.activate(None)?,
     }
