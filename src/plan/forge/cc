@@ -1,0 +1,5 @@
+#!/bin/busybox sh
+case "${1:-}" in
+    --version|-v|-h|--help) exec /usr/bin/tcc "$@" ;;
+esac
+exec /usr/bin/tcc -static "$@"

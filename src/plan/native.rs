@@ -155,6 +155,9 @@ impl Store {
             if matches!(pkg.build, Build::Linux(_)) {
                 key.update(include_bytes!("system/init"));
             }
+            if matches!(pkg.build, Build::Forge(_)) {
+                super::forge::hash_builder(&mut key);
+            }
             key.update(&plan_json);
             for dep in &pkg.dependencies {
                 let (input_out, input_digest) = outputs

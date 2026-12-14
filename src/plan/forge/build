@@ -1,0 +1,97 @@
+#!/bin/busybox sh
+# Runs in a fresh filesystem, either inside Bubblewrap or in the booted seed.
+set -eu
+umask 022
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C TZ=UTC
+export SOURCE_DATE_EPOCH=1704067200 KCONFIG_NOTIMESTAMP=1
+export KBUILD_BUILD_TIMESTAMP='Mon Jan  1 00:00:00 UTC 2024'
+export KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
+cd /
+/bin/busybox mkdir -p /tmp /root /work /output/boot /usr/bin /sbin /usr/sbin
+for file in /inputs/*.apk; do /bin/busybox tar xzf "$file"; done
+/bin/busybox --install -s /bin
+jobs=$(nproc)
+[ "$jobs" -le 8 ] || jobs=8
+root=/output/runtime
+mkdir -p "$root"/usr/bin "$root"/bin
+unpack() {
+    cd /work
+    mkdir "$1"
+    tar --no-same-owner -xf "/inputs/$1.src" --strip-components=1 -C "$1"
+    cd "$1"
+}
+
+echo 'Compiling Linux'
+unpack linux
+make -s ARCH=x86_64 tinyconfig >/tmp/config
+for option in 64BIT SMP PRINTK BUG MULTIUSER POSIX_TIMERS HIGH_RES_TIMERS FUTEX \
+    EPOLL SIGNALFD TIMERFD EVENTFD SHMEM AIO ELF_CORE BINFMT_ELF BINFMT_SCRIPT \
+    BLK_DEV_INITRD RD_GZIP TTY SERIAL_8250 SERIAL_8250_CONSOLE UNIX98_PTYS \
+    PROC_FS SYSFS TMPFS DEVTMPFS FILE_LOCKING KERNEL_GZIP KALLSYMS RANDOMIZE_BASE \
+    STACKPROTECTOR_STRONG STACKPROTECTOR RELOCATABLE UNWINDER_FRAME_POINTER \
+    PARAVIRT HYPERVISOR_GUEST KVM_GUEST PCI ACPI NET UNIX INET SYSVIPC; do
+    scripts/config -e "$option"
+done
+scripts/config --set-str LOCALVERSION -lithra --set-val NR_CPUS 8 \
+    -d LOCALVERSION_AUTO -d KERNEL_XZ -d KERNEL_ZSTD -d UNWINDER_GUESS \
+    -d UNWINDER_ORC -d DEBUG_INFO -d X86_X32_ABI -d SYSTEM_TRUSTED_KEYRING \
+    -d MODULES -d X86_MCE -d WERROR -d X86_KERNEL_IBT -d RANDSTRUCT -d BUILD_SALT
+make -s ARCH=x86_64 olddefconfig
+make -s ARCH=x86_64 -j"$jobs" bzImage
+gcc -O2 -o /work/cpio usr/gen_init_cpio.c
+cp arch/x86/boot/bzImage /output/boot/vmlinuz
+cp .config /output/boot/config
+cd /work
+rm -rf linux
+
+echo 'Compiling musl'
+unpack musl
+CFLAGS='-O2 -fno-stack-protector -std=gnu11' ./configure --prefix=/usr --disable-shared --disable-wrapper >/tmp/musl
+make -s -j"$jobs"
+make -s install DESTDIR="$root"
+
+echo 'Compiling BusyBox'
+unpack busybox
+make -s defconfig >/tmp/config
+sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/
+    s/^CONFIG_TC=y/# CONFIG_TC is not set/
+    s/^CONFIG_FEATURE_WTMP=y/# CONFIG_FEATURE_WTMP is not set/
+    s/^CONFIG_FEATURE_UTMP=y/# CONFIG_FEATURE_UTMP is not set/' .config
+yes '' | make -s oldconfig >/tmp/config
+make -s -j"$jobs" EXTRA_CFLAGS=-std=gnu11 EXTRA_LDFLAGS="-L$root/usr/lib"
+cp busybox "$root"/bin/
+
+echo 'Compiling GNU Make'
+unpack make
+CFLAGS='-O2 -std=gnu11' LDFLAGS="-static -L$root/usr/lib" ./configure \
+    --disable-nls --without-guile --disable-load --prefix=/usr >/tmp/make
+make -s -j"$jobs"
+cp make "$root"/usr/bin/
+
+echo 'Bootstrapping TinyCC'
+unpack tinycc
+./configure --config-musl --config-backtrace=no --config-bcheck=no --prefix=/usr \
+    --os-release=linux --extra-cflags='-DCONFIG_TCC_STATIC -std=gnu11 -fcommon' \
+    --extra-ldflags='-static -no-pie' >/tmp/tcc
+make -s -j"$jobs" ONE_SOURCE=yes tcc libtcc1.a
+mkdir -p "$root"/usr/lib/tcc "$root"/usr/src "$root"/tmp "$root"/dev \
+    "$root"/proc "$root"/sys "$root"/root "$root"/etc
+cp -r include libtcc1.a "$root"/usr/lib/tcc/
+cp tcc "$root"/usr/bin/tcc
+cp config.h tccdefs_.h /inputs/tinycc.src "$root"/usr/src/
+cp /inputs/recompile /inputs/cc "$root"/usr/bin/
+cp /inputs/init "$root"/init
+cp /inputs/hostname "$root"/etc/hostname
+chmod 755 "$root"/init "$root"/usr/bin/*
+chroot "$root" /bin/busybox sh /usr/bin/recompile --install
+
+echo 'Packing the boot image'
+cd "$root"
+find . -mindepth 1 -type d -printf 'dir /%P 0755 0 0\n' | sort > /tmp/manifest
+echo 'nod /dev/console 0600 0 0 c 5 1' >>/tmp/manifest
+find . -type f -perm /111 -printf 'file /%P %p 0755 0 0\n' | sort >>/tmp/manifest
+find . -type f ! -perm /111 -printf 'file /%P %p 0644 0 0\n' | sort >>/tmp/manifest
+/work/cpio -t 0 /tmp/manifest >/tmp/initramfs
+gzip -n -1 -c /tmp/initramfs >/output/boot/initramfs.gz
+cd /output
+sha256sum boot/vmlinuz boot/initramfs.gz

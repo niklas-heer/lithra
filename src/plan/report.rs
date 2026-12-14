@@ -9,6 +9,7 @@ impl Package {
             Build::Configure(_) => "source",
             Build::Cargo(_) => "cargo",
             Build::Go(_) => "go",
+            Build::Forge(_) => "linux-source-x86_64",
             Build::Linux(_) => "linux-x86_64",
             Build::Toolkit => "toolkit",
         };
@@ -55,6 +56,18 @@ impl Plan {
                 line.push_str(" (shared)");
             }
             lines.push(line);
+            if let Build::Forge(forge) = &pkg.build {
+                for input in &forge.sources {
+                    lines.push(format!(
+                        "{prefix}├── {} {}  [source]",
+                        input.name, input.version
+                    ));
+                }
+                lines.push(format!(
+                    "{prefix}└── {} pinned bootstrap archives  [build only]",
+                    forge.bootstrap.len()
+                ));
+            }
             if let Build::Linux(system) = &pkg.build {
                 for (i, pin) in system.inputs.iter().enumerate() {
                     let mark = if i == system.inputs.len().saturating_sub(1) {
@@ -122,7 +135,26 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
     field(lines, "version", &old.version, &new.version);
     field(lines, "dependencies", &old.dependencies, &new.dependencies);
 
-    if let (Build::Linux(a), Build::Linux(b)) = (&old.build, &new.build) {
+    if let (Build::Forge(a), Build::Forge(b)) = (&old.build, &new.build) {
+        field(lines, "hostname", &a.hostname, &b.hostname);
+        for (role, before, after) in [
+            ("source", &a.sources, &b.sources),
+            ("bootstrap", &a.bootstrap, &b.bootstrap),
+        ] {
+            for pin in before {
+                match after.iter().find(|p| p.name == pin.name) {
+                    None => lines.push(format!("  - {role} {}", pin.name)),
+                    Some(new) if new != pin => field(lines, role, pin, new),
+                    Some(_) => {}
+                }
+            }
+            for pin in after {
+                if !before.iter().any(|p| p.name == pin.name) {
+                    lines.push(format!("  + {role} {}", pin.name));
+                }
+            }
+        }
+    } else if let (Build::Linux(a), Build::Linux(b)) = (&old.build, &new.build) {
         field(lines, "hostname", &a.hostname, &b.hostname);
         for input in &a.inputs {
             match b.inputs.iter().find(|p| p.name == input.name) {

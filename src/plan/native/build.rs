@@ -75,6 +75,9 @@ impl Store {
         out: &Path,
         prefix: &Path,
     ) -> io::Result<()> {
+        if let Build::Forge(forge) = build {
+            return forge.assemble(self, work, out);
+        }
         if let Build::Linux(system) = build {
             return system.assemble(self, out);
         }
@@ -156,7 +159,7 @@ impl Store {
                 }
                 builder.run(&mut go)?;
             }
-            Build::Toolkit | Build::Linux(_) => {
+            Build::Toolkit | Build::Linux(_) | Build::Forge(_) => {
                 return Err(Error::other("unexpected toolkit archive"));
             }
         }
@@ -273,31 +276,33 @@ fn merge(src: &Path, dest: &Path, root: &Path) -> io::Result<()> {
 }
 
 impl Store {
-    /// Write an initramfs containing this static CLI and all verified image inputs.
+    /// Write an initramfs containing the verified inputs needed for an offline rebuild.
     ///
     /// # Errors
-    /// Requires a static x86-64 Linux CLI, one Linux recipe and a new filename.
+    /// Requires one Linux recipe and a new filename. Binary images need a static CLI.
     pub fn seed(&self, plan: &crate::Plan, file: &Path) -> io::Result<()> {
-        if !cfg!(all(
-            target_arch = "x86_64",
-            target_os = "linux",
-            target_env = "musl",
-            target_feature = "crt-static"
-        )) {
-            return Err(Error::other(
-                "seed requires the static x86_64-unknown-linux-musl CLI (mise run build-static)",
-            ));
-        }
         self.check_destination(file)?;
         let [pkg] = plan.packages.as_slice() else {
-            return Err(Error::other("expected a Linux image plan"));
+            return Err(Error::other("expected a single Linux image recipe"));
         };
-        let Build::Linux(system) = &pkg.build else {
-            return Err(Error::other("expected a Linux image recipe"));
-        };
-        let base = self.realize(plan)?;
         let tmp = tempfile::NamedTempFile::new_in(super::parent(file))?;
-        system.write_seed(self, &base, tmp.as_file())?;
+        match &pkg.build {
+            Build::Forge(forge) => forge.write_seed(self, &self.realize(plan)?, tmp.as_file())?,
+            Build::Linux(system) => {
+                if !cfg!(all(
+                    target_arch = "x86_64",
+                    target_os = "linux",
+                    target_env = "musl",
+                    target_feature = "crt-static"
+                )) {
+                    return Err(Error::other(
+                        "seed requires the static x86_64-unknown-linux-musl CLI (mise run build-static)",
+                    ));
+                }
+                system.write_seed(self, &self.realize(plan)?, tmp.as_file())?;
+            }
+            _ => return Err(Error::other("expected a Linux image recipe")),
+        }
         tmp.persist_noclobber(file)?;
         Ok(())
     }

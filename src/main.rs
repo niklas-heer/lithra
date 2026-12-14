@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 use clap::{Args, Parser, Subcommand};
 use lithra::{Plan, Store};
 
+mod boot;
+
 /// Build and share native tools from typed Morrow recipes.
 #[derive(Parser)]
 #[command(version)]
@@ -15,6 +17,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Boot an isolated Linux guest in QEMU without a disk or network.
+    Boot(boot::Boot),
     /// List bundled packages and their build methods.
     List,
     /// Print the resolved plan as JSON or a dependency tree.
@@ -46,7 +50,7 @@ enum Action {
         #[arg(last = true, required = true, num_args = 1..)]
         command: Vec<std::ffi::OsString>,
     },
-    /// Add Lithra and the verified inputs to a Linux initramfs for offline rebuilds.
+    /// Add the verified inputs to a Linux initramfs for offline rebuilds.
     Seed {
         /// Saved JSON plan for the system to rebuild inside the guest.
         plan: PathBuf,
@@ -57,6 +61,9 @@ enum Action {
     },
     /// Build and pack an executable .tar.gz for a compatible host.
     Export {
+        /// Pack the static CLI, verified source system and its pinned offline cache.
+        #[arg(long)]
+        with_inputs: bool,
         #[command(flatten)]
         request: Request,
         #[command(flatten)]
@@ -181,7 +188,49 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
         return Err("expected a bundled executable name".into());
     }
     let out = cache.open()?.realize(plan).map_err(|e| e.to_string())?;
-    let mut cmd = if plan.is_linux_image() {
+    let mut cmd = if plan.is_forge() {
+        let mut shell = Command::new("bwrap");
+        shell
+            .args([
+                "--die-with-parent",
+                "--new-session",
+                "--unshare-all",
+                "--clearenv",
+                "--setenv",
+                "PATH",
+                "/usr/bin:/bin",
+                "--setenv",
+                "HOME",
+                "/tmp",
+                "--ro-bind",
+            ])
+            .arg(out.join("runtime"))
+            .arg("/")
+            .args([
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--tmpfs",
+                "/tmp",
+                "--tmpfs",
+                "/bin",
+                "--ro-bind",
+            ])
+            .arg(out.join("runtime/bin/busybox"))
+            .args([
+                "/bin/busybox",
+                "--chdir",
+                "/tmp",
+                "/bin/busybox",
+                "sh",
+                "-c",
+                r#"/bin/busybox --install -s /bin && exec "$@""#,
+                "lithra",
+            ])
+            .arg(program);
+        shell
+    } else if plan.is_linux_image() {
         if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             return Err("running guest tools directly requires x86-64 Linux".into());
         }
@@ -221,6 +270,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
 
 fn run(action: Action) -> Result<(), String> {
     match action {
+        Action::Boot(boot) => boot.run()?,
         Action::List => println!("{}", lithra::catalog()?),
         Action::Plan { request, tree } => {
             let plan = request.resolve()?;
@@ -268,12 +318,16 @@ fn run(action: Action) -> Result<(), String> {
             request,
             cache,
             output,
+            with_inputs,
         } => {
             let plan = request.resolve()?;
-            cache
-                .open()?
-                .export(&plan, &output)
-                .map_err(|e| e.to_string())?;
+            let store = cache.open()?;
+            if with_inputs {
+                store.export_offline(&plan, &output)
+            } else {
+                store.export(&plan, &output)
+            }
+            .map_err(|e| e.to_string())?;
             println!("{}", output.display());
         }
         Action::Install { request, target } => target.activate(Some(&request.resolve()?))?,

@@ -21,6 +21,7 @@ const MAX_PACKAGES: usize = 256;
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 enum Build {
     Linux(Linux),
+    Forge(Forge),
     Cargo(Crate),
     Go(Module),
     Configure(Source),
@@ -59,7 +60,7 @@ impl Build {
             Self::Configure(s) => (&s.url, &s.sha256),
             Self::Cargo(s) => (&s.url, &s.sha256),
             Self::Go(s) => (&s.url, &s.sha256),
-            Self::Toolkit | Self::Linux(_) => return None,
+            Self::Toolkit | Self::Linux(_) | Self::Forge(_) => return None,
         };
         Some((url, hash))
     }
@@ -69,6 +70,9 @@ impl Build {
             && !valid_name(binary)
         {
             return Err(format!("invalid executable name {binary:?}"));
+        }
+        if let Self::Forge(forge) = self {
+            return forge.validate();
         }
         if let Self::Linux(system) = self {
             return system.validate();
@@ -121,7 +125,15 @@ impl Plan {
     pub fn is_linux_image(&self) -> bool {
         self.packages
             .last()
-            .is_some_and(|p| matches!(p.build, Build::Linux(_)))
+            .is_some_and(|p| matches!(p.build, Build::Linux(_) | Build::Forge(_)))
+    }
+
+    /// Whether this plan builds a self-hosting Linux guest from source.
+    #[must_use]
+    pub fn is_forge(&self) -> bool {
+        self.packages
+            .last()
+            .is_some_and(|p| matches!(p.build, Build::Forge(_)))
     }
 
     /// Resolve only the requested package and its transitive recipe dependencies.
@@ -214,6 +226,7 @@ fn valid_name(name: &str) -> bool {
 const CATALOG: &[(&str, &str)] = &[
     ("bat", include_str!("recipes/bat.mr")),
     ("fd", include_str!("recipes/fd.mr")),
+    ("forge", include_str!("recipes/forge.mr")),
     ("fzf", include_str!("recipes/fzf.mr")),
     ("jq", include_str!("recipes/jq.mr")),
     ("oniguruma", include_str!("recipes/oniguruma.mr")),
@@ -289,7 +302,8 @@ impl Package {
         if self.build == Build::Toolkit && self.dependencies.is_empty() {
             return Err("empty toolkit".into());
         }
-        if matches!(self.build, Build::Linux(_)) && !self.dependencies.is_empty() {
+        if matches!(self.build, Build::Linux(_) | Build::Forge(_)) && !self.dependencies.is_empty()
+        {
             return Err("Linux images take only pinned file inputs".into());
         }
         self.build.validate()
@@ -299,5 +313,7 @@ impl Package {
 mod native;
 pub use native::Store;
 
+mod forge;
+use forge::Forge;
 mod system;
 use system::Linux;

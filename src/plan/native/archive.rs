@@ -35,11 +35,16 @@ fn archive<W: Write>(root: &Path, writer: W) -> io::Result<tar::Builder<W>> {
     let mut tar = tar::Builder::new(writer);
     tar.mode(tar::HeaderMode::Deterministic);
     tar.follow_symlinks(false);
-    append(&mut tar, root, Path::new(""))?;
+    append(&mut tar, root, Path::new(""), Path::new(""))?;
     Ok(tar)
 }
 
-fn append<W: Write>(tar: &mut tar::Builder<W>, root: &Path, dir: &Path) -> io::Result<()> {
+fn append<W: Write>(
+    tar: &mut tar::Builder<W>,
+    root: &Path,
+    dir: &Path,
+    prefix: &Path,
+) -> io::Result<()> {
     let mut items = fs::read_dir(root.join(dir))?.collect::<io::Result<Vec<_>>>()?;
     items.sort_by_key(fs::DirEntry::file_name);
     for entry in items {
@@ -56,9 +61,9 @@ fn append<W: Write>(tar: &mut tar::Builder<W>, root: &Path, dir: &Path) -> io::R
         } else if !kind.is_file() && !kind.is_dir() {
             return Err(Error::other("unexpected special file in output"));
         }
-        tar.append_path_with_name(entry.path(), &path)?;
+        tar.append_path_with_name(entry.path(), prefix.join(&path))?;
         if kind.is_dir() {
-            append(tar, root, &path)?;
+            append(tar, root, &path, prefix)?;
         }
     }
     Ok(())
@@ -357,13 +362,77 @@ impl Store {
     /// # Errors
     /// Fails if the build or the archive cannot be completed.
     pub fn export(&self, plan: &Plan, file: &Path) -> io::Result<()> {
+        self.write_archive(plan, file, None)
+    }
+
+    /// Bundle one source guest and its bootstrap cache for use on another Linux host.
+    ///
+    /// # Errors
+    /// Requires a static x86-64 Linux CLI, a source guest, verified inputs and a new filename.
+    pub fn export_offline(&self, plan: &Plan, file: &Path) -> io::Result<()> {
+        let [pkg] = plan.packages.as_slice() else {
+            return Err(Error::other(
+                "--with-inputs requires a single source system",
+            ));
+        };
+        let super::Build::Forge(forge) = &pkg.build else {
+            return Err(Error::other(
+                "--with-inputs requires a source system (try export forge)",
+            ));
+        };
+        if !cfg!(all(
+            target_os = "linux",
+            target_arch = "x86_64",
+            target_env = "musl",
+            target_feature = "crt-static"
+        )) {
+            return Err(Error::other(
+                "--with-inputs requires the static CLI (mise run build-static)",
+            ));
+        }
+        self.write_archive(plan, file, Some(forge))
+    }
+
+    fn write_archive(
+        &self,
+        plan: &Plan,
+        file: &Path,
+        kit: Option<&crate::plan::Forge>,
+    ) -> io::Result<()> {
         use flate2::{Compression, write::GzEncoder};
         self.check_destination(file)?;
         let out = self.realize(plan)?;
         let tmp = tempfile::NamedTempFile::new_in(parent(file))?;
         let writer = GzEncoder::new(tmp.as_file(), Compression::fast());
-        let mut tar = archive(&out, writer)?;
-        self.notices(plan, &mut tar)?;
+        let tar = if let Some(forge) = kit {
+            let mut tar = tar::Builder::new(writer);
+            tar.mode(tar::HeaderMode::Deterministic);
+            tar.follow_symlinks(false);
+            let dir = Path::new("lithra-forge");
+            tar.append_path_with_name(std::env::current_exe()?, dir.join("lithra"))?;
+            tar.append_path_with_name(out.join("share/lithra/plan.json"), dir.join("plan.json"))?;
+            let readme = include_bytes!("../forge/kit.txt");
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(0o644);
+            header.set_size(u64::try_from(readme.len()).map_err(Error::other)?);
+            header.set_cksum();
+            tar.append_data(&mut header, dir.join("README.txt"), &readme[..])?;
+            let cache = dir.join(".lithra");
+            // Copy only this entry and the exact archive set. No links, prior
+            // generations, build logs or other projects' downloads belong here.
+            let prefix = cache.join(out.strip_prefix(&self.root).map_err(Error::other)?);
+            append(&mut tar, &out, Path::new(""), &prefix)?;
+            tar.append_path_with_name(
+                out.with_file_name("digest"),
+                prefix.with_file_name("digest"),
+            )?;
+            forge.append_downloads(self, &mut tar, &cache)?;
+            tar
+        } else {
+            let mut tar = archive(&out, writer)?;
+            self.notices(plan, &mut tar)?;
+            tar
+        };
         tar.into_inner()?.finish()?;
         let digest = file_hash(tmp.path())?;
         tmp.persist_noclobber(file)?;

@@ -159,3 +159,204 @@ fn minimal_guest_selects_only_two_pinned_archives() {
     assert_eq!(inputs[1]["name"], "busybox-static");
     assert!(!dir.path().join(".lithra").exists());
 }
+
+#[test]
+fn forge_distinguishes_sources_from_bootstrap_tools_and_previews_hostname() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = cli(dir.path()).args(["plan", "forge"]).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let build = &plan["packages"][0]["build"]["Forge"];
+    let names = |role: &str| {
+        build[role]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pin| pin["name"].as_str().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("sources"),
+        ["linux", "musl", "busybox", "make", "tinycc"]
+    );
+    assert!(names("bootstrap").contains(&"gcc"));
+    let preview = cli(dir.path())
+        .args(["diff", "forge", "--set", "forge.hostname=\"studio\""])
+        .output()
+        .unwrap();
+    assert!(preview.status.success(), "{preview:?}");
+    assert_eq!(
+        String::from_utf8(preview.stdout).unwrap(),
+        "~ forge\n  hostname: \"lithra\" -> \"studio\"\n"
+    );
+    assert!(!dir.path().join(".lithra").exists());
+}
+
+#[test]
+fn forge_rejects_bad_archive_sets_before_starting_the_builder() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = cli(dir.path()).args(["plan", "forge"]).output().unwrap();
+    let original: Value = serde_json::from_slice(&output.stdout).unwrap();
+    for (role, key, value, expected) in [
+        (
+            "bootstrap",
+            "name",
+            "../../escape",
+            "invalid or duplicate bootstrap tool",
+        ),
+        (
+            "bootstrap",
+            "name",
+            "replacement",
+            "missing bootstrap busybox-static",
+        ),
+        ("sources", "name", "make", "unknown or duplicate source"),
+        ("sources", "url", "file:///etc/hostname", "HTTPS archive"),
+        ("sources", "sha256", "no hash", "SHA-256"),
+    ] {
+        let mut plan = original.clone();
+        plan["packages"][0]["build"]["Forge"][role][0][key] = json!(value);
+        fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
+        let out = cli(dir.path())
+            .args(["restore", "plan.json", "--offline"])
+            .output()
+            .unwrap();
+        assert!(
+            !out.status.success() && String::from_utf8_lossy(&out.stderr).contains(expected),
+            "{out:?}"
+        );
+        assert!(!dir.path().join("result").is_symlink());
+    }
+}
+
+#[test]
+fn boot_rejects_incompatible_targets_before_creating_a_store() {
+    let dir = tempfile::tempdir().unwrap();
+    for (args, reason) in [
+        (vec!["boot", "jq", "--offline"], "requires a Linux image"),
+        (
+            vec!["boot", "system", "--rebuild"],
+            "requires a source system",
+        ),
+        (
+            vec!["boot", "forge", "--check", "--rebuild"],
+            "cannot be used with",
+        ),
+    ] {
+        let output = cli(dir.path()).args(args).output().unwrap();
+        assert!(
+            !output.status.success() && String::from_utf8_lossy(&output.stderr).contains(reason),
+            "{output:?}"
+        );
+    }
+    assert!(!dir.path().join(".lithra").exists());
+}
+
+#[test]
+fn offline_source_build_checks_downloads_before_invoking_bubblewrap() {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let plan = cli(dir.path()).args(["plan", "forge"]).output().unwrap();
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    let pin = plan["packages"][0]["build"]["Forge"]["sources"][0]["sha256"]
+        .as_str()
+        .unwrap();
+    let downloads = dir.path().join(".lithra/downloads");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(
+        downloads.join(URL_SAFE_NO_PAD.encode(Sha256::digest(pin))),
+        "damaged",
+    )
+    .unwrap();
+    let output = cli(dir.path())
+        .args(["install", "forge", "--offline"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("SHA-256 mismatch"),
+        "{output:?}"
+    );
+    assert!(!dir.path().join("result").is_symlink());
+    assert_eq!(
+        fs::read_dir(dir.path().join(".lithra/store"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn offline_kit_rejects_non_source_guests_without_publishing_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = cli(dir.path())
+        .args([
+            "export",
+            "system",
+            "--with-inputs",
+            "--offline",
+            "-o",
+            "kit.tar.gz",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires a source system"));
+    assert!(!dir.path().join("kit.tar.gz").exists());
+}
+
+#[test]
+fn boot_checks_the_serial_console_and_emulator_status() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let plan = fixture(dir).unwrap();
+    let hash = plan["packages"][0]["build"]["Linux"]["inputs"][0]["sha256"]
+        .as_str()
+        .unwrap();
+    fs::write(dir.join("demo.mr"), format!(r#"import lithra
+pub pure fn package() -> lithra.Package {{
+    let input = lithra.Input(
+        name: "base", version: "1", url: "https://example.invalid/test.apk", sha256: "{hash}",
+        files: ["payload/kernel": "boot/vmlinuz", "payload/shell": "bin/busybox"],
+    )
+    lithra.Package(name: "demo", version: "1", build: lithra.Build::Linux(lithra.Linux(hostname: "demo", inputs: [input])))
+}}
+"#)).unwrap();
+    let emulator = dir.join("qemu-system-x86_64");
+    fs::write(
+        &emulator,
+        r#"#!/bin/sh
+set -eu
+case " $* " in
+  *" -nic none "*" -kernel "*" -initrd "*" lithra.check "*) ;;
+  *) exit 2 ;;
+esac
+printf '%s\r\n' "$MESSAGE"
+exit "$STATUS"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&emulator, fs::Permissions::from_mode(0o755)).unwrap();
+    for (message, status, ok) in [
+        ("LITHRA CHECK PASSED", "0", true),
+        ("LITHRA CHECK FAILED", "0", false),
+        ("shutting down", "0", false),
+        ("LITHRA CHECK PASSED", "1", false),
+    ] {
+        let out = cli(dir)
+            .env("PATH", dir)
+            .env("MESSAGE", message)
+            .env("STATUS", status)
+            .args(["boot", "demo", "--recipes", ".", "--offline", "--check"])
+            .output()
+            .unwrap();
+        assert_eq!(out.status.success(), ok, "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains(message),
+            "{out:?}"
+        );
+    }
+}

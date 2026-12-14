@@ -1,0 +1,24 @@
+Lithra for x86-64 Linux
+
+Keep the .lithra directory with this executable. It contains the verified
+build and all the source and bootstrap archives listed in plan.json.
+
+Run these commands from the extracted directory.
+
+  ./lithra restore plan.json --offline -o guest
+  ./lithra seed plan.json --offline -o seed.img
+
+Boot with QEMU and recompile the kernel and userspace in memory.
+
+  qemu-system-x86_64 -machine accel=kvm:tcg -smp 6 -m 6656 \
+    -nic none -nographic -no-reboot -kernel guest/boot/vmlinuz \
+    -initrd seed.img -append 'console=ttyS0 quiet panic=-1 lithra.rebuild'
+
+For the default recipe, these shortcuts run the compiler check in Bubblewrap,
+boot the small guest in QEMU, or rebuild the system inside QEMU.
+
+  ./lithra run forge --offline -- recompile
+  ./lithra boot forge --offline --check
+  ./lithra boot forge --offline --rebuild
+
+Omit --check to enter the guest shell. Type exit to shut down.

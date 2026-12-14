@@ -33,7 +33,21 @@ pub record Linux {
     inputs: List<Input>,
 }
 
+pub record Pin {
+    name: String,
+    version: String,
+    url: String,
+    sha256: String,
+}
+
+pub record Forge {
+    hostname: String,
+    sources: List<Pin>,
+    bootstrap: List<Pin>,
+}
+
 pub enum Build {
+    Forge(Forge),
     Linux(Linux),
     Configure(Source),
     Cargo(Crate),

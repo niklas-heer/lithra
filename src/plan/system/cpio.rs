@@ -1,7 +1,7 @@
 //! Linux initramfs "newc" format. Offsets and all names include their padding.
 use std::io::{self, Error, Write};
 
-pub(super) struct Cpio<W> {
+pub(in crate::plan) struct Cpio<W> {
     output: W,
     inode: u32,
 }

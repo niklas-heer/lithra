@@ -1,22 +1,84 @@
 <h1 align="center">Lithra</h1>
-<p align="center"><strong>Boot a Linux system that can rebuild itself offline.</strong></p>
+<p align="center"><strong>Boot Linux. Rebuild the C compiler. Then rebuild the running system offline.</strong></p>
 
-Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into an x86-64 Linux guest or a local collection of command-line tools. The static CLI can fetch, verify and assemble the guest without a host shell, compiler, package manager or shared libraries.
+Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source. You can boot the result without a disk or network.
 
-## Boot Linux
+## Build and boot the source system
 
-On x86-64 Linux, use the static Lithra binary or build it with Rust 1.97.1, Clang and mise.
+Use x86-64 Linux with Bubblewrap (`bwrap`) and unprivileged user namespaces. Booting also requires `qemu-system-x86_64`. KVM speeds up the full rebuild. The static CLI needs neither Nix nor a host compiler to build the guest.
+
+If you need to build Lithra itself, use Rust 1.97.1, Clang and mise.
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
 mise run build-static
 export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
+```
+
+Preview the inputs and build the guest. The first install downloads about 240 MiB and compiles the kernel. Allow several minutes and 4 GiB of working space.
+
+```sh
+lithra plan forge --tree
+lithra install forge -o live
+lithra boot forge --offline --check
+```
+
+The guest compiles TinyCC twice, compares both results with the installed compiler and builds a C program with Make. A successful run prints `LITHRA CHECK PASSED` and powers down.
+
+Omit `--check` for a root shell. The guest starts in `/root` with a small C program you can edit. Try these commands inside the guest.
+
+```sh
+make hello && ./hello
+# Hello from lithra on Linux 6.12.122-lithra (x86_64)
+vi hello.c
+make hello && ./hello
+```
+
+Type `exit` to shut down. The guest keeps changes in RAM.
+
+You can also try the guest’s toolchain directly in an isolated Linux process. It starts in an empty, temporary working directory.
+
+```sh
+lithra run forge --offline -- recompile
+printf '#include <stdio.h>\nint main(void){puts("Hello from Lithra");return 0;}\n' |
+  lithra run forge --offline -- sh -ec 'cat > app.c; make -f /dev/null app; ./app'
+```
+
+## Rebuild the kernel inside the guest
+
+```sh
+lithra boot forge --offline --rebuild
+```
+
+This command gives the VM six CPUs and 6.5 GiB of RAM. It boots a seed containing the source archives, pinned build tools and expected image hashes. The guest verifies the inputs and runs the [same build script](src/plan/forge/build) in a fresh filesystem. It compares the new kernel and initial RAM filesystem with the host build using SHA-256. The CLI fails if either hash differs or the guest stops before confirming both checks.
+
+**What still needs prebuilt binaries?** The small guest can compile C programs and reproduce its own compiler. A full rebuild uses 60 pinned Alpine bootstrap archives, including GCC and binutils. They stay in the build environment. The guest does not rebuild GCC, Rust, Morrow or the Lithra CLI. Use trusted recipes and archives. See the [build record](decisions/2026-12-14_191140527_rebuild-linux-and-its-userspace-from-pinned-sources.md) for the verified hashes.
+
+## Keep an offline copy
+
+The static CLI can pack the verified build, the CLI itself, the saved plan and all 65 downloads. Keep the hidden `.lithra` directory when moving the extracted bundle. Other projects’ downloads and rollback history stay behind.
+
+```sh
+lithra export forge --with-inputs --offline -o forge.tar.gz
+tar -xzf forge.tar.gz
+cd lithra-forge
+./lithra boot forge --offline --check
+./lithra boot forge --offline --rebuild
+```
+
+To name the machine, add `--set 'forge.hostname="studio"'` to the build and boot commands. For a custom plan, run `./lithra restore plan.json --offline -o guest` in the extracted directory. The included instructions explain how to boot that exact configuration.
+
+## Boot the prebuilt toolbox
+
+The separate [system recipe](src/recipes/system.mr) assembles a guest from pinned Alpine binaries. With the static CLI it needs no host shell, compiler, package manager or shared libraries.
+
+```sh
 lithra plan system --tree
 lithra install system -o guest
 lithra run system --offline -- jq -n '"lithra" | test("^lith")'
 ```
 
-The [system recipe](src/recipes/system.mr) pins prebuilt Alpine Linux archives by SHA-256. It selects a kernel, BusyBox, musl, five tools and their runtime libraries. Lithra reads only the named files and runs no package installer scripts. The first install downloads missing inputs. Later builds can use the local cache.
+The recipe selects a kernel, BusyBox, musl, five tools and their runtime libraries. Lithra reads only the named files and runs no package installer scripts. The first install downloads missing inputs. Later builds can use the local cache.
 
 `run system` invokes the guest’s loader directly on x86-64 Linux. To boot the kernel, use QEMU. This guest runs in memory with a local root console. It has no network interface or persistent disk. Type `exit` to shut it down.
 
@@ -28,7 +90,7 @@ qemu-system-x86_64 -m 768 -nic none -nographic -no-reboot \
 
 Set `--set system.toolbox=false` for a kernel and shell alone. Use `--set 'system.hostname="workbench"'` to name the guest.
 
-## Verify an offline rebuild
+### Verify an offline toolbox rebuild
 
 A seed adds the static Lithra executable, the saved build plan and all its pinned inputs to the initial RAM filesystem. Keep the seed if you need to rebuild after the upstream packages disappear.
 
@@ -134,6 +196,7 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 
 | Recipe | What Lithra runs |
 | --- | --- |
+| [Forge](src/recipes/forge.mr) | Compiles a kernel and userspace in a fresh Linux filesystem and verifies that the C compiler reproduces itself |
 | [Linux](src/recipes/system.mr) | Extracts pinned files and writes the kernel, runtime and initial RAM filesystem |
 | [Configure](src/recipes/oniguruma.mr) | The archive’s configure script with static libraries enabled, then make and a staged install with DESTDIR |
 | [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
@@ -144,7 +207,7 @@ Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JS
 
 The project’s `.lithra` store keeps verified archives and completed builds. Lithra keys each build by its resolved recipes, dependency output hashes, builder version, OS and CPU architecture. It checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store, for example after changing compilers. Keep the store in place while using its links.
 
-**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extraction. Source recipes use single-directory tar.gz archives and run upstream code with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
+**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extraction. The Configure, Cargo and Go builders use single-directory tar.gz archives and run upstream code with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
 
 See the [local store decision](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) for the tradeoffs.
 

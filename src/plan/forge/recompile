@@ -1,0 +1,23 @@
+#!/bin/busybox sh
+# This also runs in a clean chroot with no shell links, compiler or libraries from the builder.
+set -eu
+export PATH=/usr/bin:/bin
+work=$(/bin/busybox mktemp -d)
+trap '/bin/busybox rm -rf "$work"' EXIT
+cd "$work"
+/bin/busybox tar xzf /usr/src/tinycc.src --strip-components=1
+/bin/busybox cp /usr/src/config.h /usr/src/tccdefs_.h .
+tcc -static -DCONFIG_TCC_STATIC -DONE_SOURCE=1 -o stage2 tcc.c
+./stage2 -static -DCONFIG_TCC_STATIC -DONE_SOURCE=1 -o stage3 tcc.c
+/bin/busybox sha256sum stage2 stage3
+/bin/busybox cmp stage2 stage3
+echo '#include <stdio.h>
+int main(void) { puts("Hello from Lithra"); return 0; }' > hello.c
+./stage3 -static -o hello hello.c
+./hello
+if [ "${1:-}" = --install ]; then
+    /bin/busybox mv stage3 /usr/bin/tcc
+else
+    /bin/busybox cmp stage3 /usr/bin/tcc
+fi
+echo 'TinyCC reproduced itself byte for byte'

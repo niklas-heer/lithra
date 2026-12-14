@@ -1,5 +1,5 @@
 //! Declarative x86-64 Linux guests assembled from verified regular files.
-mod cpio;
+pub(super) mod cpio;
 use super::{Store, validate_pin};
 use cpio::Cpio;
 use flate2::{Compression, write::GzEncoder};
@@ -29,15 +29,20 @@ pub(super) struct Linux {
     pub inputs: Vec<Input>,
 }
 
+pub(super) fn validate_hostname(hostname: &str) -> Result<(), String> {
+    if hostname.len() > 63
+        || !super::valid_name(hostname)
+        || hostname.contains('_')
+        || hostname.ends_with('-')
+    {
+        return Err("invalid Linux hostname".into());
+    }
+    Ok(())
+}
+
 impl Linux {
     pub(super) fn validate(&self) -> Result<(), String> {
-        if self.hostname.len() > 63
-            || !super::valid_name(&self.hostname)
-            || self.hostname.contains('_')
-            || self.hostname.ends_with('-')
-        {
-            return Err("invalid Linux hostname".into());
-        }
+        validate_hostname(&self.hostname)?;
         let mut paths = BTreeSet::new();
         let mut names = BTreeSet::new();
         for input in &self.inputs {
