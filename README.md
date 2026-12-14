@@ -3,6 +3,23 @@
 
 Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [Forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source.
 
+## Run a development shell and a bootable system from one lock
+
+[Studio](examples/studio.mr) uses the same packages for a local shell and a Linux guest. On x86-64 Linux with Bubblewrap and QEMU, start in an empty directory with the [CLI on your PATH](#build-and-boot-the-source-system).
+
+```sh
+lithra os init
+lithra os lock
+lithra os why oniguruma
+lithra os --offline dev -- git --version
+lithra os --offline switch
+lithra os --offline reproduce
+```
+
+The first lock downloads signed Alpine packages. The switch boots a web service as an unprivileged user and tests the response before updating the local profile. Reproduce builds a second image offline and checks both digests.
+
+See the [systems guide](docs/systems.md) for a graphical desktop, source builds, branches, rollback, signed caches and editor support.
+
 ## Make a machine that can make another
 
 Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge with Bubblewrap and downloads about 240 MiB. If you already built Forge, add `--offline`.

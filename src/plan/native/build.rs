@@ -12,7 +12,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn download(url: &str, mut dest: &File) -> io::Result<()> {
+pub(super) fn download(url: &str, mut dest: &File) -> io::Result<()> {
     static CLIENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
         let config = ureq::Agent::config_builder()
             .https_only(true)

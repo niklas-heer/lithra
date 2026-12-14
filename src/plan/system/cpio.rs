@@ -34,7 +34,7 @@ impl<W: Write> Cpio<W> {
         Ok(self.output)
     }
 
-    fn entry(
+    pub(in crate::plan) fn entry(
         &mut self,
         name: &str,
         mode: u32,

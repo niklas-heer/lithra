@@ -1,0 +1,51 @@
+#!/bin/sh
+set -eu
+export PATH=/opt/project/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/root TERM=linux
+trap 'echo LITHRA CHECK FAILED; poweroff -f' EXIT
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /dev/pts /dev/shm /run /tmp
+mount -t devpts devpts /dev/pts
+chmod 1777 /tmp /dev/shm
+cd /etc/lithra
+hostname -F hostname
+echo "Lithra | $(hostname) | Linux $(uname -r)"
+ip link set lo up
+if test -f network || grep -qw 'lithra\.display' /proc/cmdline; then
+    for module in af_packet failover net_failover virtio_net; do insmod "$module.ko"; done
+    ip link set eth0 up
+    udhcpc -n -q -t 4 -i eth0
+fi
+while read -r user; do adduser -D "$user"; done <users
+while read -r item; do
+    user=$(cat "$item/user")
+    echo "Starting $item as $user"
+    su -s /bin/sh "$user" -c "exec /bin/sh /etc/lithra/$item/run" >"/tmp/$item.log" 2>&1 &
+    pid=$!
+    if ! test -s "$item/ready"; then sleep 0.1; fi
+    tries=0
+    until timeout 2 /bin/sh -e "$item/ready" >/dev/null 2>&1; do
+        tries=$((tries+1))
+        if ! kill -0 "$pid" 2>/dev/null || test "$tries" -ge 30; then
+            cat "/tmp/$item.log"
+            echo "Readiness failed for $item"
+            exit 1
+        fi
+        sleep 0.1
+    done
+    echo "$pid" >>/tmp/service-pids
+done <order
+timeout 60 /bin/sh -eo pipefail checks
+if test -f /tmp/service-pids; then
+    while read -r pid; do kill -0 "$pid"; done </tmp/service-pids
+fi
+if grep -qw 'lithra\.check' /proc/cmdline; then
+    echo 'LITHRA CHECK PASSED'
+else
+    cd /root
+    echo 'Type exit to power down.'
+    /bin/sh -i || true
+fi
+trap - EXIT
+poweroff -f

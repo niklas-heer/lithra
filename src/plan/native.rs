@@ -13,6 +13,7 @@ use std::{
 };
 mod archive;
 mod build;
+pub mod os;
 use archive::{checksum, verify_entries};
 
 const FILE_HASH_BUF_LEN: usize = 64 * 1024;

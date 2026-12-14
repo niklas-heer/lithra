@@ -1,0 +1,31 @@
+import lithra
+
+pub pure fn system() -> lithra.System {
+    lithra.System(
+        hostname: "desk",
+        memory: 2048,
+        desktop: true,
+        packages: ["tigervnc", "xterm", "twm", "xwininfo", "font-misc-misc", "font-dejavu", "xsetroot"],
+        users: ["dev"],
+        services: [
+            lithra.Service(
+                name: "display",
+                user: "dev",
+                run: "local_only=yes; if grep -qw lithra.display /proc/cmdline; then local_only=no; fi; exec Xvnc :0 -geometry 1280x800 -depth 24 -SecurityTypes None -localhost $local_only -rfbport 5900",
+                ready: "DISPLAY=:0 xwininfo -root",
+            ),
+            lithra.Service(
+                name: "windows",
+                user: "dev",
+                run: "DISPLAY=:0 exec twm",
+            ),
+            lithra.Service(
+                name: "terminal",
+                user: "dev",
+                run: "export DISPLAY=:0; xsetroot -solid '#173644'; exec xterm -title Lithra -fa monospace -fs 14 -geometry 80x24+80+90 -bg '#10212b' -fg '#e7fff8'",
+                ready: "DISPLAY=:0 xwininfo -root -tree | grep -E 'Lithra.*[0-9]{3}x[0-9]{3}'",
+            ),
+        ],
+        checks: ["DISPLAY=:0 xwininfo -root -tree | grep -E 'Lithra.*[0-9]{3}x[0-9]{3}'"],
+    )
+}

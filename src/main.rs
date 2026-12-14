@@ -7,6 +7,7 @@ use lithra::{Plan, Store};
 
 mod boot;
 mod machine;
+mod os;
 
 /// Build and share native tools from typed Morrow recipes.
 #[derive(Parser)]
@@ -18,6 +19,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Develop, test and switch a Morrow Linux system.
+    Os(os::Os),
     /// Turn Forge and a Morrow recipe into one bootable Linux executable.
     Pack(machine::Pack),
     /// Boot an isolated Linux guest in QEMU without a disk or network.
@@ -273,6 +276,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
 
 fn run(action: Action) -> Result<(), String> {
     match action {
+        Action::Os(os) => os.run().map_err(|e| e.to_string())?,
         Action::Pack(pack) => pack.run().map_err(|e| e.to_string())?,
         Action::Boot(boot) => boot.run()?,
         Action::List => println!("{}", lithra::catalog()?),

@@ -40,6 +40,50 @@ description = "Build the standalone Linux CLI for x86-64 hosts and guest images"
 env = { CC_x86_64_unknown_linux_musl = "clang", CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER = "rust-lld" }
 run = "cargo build --locked --release --target x86_64-unknown-linux-musl"
 
+[tasks.build-editor]
+description = "Build the Morrow language server separately from the release CLI"
+run = "cargo build --locked --release --features editor --target-dir target/editor"
+
+[tasks.test-os]
+description = "Exercise system builds, activation and cache failure with a local Studio download cache"
+depends = ["build"]
+run = """
+set -eu
+mkdir -p scratch
+work=$(mktemp -d "$PWD/scratch/os.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+export PATH="$PWD/target/release:$PATH"
+mkdir "$work/.lithra"
+cp -a "${LITHRA_OS_STORE:-.lithra}/downloads" "$work/.lithra/"
+cp examples/studio.mr "$work/system.mr"
+cp examples/studio.lock "$work/system.lock"
+cd "$work"
+lithra os --offline lock
+lithra os --offline dev -- sh -ec 'git --version; ! touch /work/forbidden; ! touch /etc/forbidden'
+lithra os --offline reproduce
+lithra os --offline switch
+original=$(readlink current)
+lithra os fork experiment.mr
+sed -i s/studio/experiment/ experiment.mr
+lithra os -f experiment.mr --offline switch
+test "$original" != "$(readlink current)"
+lithra os rollback
+test "$original" = "$(readlink current)"
+sed -i 's/Hello from Lithra/invalid/' experiment.mr
+if lithra os -f experiment.mr --offline switch >failed.log 2>&1; then exit 1; fi
+grep -F 'LITHRA CHECK FAILED' failed.log
+test "$original" = "$(readlink current)"
+lithra os keygen --secret signing.key --public signing.pub
+lithra os --offline push shared --secret signing.key
+lithra os --offline --store recipient pull shared --public signing.pub
+lithra os --offline --store recipient boot --check
+printf damage >> "$(echo shared/*/initramfs.gz)"
+if lithra os --offline --store rejected pull shared --public signing.pub >bad.log 2>&1; then exit 1; fi
+grep -F 'untrusted cache signature' bad.log
+test -z "$(ls -A rejected/store)"
+echo 'Verified the offline build, service, rollback and signed cache.'
+"""
+
 [tasks.test-machines]
 description = "Boot Ember and Nova from the local Forge cache and verify the round trip in QEMU"
 depends = ["build-static"]

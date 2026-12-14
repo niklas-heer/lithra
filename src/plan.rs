@@ -249,7 +249,12 @@ fn source(name: &str, recipes: Option<&Path>) -> Result<String, String> {
 }
 
 fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result<Package, String> {
-    let output = eval_export(source(name, recipes)?, EXPORT, options)?;
+    let output = eval_export(
+        include_str!("lithra.mr"),
+        source(name, recipes)?,
+        EXPORT,
+        options,
+    )?;
     let pkg: Package =
         serde_json::from_str(&output).map_err(|e| format!("invalid package: {e}"))?;
     if pkg.name != name {
@@ -262,11 +267,27 @@ fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result
     Ok(pkg)
 }
 
-fn eval_export(source: String, export: &str, options: Option<&str>) -> Result<String, String> {
+fn eval_export(
+    schema: &str,
+    source: String,
+    export: &str,
+    options: Option<&str>,
+) -> Result<String, String> {
+    eval_modules(schema, source, export, options, None)
+}
+
+fn eval_modules(
+    schema: &str,
+    source: String,
+    export: &str,
+    options: Option<&str>,
+    packages: Option<String>,
+) -> Result<String, String> {
     let mut sources = SourceSet::new();
-    sources
-        .add("lithra", include_str!("lithra.mr"))
-        .map_err(|e| e.to_string())?;
+    if let Some(module) = packages {
+        sources.add("pkgs", module).map_err(|e| e.to_string())?;
+    }
+    sources.add("lithra", schema).map_err(|e| e.to_string())?;
     sources.add("recipe", source).map_err(|e| e.to_string())?;
     let config = ConfigProgram::compile(&sources, "recipe", &CompileOptions::default())
         .map_err(|e| e.to_string())?;
@@ -276,19 +297,21 @@ fn eval_export(source: String, export: &str, options: Option<&str>) -> Result<St
     let no_args = program
         .find_export(export)
         .is_some_and(|(_, f)| f.sig.params.is_empty());
-    let json = match options {
-        None if no_args => "{}".to_owned(),
-        _ => format!(r#"{{"options":{}}}"#, options.unwrap_or("{}")),
+    let input = if no_args && options.is_none() {
+        Vec::new()
+    } else {
+        let json = format!(r#"{{"options":{}}}"#, options.unwrap_or("{}"));
+        let layer = ConfigLayer {
+            name: "options",
+            json: &json,
+        };
+        config
+            .compose(export, &[layer], ComposeOptions::default())
+            .map_err(|e| e.to_string())?
+            .args
     };
-    let layer = ConfigLayer {
-        name: "options",
-        json: &json,
-    };
-    let input = config
-        .compose(export, &[layer], ComposeOptions::default())
-        .map_err(|e| e.to_string())?;
-    let result = eval_pure_value(program, export, &input.args, Limits::default())
-        .map_err(|e| e.to_string())?;
+    let result =
+        eval_pure_value(program, export, &input, Limits::default()).map_err(|e| e.to_string())?;
     config
         .value_json(&ty, &result.value)
         .map_err(|e| e.to_string())
@@ -316,6 +339,7 @@ impl Package {
 
 mod native;
 pub use native::Store;
+pub use native::os;
 
 mod forge;
 use forge::Forge;

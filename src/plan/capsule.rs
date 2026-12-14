@@ -32,7 +32,9 @@ impl Machine {
         if source.len() > MAX_SOURCE {
             return Err(Error::other("machine recipe exceeds 16 KiB"));
         }
-        let output = super::eval_export(source.into(), "machine", None).map_err(Error::other)?;
+        let output =
+            super::eval_export(include_str!("../lithra.mr"), source.into(), "machine", None)
+                .map_err(Error::other)?;
         let machine: Self = serde_json::from_str(&output)?;
         validate_hostname(&machine.hostname).map_err(Error::other)?;
         if machine.banner.len() > 160 || machine.banner.chars().any(char::is_control) {

@@ -538,6 +538,8 @@ dependencies = [
  "criterion",
  "flate2",
  "morrow-lang",
+ "morrow-lsp",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -603,8 +605,41 @@ dependencies = [
  "morrow-bytecode",
  "morrow-compiler",
  "morrow-core",
+ "morrow-std",
  "morrow-syntax",
  "morrow-vm",
+]
+
+[[package]]
+name = "morrow-lsp"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "070dd1ec262dfad2a000bb31fb45badf42ff1a61844cf1b61aaf2973a89a6edc"
+dependencies = [
+ "morrow-compiler",
+ "morrow-core",
+ "morrow-lang",
+ "morrow-project",
+ "morrow-std",
+]
+
+[[package]]
+name = "morrow-project"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49b839aa272642da491a3b4ba7b75ad4fe2669b984c4b5200c40479b5efddbcb"
+dependencies = [
+ "morrow-core",
+ "morrow-syntax",
+]
+
+[[package]]
+name = "morrow-std"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09cec084e90c925a09fe7de0deb3580116a1ddb5e911070cbeb17d3316331a93"
+dependencies = [
+ "morrow-core",
 ]
 
 [[package]]

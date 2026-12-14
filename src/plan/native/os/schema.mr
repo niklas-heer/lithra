@@ -1,0 +1,21 @@
+/// Run in the foreground. The readiness check runs as root before the next service starts.
+pub record Service {
+    name: String,
+    run: String,
+    user: String = "root",
+    ready: String = "",
+}
+
+pub record System {
+    hostname: String,
+    packages: List<String>,
+    users: List<String> = [],
+    services: List<Service> = [],
+    checks: List<String> = [],
+    sources: List<String> = [],
+    build: List<String> = [],
+    network: Bool = false,
+    memory: Int = 768,
+    cpus: Int = 2,
+    desktop: Bool = false,
+}

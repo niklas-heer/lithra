@@ -1,0 +1,179 @@
+use serde_json::Value;
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+use tempfile::tempdir;
+
+const EXAMPLE: &str = include_str!("../examples/studio.mr");
+const LOCK: &str = include_str!("../examples/studio.lock");
+
+#[allow(
+    clippy::expect_used,
+    reason = "a failure to launch the CLI fails this test"
+)]
+fn os(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lithra"))
+        .current_dir(dir)
+        .env("PATH", "")
+        .arg("os")
+        .args(args)
+        .output()
+        .expect("launch lithra")
+}
+
+#[test]
+fn edit_and_merge_morrow_without_using_a_store() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    assert!(os(dir, &["init"]).status.success());
+    assert!(!os(dir, &["init"]).status.success());
+    assert!(os(dir, &["fork", "other.mr"]).status.success());
+    let ours = EXAMPLE.replace("studio", "mine");
+    fs::write(dir.join("system.mr"), &ours).unwrap();
+    fs::write(dir.join("other.mr"), EXAMPLE.replace("8080", "8081")).unwrap();
+    let change = os(dir, &["diff", "other.mr"]);
+    assert!(String::from_utf8_lossy(&change.stdout).contains("~ service site"));
+    let merge = os(dir, &["merge", "other.mr", "-o", "both.mr"]);
+    assert!(merge.status.success(), "{merge:?}");
+    let plan = os(dir, &["-f", "both.mr", "plan"]);
+    let json: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(json["hostname"], "mine");
+    assert!(
+        json["services"][0]["run"]
+            .as_str()
+            .unwrap()
+            .contains("8081")
+    );
+    fs::write(dir.join("other.mr"), EXAMPLE.replace("studio", "theirs")).unwrap();
+    let bad = os(dir, &["merge", "other.mr", "-o", "conflict.mr"]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("merge conflict in hostname"));
+    assert!(!dir.join("conflict.mr").exists());
+    assert!(!dir.join(".lithra").exists());
+    assert_eq!(fs::read_to_string(dir.join("system.mr")).unwrap(), ours);
+}
+
+#[test]
+fn bindings_explain_real_dependencies_and_lock_drift() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("system.mr"), EXAMPLE).unwrap();
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    let before = os(dir, &["plan"]);
+    assert!(before.status.success());
+    assert!(os(dir, &["bindings"]).status.success());
+    let recipe = EXAMPLE
+        .replace("import lithra", "import lithra\nimport pkgs")
+        .replace("\"jq\"", "pkgs.pkg_jq()");
+    fs::write(dir.join("system.mr"), recipe).unwrap();
+    assert_eq!(os(dir, &["plan"]).stdout, before.stdout);
+    assert_eq!(os(dir, &["why", "oniguruma"]).stdout, b"jq -> oniguruma\n");
+    fs::write(dir.join("system.mr"), EXAMPLE.replace("\"jq\"", "\"sed\"")).unwrap();
+    let stale = os(dir, &["--offline", "build"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("stale system lock"));
+    assert!(!dir.join(".lithra").exists());
+}
+
+#[test]
+fn reject_invalid_settings_and_external_build_sources_before_assembly() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    for invalid in [
+        EXAMPLE.replace("user: \"dev\"", "user: \"missing\""),
+        EXAMPLE.replace("\"jq\"", "\"--bad\""),
+        EXAMPLE.replace("hostname:", "cpus: 0, hostname:"),
+        EXAMPLE.replace("hostname:", "network: 42, hostname:"),
+    ] {
+        fs::write(dir.join("system.mr"), invalid).unwrap();
+        assert!(!os(dir, &["plan"]).status.success());
+    }
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    std::os::unix::fs::symlink("system.lock", dir.join("alias")).unwrap();
+    for source in ["../outside", "alias", "/etc/passwd"] {
+        fs::write(
+            dir.join("system.mr"),
+            EXAMPLE.replace("hostname:", &format!("sources: [\"{source}\"], hostname:")),
+        )
+        .unwrap();
+        assert!(!os(dir, &["--offline", "build"]).status.success());
+        assert!(!dir.join(".lithra").exists());
+    }
+}
+
+#[test]
+fn offline_is_strict_and_keys_do_not_overwrite_files() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("system.mr"), EXAMPLE).unwrap();
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    let lock = os(dir, &["--offline", "lock"]);
+    assert!(!lock.status.success());
+    assert!(String::from_utf8_lossy(&lock.stderr).contains("offline: missing source"));
+    let args = ["keygen", "--public", "verify.pub", "--secret", "sign.key"];
+    assert!(os(dir, &args).status.success());
+    let key = fs::read(dir.join("sign.key")).unwrap();
+    assert!(!os(dir, &args).status.success());
+    assert_eq!(fs::read(dir.join("sign.key")).unwrap(), key);
+    let pull = os(
+        dir,
+        &[
+            "--offline",
+            "pull",
+            "https://invalid.example",
+            "--public",
+            "verify.pub",
+        ],
+    );
+    assert!(String::from_utf8_lossy(&pull.stderr).contains("offline: cannot use a remote cache"));
+    assert_eq!(fs::read_dir(dir.join(".lithra/store")).unwrap().count(), 0);
+}
+
+#[test]
+#[cfg(feature = "editor")]
+fn language_server_resolves_generated_modules() {
+    use std::{io::Write, process::Stdio};
+    let temp = tempdir().unwrap();
+    let dir = temp.path();
+    assert!(os(dir, &["init"]).status.success());
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    assert!(os(dir, &["bindings"]).status.success());
+    let text = EXAMPLE
+        .replace("import lithra", "import lithra\nimport pkgs")
+        .replace("\"jq\"", "pkgs.pkg_jq()");
+    let uri = format!("file://{}", dir.join("system.mr").display());
+    let (line, character) = text
+        .lines()
+        .enumerate()
+        .find_map(|(i, s)| s.find("pkgs.").map(|offset| (i, offset.saturating_add(5))))
+        .unwrap();
+    let mut server = Command::new(env!("CARGO_BIN_EXE_lithra"))
+        .args(["os", "lsp"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stream = server.stdin.take().unwrap();
+    for message in [
+        serde_json::json!({"id":1,"method":"initialize","params":{"capabilities":{}}}),
+        serde_json::json!({"method":"initialized","params":{}}),
+        serde_json::json!({"method":"textDocument/didOpen","params":{"textDocument":{"uri":uri,"languageId":"morrow","version":1,"text":text}}}),
+        serde_json::json!({"id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":uri},"position":{"line":line,"character":character}}}),
+        serde_json::json!({"method":"textDocument/didChange","params":{"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":text.replace("hostname: \"studio\"","hostname: 42")}]}}),
+        serde_json::json!({"id":3,"method":"shutdown","params":null}),
+        serde_json::json!({"method":"exit","params":null}),
+    ] {
+        let mut frame = message;
+        frame["jsonrpc"] = "2.0".into();
+        let data = frame.to_string();
+        write!(stream, "Content-Length: {}\r\n\r\n{data}", data.len()).unwrap();
+    }
+    drop(stream);
+    let response = String::from_utf8(server.wait_with_output().unwrap().stdout).unwrap();
+    assert!(response.contains("pkg_jq"), "{response}");
+    assert!(response.contains("E0200"));
+    assert!(!response.contains("E0100"));
+}

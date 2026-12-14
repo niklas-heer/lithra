@@ -1,0 +1,14 @@
+import lithra
+
+pub pure fn system() -> lithra.System {
+    lithra.System(
+        hostname: "builder",
+        packages: ["gcc", "musl-dev"],
+        sources: ["hello.c"],
+        build: [
+            "mkdir /out/bin",
+            "cc -static -O2 -Wall -Werror hello.c -o /out/bin/hello",
+        ],
+        checks: ["hello | grep -Fx 'Hello from a locked C build'"],
+    )
+}

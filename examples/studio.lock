@@ -1,0 +1,281 @@
+{
+  "format": 1,
+  "base": "sha256-VuKBAgXBel3/eM3XssKvTM3vFvGNdl1bsPUnQ4sTZnY=",
+  "kernel": "sha256-EZruLFNTQPkFPNg1+AuvJiPdO2caOkqo+yI+20Wx1jc=",
+  "roots": [
+    "jq",
+    "ripgrep",
+    "git",
+    "darkhttpd"
+  ],
+  "packages": [
+    {
+      "name": "brotli-libs",
+      "version": "1.2.1-r0",
+      "bytes": 429434,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/brotli-libs-1.2.1-r0.apk",
+      "sha256": "sha256-zz3AiSiVi7Qv5xwHoXnKM6254sNB2qKdiHdwYZVthPU=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "busybox",
+      "version": "1.37.0-r31",
+      "bytes": 504729,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-1.37.0-r31.apk",
+      "sha256": "sha256-fmaPRZIfSSSxUB7NSoC9rEnoKwkbuI8BLDBm3MkyVCk=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "busybox-binsh",
+      "version": "1.37.0-r31",
+      "bytes": 1568,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/busybox-binsh-1.37.0-r31.apk",
+      "sha256": "sha256-M8R1dusIvzVr+TNkhYWwatywMAfSdui2r90WP9hg2WY=",
+      "dependencies": [
+        "busybox"
+      ]
+    },
+    {
+      "name": "c-ares",
+      "version": "1.34.9-r0",
+      "bytes": 113079,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/c-ares-1.34.9-r0.apk",
+      "sha256": "sha256-kKXaaGMLMs3b1eX9aPDyRPBl+BL5f97TJSgA2+bGyFw=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "ca-certificates-bundle",
+      "version": "20261020-r0",
+      "bytes": 107116,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ca-certificates-bundle-20261020-r0.apk",
+      "sha256": "sha256-pMXeG/N2Us2Yy+ca7CCVEq4FCKlklhlXpsllD3leRsQ=",
+      "dependencies": []
+    },
+    {
+      "name": "darkhttpd",
+      "version": "1.17-r0",
+      "bytes": 19820,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/darkhttpd-1.17-r0.apk",
+      "sha256": "sha256-WN/LEvxA5pQcsElOtiD8EFXwGutdWUnGZ+6Ps4gdAQc=",
+      "dependencies": [
+        "busybox-binsh",
+        "musl"
+      ]
+    },
+    {
+      "name": "git",
+      "version": "2.52.1-r0",
+      "bytes": 3448022,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/git-2.52.1-r0.apk",
+      "sha256": "sha256-XrbDckApi2dMW6X6Nu57BeGW35opdAv7WcXWvMkSjb0=",
+      "dependencies": [
+        "libcurl",
+        "libexpat",
+        "musl",
+        "pcre2",
+        "zlib"
+      ]
+    },
+    {
+      "name": "git-init-template",
+      "version": "2.52.1-r0",
+      "bytes": 10360,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/git-init-template-2.52.1-r0.apk",
+      "sha256": "sha256-VDPRDyNA/d4zgl0uIDhh+HjZjEBjQzkuozq97iVp/Ls=",
+      "dependencies": []
+    },
+    {
+      "name": "jq",
+      "version": "1.8.2-r0",
+      "bytes": 155510,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/jq-1.8.2-r0.apk",
+      "sha256": "sha256-iDJ2+YHp6QMlEFucynVsA4q5OjGOx4Q/mVJ0vIDZtY8=",
+      "dependencies": [
+        "musl",
+        "oniguruma"
+      ]
+    },
+    {
+      "name": "libcrypto3",
+      "version": "3.5.10-r0",
+      "bytes": 1981270,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcrypto3-3.5.10-r0.apk",
+      "sha256": "sha256-42Mw+BpRd9y5130U6ooZVjJppF1b9+j4tvTVTUpR+G8=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "libcurl",
+      "version": "8.23.0-r0",
+      "bytes": 364575,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libcurl-8.23.0-r0.apk",
+      "sha256": "sha256-014IzjuvvK8aaFEqwxSDvZPnla1ejYv9dq2jEG2BtWk=",
+      "dependencies": [
+        "brotli-libs",
+        "c-ares",
+        "ca-certificates-bundle",
+        "libcrypto3",
+        "libidn2",
+        "libpsl",
+        "libssl3",
+        "musl",
+        "nghttp2-libs",
+        "zlib",
+        "zstd-libs"
+      ]
+    },
+    {
+      "name": "libexpat",
+      "version": "2.11.0-r0",
+      "bytes": 65229,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libexpat-2.11.0-r0.apk",
+      "sha256": "sha256-U905ui3/cMIlLqge5ycok0HqKHNeji1PNmT55eXCF2M=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "libgcc",
+      "version": "15.2.0-r2",
+      "bytes": 80358,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libgcc-15.2.0-r2.apk",
+      "sha256": "sha256-QnnRTL9DMRMS06fUNhn0wV7eLkbVYIukIe0Vfe1XxwA=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "libidn2",
+      "version": "2.3.8-r0",
+      "bytes": 104625,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libidn2-2.3.8-r0.apk",
+      "sha256": "sha256-UmJ14R5Em5nlJk4LoyYl+hKnjEJt5hN4+LXMCvX8cBQ=",
+      "dependencies": [
+        "libunistring",
+        "musl"
+      ]
+    },
+    {
+      "name": "libpsl",
+      "version": "0.21.5-r3",
+      "bytes": 54695,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libpsl-0.21.5-r3.apk",
+      "sha256": "sha256-hq2jCdRg6odos0DL+DxyNKFWT4/qnDcPsZ8CiioWWJE=",
+      "dependencies": [
+        "libidn2",
+        "libunistring",
+        "musl"
+      ]
+    },
+    {
+      "name": "libssl3",
+      "version": "3.5.10-r0",
+      "bytes": 383417,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libssl3-3.5.10-r0.apk",
+      "sha256": "sha256-eJuaYWdfTAMYgYqJKz1XZIN9Pp1yaDzYa5LTkjhcT6M=",
+      "dependencies": [
+        "libcrypto3",
+        "musl"
+      ]
+    },
+    {
+      "name": "libunistring",
+      "version": "1.4.1-r0",
+      "bytes": 743482,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/libunistring-1.4.1-r0.apk",
+      "sha256": "sha256-7KXrZsisZMynFg+3ZrFeiF910YwV0JGdCt7ph6U7lHM=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "musl",
+      "version": "1.2.5-r24",
+      "bytes": 414107,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/musl-1.2.5-r24.apk",
+      "sha256": "sha256-1J1wM5LxptL+gi2xtX5hc1BjB34a2EbV9A15/lB+xyc=",
+      "dependencies": []
+    },
+    {
+      "name": "nghttp2-libs",
+      "version": "1.69.0-r0",
+      "bytes": 63226,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/nghttp2-libs-1.69.0-r0.apk",
+      "sha256": "sha256-5SpTJbhyBEntTxI6MyAnlDYbaxZMEnq9tLPAV0Z+ekE=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "oniguruma",
+      "version": "6.9.10-r0",
+      "bytes": 187202,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/oniguruma-6.9.10-r0.apk",
+      "sha256": "sha256-FzjM/RIQNs7n7bL3ggzYqmG63/W8noXFnZMKXPxbZi8=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "pcre2",
+      "version": "10.49-r0",
+      "bytes": 323103,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/pcre2-10.49-r0.apk",
+      "sha256": "sha256-2AV5F1Me1e6tHUzMjdPvYw5NkMBYfpuf6v5WxPlUJl8=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "ripgrep",
+      "version": "15.1.0-r0",
+      "bytes": 1419665,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/community/x86_64/ripgrep-15.1.0-r0.apk",
+      "sha256": "sha256-6xCD98DuBX06Pwun/sjMc5M9+e2dJx558PYNTjxe/uk=",
+      "dependencies": [
+        "libgcc",
+        "musl",
+        "pcre2"
+      ]
+    },
+    {
+      "name": "ssl_client",
+      "version": "1.37.0-r31",
+      "bytes": 4683,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/ssl_client-1.37.0-r31.apk",
+      "sha256": "sha256-UT6pZmgB4YDb3QAnw1yIFSVuFSCQMgiK0MhWQ6KtX4U=",
+      "dependencies": [
+        "libcrypto3",
+        "libssl3",
+        "musl"
+      ]
+    },
+    {
+      "name": "zlib",
+      "version": "1.4-r0",
+      "bytes": 56762,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zlib-1.4-r0.apk",
+      "sha256": "sha256-Iv9a5rcErBeG1lZdyz9d3kieRKUDgpelZTgrdvZW7gg=",
+      "dependencies": [
+        "musl"
+      ]
+    },
+    {
+      "name": "zstd-libs",
+      "version": "1.6.0-r1",
+      "bytes": 346649,
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/zstd-libs-1.6.0-r1.apk",
+      "sha256": "sha256-a0upltTUGjYb19H9LND+3SQ2087F/JRNe0ia1/ViGWA=",
+      "dependencies": [
+        "musl"
+      ]
+    }
+  ]
+}
