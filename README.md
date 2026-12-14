@@ -106,6 +106,19 @@ The project’s `.lithra` store keeps verified archives and completed builds. Li
 
 See the [local store decision](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) for the tradeoffs.
 
+## Measure repeat installs
+
+Lithra hashes cached files in parallel with BLAKE3. On the first use of an older store it verifies the existing SHA-256 hashes before saving the new digests beside them. Downloads and exported archives retain SHA-256 hashes.
+
+The [median repeat install](decisions/2026-12-14_180101821_verify-cached-outputs-in-parallel.md) took 7.23 ms, down from 55.03 ms at `b22de0d`. This measures warm installs with full verification. It excludes compilation and the first store upgrade.
+
+To compare release binaries, use a disposable copy of a store where the older binary already installed `toolbox`. The [benchmark](benches/warm.rs) warms both binaries and checks that they select the same output. It alternates their order for 31 pairs of offline installs. It rejects runs that rebuild a package.
+
+```sh
+LITHRA_BASELINE=/path/to/old/lithra LITHRA_BENCH_STORE=/path/to/store-copy \
+  cargo bench --locked --bench warm
+```
+
 ## Development
 
 Install [mise](https://mise.jdx.dev/), then run `mise install` in the checkout. It installs the pinned Rust toolchain, Dagger, cargo-nextest, and the local helpers: Bacon, watchexec, cargo-generate, cargo-seek, and git-cliff.

@@ -7,13 +7,15 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     env::consts::{ARCH, OS},
     fs::{self, File},
-    io::{self, Error, Write},
+    io::{self, Error, Read, Write},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
 };
 mod archive;
 mod build;
-use archive::checksum;
+use archive::{checksum, verify_entries};
+
+const FILE_HASH_BUF_LEN: usize = 64 * 1024;
 
 struct HashWriter(Sha256);
 impl Write for HashWriter {
@@ -27,9 +29,20 @@ impl Write for HashWriter {
 }
 
 fn file_hash(path: &Path) -> io::Result<[u8; 32]> {
-    let mut hash = HashWriter(Sha256::new());
-    io::copy(&mut File::open(path)?, &mut hash)?;
-    Ok(hash.0.finalize().into())
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0u8; FILE_HASH_BUF_LEN];
+    loop {
+        let read = file.read(&mut buf)?;
+        if read == 0 {
+            break;
+        }
+        let chunk = buf
+            .get(..read)
+            .ok_or_else(|| Error::other("invalid read size"))?;
+        hash.update(chunk);
+    }
+    Ok(hash.finalize().into())
 }
 
 #[derive(Serialize)]
@@ -86,6 +99,12 @@ impl Plan {
     }
 }
 
+struct PendingReuse<'a> {
+    name: &'a str,
+    out: PathBuf,
+    digest: String,
+}
+
 /// A locked store. All paths refer to this local machine and toolchain.
 pub struct Store {
     root: PathBuf,
@@ -123,35 +142,46 @@ impl Store {
     /// Fails for invalid plans, failed builds and damaged caches.
     pub fn realize(&self, plan: &Plan) -> io::Result<PathBuf> {
         plan.validate()?;
-        let mut outputs = BTreeMap::new();
+        let mut outputs: BTreeMap<&str, (PathBuf, String)> = BTreeMap::new();
+        let mut pending: Vec<PendingReuse<'_>> = Vec::new();
+        let store_dir = self.root.join("store");
+
         for pkg in &plan.packages {
             let selection = plan.selection(&pkg.name);
             let plan_json = serde_json::to_vec_pretty(&selection)?;
-            let inputs = pkg
-                .dependencies
-                .iter()
-                .map(|d| {
-                    outputs
-                        .get(d)
-                        .cloned()
-                        .ok_or_else(|| Error::other("missing input"))
-                })
-                .collect::<io::Result<Vec<PathBuf>>>()?;
+            let mut inputs = Vec::with_capacity(pkg.dependencies.len());
             let mut key = Sha256::new();
             key.update(format!("lithra-build-v1/{OS}/{ARCH}/"));
             key.update(&plan_json);
-            for input in &inputs {
-                key.update(fs::read(input.with_file_name("digest"))?);
+            for dep in &pkg.dependencies {
+                let (input_out, input_digest) = outputs
+                    .get(dep.as_str())
+                    .ok_or_else(|| Error::other("missing input"))?;
+                key.update(input_digest.as_bytes());
+                inputs.push(input_out.clone());
             }
-            let entry =
-                self.root
-                    .join("store")
-                    .join(format!("{}-{}", ID.encode(key.finalize()), pkg.name));
+            let entry = store_dir.join(format!("{}-{}", ID.encode(key.finalize()), pkg.name));
             let out = entry.join("out");
             if entry.try_exists()? {
-                self.verify(&out)?;
-                eprintln!("  reuse  {}", pkg.name);
+                if let Err(err) = self.check_entry_path(&out) {
+                    Self::flush_pending(&mut pending)?;
+                    return Err(err);
+                }
+                let digest = match fs::read_to_string(entry.join("digest")) {
+                    Ok(digest) => digest,
+                    Err(err) => {
+                        Self::flush_pending(&mut pending)?;
+                        return Err(err);
+                    }
+                };
+                pending.push(PendingReuse {
+                    name: &pkg.name,
+                    out: out.clone(),
+                    digest: digest.clone(),
+                });
+                outputs.insert(&pkg.name, (out, digest));
             } else {
+                Self::flush_pending(&mut pending)?;
                 eprintln!("  build  {} {}", pkg.name, pkg.version);
                 let work = tempfile::tempdir_in(&self.root)?;
                 let stage = work.path().join("entry");
@@ -162,27 +192,74 @@ impl Store {
                 let meta = dest.join("share/lithra");
                 fs::create_dir_all(&meta)?;
                 fs::write(meta.join("plan.json"), plan_json)?;
-                fs::write(stage.join("digest"), checksum(&dest)?)?;
+                let digest = checksum(&dest)?;
+                fs::write(stage.join("digest"), &digest)?;
                 fs::rename(stage, &entry)?;
+                outputs.insert(&pkg.name, (out, digest));
             }
-            outputs.insert(&pkg.name, out);
         }
+        Self::flush_pending(&mut pending)?;
         outputs
-            .remove(&plan.root)
+            .remove(plan.root.as_str())
+            .map(|(out, _)| out)
             .ok_or_else(|| Error::other("missing root"))
     }
 
-    fn verify(&self, out: &Path) -> io::Result<()> {
+    fn flush_pending(pending: &mut Vec<PendingReuse<'_>>) -> io::Result<()> {
+        if pending.is_empty() {
+            return Ok(());
+        }
+        let batch = std::mem::take(pending);
+        let refs: Vec<(&Path, &str)> = batch
+            .iter()
+            .map(|item| (item.out.as_path(), item.digest.as_str()))
+            .collect();
+        let results = verify_entries(&refs);
+        for (item, result) in batch.into_iter().zip(results) {
+            result?;
+            eprintln!("  reuse  {}", item.name);
+        }
+        Ok(())
+    }
+
+    fn check_entry_path(&self, out: &Path) -> io::Result<()> {
         if out.file_name() != Some("out".as_ref())
             || out.parent().and_then(Path::parent) != Some(self.root.join("store").as_path())
             || out.canonicalize()? != out
-            || fs::read_to_string(out.with_file_name("digest"))? != checksum(out)?
         {
             return Err(Error::other(format!(
                 "unmanaged or damaged output: {}",
                 out.display()
             )));
         }
+        Ok(())
+    }
+
+    fn verify(&self, out: &Path) -> io::Result<()> {
+        self.check_entry_path(out)?;
+        let digest = fs::read_to_string(out.with_file_name("digest"))?;
+        verify_entries(&[(out, digest.as_str())])
+            .into_iter()
+            .next()
+            .ok_or_else(|| Error::other("missing verification result"))?
+    }
+
+    fn verify_pair(&self, first: &Path, second: &Path) -> io::Result<()> {
+        self.check_entry_path(first)?;
+        let first_digest = fs::read_to_string(first.with_file_name("digest"))?;
+        self.check_entry_path(second)?;
+        let second_digest = fs::read_to_string(second.with_file_name("digest"))?;
+        let mut results = verify_entries(&[
+            (first, first_digest.as_str()),
+            (second, second_digest.as_str()),
+        ])
+        .into_iter();
+        results
+            .next()
+            .ok_or_else(|| Error::other("missing verification result"))??;
+        results
+            .next()
+            .ok_or_else(|| Error::other("missing verification result"))??;
         Ok(())
     }
 
@@ -222,27 +299,29 @@ impl Store {
     }
 
     fn switch(&self, link: &Path, out: &Path) -> io::Result<()> {
+        match fs::read_link(link) {
+            Ok(current) if current == out => Ok(()),
+            Ok(current) => {
+                self.verify(&current)?;
+                self.replace_verified(link, out, Some(&current))
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => self.replace_verified(link, out, None),
+            Err(e) => Err(Error::other(format!(
+                "refusing to replace {}: {e}",
+                link.display()
+            ))),
+        }
+    }
+
+    fn replace_verified(&self, link: &Path, out: &Path, current: Option<&Path>) -> io::Result<()> {
         let tmp = tempfile::tempdir_in(parent(link))?;
         let new = tmp.path().join("current");
         symlink(out, &new)?;
-        match fs::read_link(link) {
-            Ok(current) => {
-                self.verify(&current)?;
-                if current == out {
-                    return Ok(());
-                }
-                let state = tempfile::tempdir_in(&self.root)?;
-                let old = state.path().join("previous");
-                symlink(current, &old)?;
-                fs::rename(old, self.previous(link)?)?;
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => {
-                return Err(Error::other(format!(
-                    "refusing to replace {}: {e}",
-                    link.display()
-                )));
-            }
+        if let Some(current) = current {
+            let state = tempfile::tempdir_in(&self.root)?;
+            let old = state.path().join("previous");
+            symlink(current, &old)?;
+            fs::rename(old, self.previous(link)?)?;
         }
         fs::rename(new, link)
     }
@@ -255,8 +334,26 @@ impl Store {
         self.check_destination(link)?;
         let out = fs::read_link(self.previous(link)?)
             .map_err(|e| Error::other(format!("no previous installation: {e}")))?;
-        self.verify(&out)?;
-        self.switch(link, &out)?;
+        match fs::read_link(link) {
+            Ok(current) if current == out => {
+                self.verify(&out)?;
+            }
+            Ok(current) => {
+                self.verify_pair(&out, &current)?;
+                self.replace_verified(link, &out, Some(&current))?;
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                self.verify(&out)?;
+                self.replace_verified(link, &out, None)?;
+            }
+            Err(e) => {
+                self.verify(&out)?;
+                return Err(Error::other(format!(
+                    "refusing to replace {}: {e}",
+                    link.display()
+                )));
+            }
+        }
         Ok(out)
     }
 }
