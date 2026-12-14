@@ -22,3 +22,6 @@ mod tests {
         assert!(version_line().starts_with("lithra "));
     }
 }
+
+mod plan;
+pub use plan::Plan;

@@ -346,6 +346,9 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "criterion",
+ "morrow-lang",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -353,6 +356,64 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
+
+[[package]]
+name = "morrow-bytecode"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aa2f989cb542fcbe608a60122e47880ed47f7ee028c56cafb7e63ab016a2273d"
+dependencies = [
+ "morrow-core",
+]
+
+[[package]]
+name = "morrow-compiler"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e20788348701bcb7194dfb150a1738a1b6f276f5ca436b7b1d530d51976a283e"
+dependencies = [
+ "morrow-bytecode",
+ "morrow-core",
+ "morrow-syntax",
+]
+
+[[package]]
+name = "morrow-core"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8599ab501fe4d732271229b91a39c94e7656c5d1609ddc59f3f66e34ea0d6f72"
+
+[[package]]
+name = "morrow-lang"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3388554bf01ae270cdffcb221902d5dd09c77cd7f542933454891d9760459aed"
+dependencies = [
+ "morrow-bytecode",
+ "morrow-compiler",
+ "morrow-core",
+ "morrow-syntax",
+ "morrow-vm",
+]
+
+[[package]]
+name = "morrow-syntax"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bacbddea6caec549dc85f8c4bba828259a876b477f749fe8bb8e8cfd228c0fe"
+dependencies = [
+ "morrow-core",
+]
+
+[[package]]
+name = "morrow-vm"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ba28527c685dc86fe52c187ca2ee359a34570898eb1476efd929d57618c10dd7"
+dependencies = [
+ "morrow-bytecode",
+ "morrow-core",
+]
 
 [[package]]
 name = "num-traits"

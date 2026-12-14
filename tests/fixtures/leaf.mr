@@ -1,0 +1,5 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    lithra.Package(name: "leaf", version: "1")
+}

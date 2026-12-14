@@ -1,0 +1,7 @@
+import lithra
+
+pub extern fn version() -> String
+
+pub fn package() -> lithra.Package {
+    lithra.Package(name: "impure", version: version())
+}

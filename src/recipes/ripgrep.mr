@@ -1,0 +1,14 @@
+import lithra
+
+pub record Options {
+    pcre2: Bool = true,
+}
+
+pub pure fn package(options: Options) -> lithra.Package {
+    lithra.Package(
+        name: "ripgrep",
+        version: "15.2.0",
+        dependencies: if options.pcre2 { ["pcre2"] } else { [] },
+        flags: ["withPCRE2": options.pcre2],
+    )
+}

@@ -1,0 +1,7 @@
+/// A pinned nixpkgs package and the arguments Lithra supplies to its override.
+pub record Package {
+    name: String,
+    version: String,
+    dependencies: List<String> = [],
+    flags: Map<String, Bool> = [:],
+}
