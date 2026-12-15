@@ -277,7 +277,7 @@ impl Store {
 
     // A user path can traverse an existing result symlink. Writing below
     // that link would silently invalidate an otherwise verified store entry.
-    fn check_destination(&self, path: &Path) -> io::Result<()> {
+    pub(in crate::plan) fn check_destination(&self, path: &Path) -> io::Result<()> {
         let dir = parent(path).canonicalize()?;
         if ["store", "downloads", "previous"]
             .iter()
@@ -370,7 +370,7 @@ impl Store {
     }
 }
 
-fn parent(path: &Path) -> &Path {
+pub(in crate::plan) fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))

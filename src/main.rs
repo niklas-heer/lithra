@@ -25,6 +25,20 @@ enum Action {
     Pack(machine::Pack),
     /// Boot an isolated Linux guest in QEMU without a disk or network.
     Boot(boot::Boot),
+    /// Assemble the offline Lithra development image from a vendored source archive.
+    SelfHost {
+        #[command(flatten)]
+        cache: Cache,
+        /// Trusted tar.gz containing Cargo.lock, vendored crates and project sources.
+        #[arg(long, required_unless_present = "from", conflicts_with = "from")]
+        project: Option<PathBuf>,
+        /// Inside the guest, reassemble from its checked inputs directory.
+        #[arg(long)]
+        from: Option<PathBuf>,
+        /// New directory for vmlinuz and initramfs.gz.
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// List bundled packages and their build methods.
     List,
     /// Print the resolved plan as JSON or a dependency tree.
@@ -270,6 +284,19 @@ fn run(action: Action) -> Result<(), String> {
         Action::Os(os) => os.run().map_err(|e| e.to_string())?,
         Action::Pack(pack) => pack.run().map_err(|e| e.to_string())?,
         Action::Boot(boot) => boot.run()?,
+        Action::SelfHost {
+            cache,
+            project,
+            from,
+            output,
+        } => {
+            match (project, from) {
+                (Some(archive), None) => cache.open()?.self_host(&archive, &output),
+                (None, Some(inputs)) => Store::reassemble(&inputs, &output),
+                _ => return Err("supply --project or --from".into()),
+            }
+            .map_err(|e| e.to_string())?;
+        }
         Action::List => println!("{}", lithra::catalog()?),
         Action::Plan { request, tree } => {
             let plan = request.resolve()?;

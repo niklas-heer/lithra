@@ -97,6 +97,21 @@ test -z "$(ls -A rejected/store)"
 echo 'Verified the offline build, service, rollback and signed cache.'
 """
 
+[tasks.test-self-host]
+description = "Rebuild Forge, Morrow and Lithra offline, then boot the successor and compare both CLIs"
+depends = ["build"]
+run = """
+set -eu
+mkdir -p scratch
+work=$(mktemp -d "$PWD/scratch/bootstrap.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+scripts/self-host prepare --store "${LITHRA_OS_STORE:-.lithra}" --offline -o "$work/first"
+scripts/self-host rebuild "$work/first" "$work/second"
+scripts/self-host check "$work/second" "$work/third"
+cmp "$work/second/lithra" "$work/third/lithra"
+echo 'Two offline guests compiled identical Lithra executables.'
+"""
+
 [tasks.test-machines]
 description = "Boot Ember and Nova from the local Forge cache and verify the round trip in QEMU"
 depends = ["build-static"]

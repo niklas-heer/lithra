@@ -30,7 +30,7 @@ pub(in crate::plan) fn build(store: &Store, roots: &[String]) -> io::Result<Path
     store.component("payload", &key(roots)?, |work, out| {
         let plan = Plan::resolve("forge", None, None).map_err(Error::other)?;
         let base = store.realize(&plan)?;
-        let sdk = packages::forge(&plan)?.sdk(store)?;
+        let sdk = forge::recipe(&plan)?.sdk(store)?;
         let root = work.join("root");
         fs::create_dir_all(root.join("usr/bin"))?;
         fs::copy(base.join("boot/vmlinuz"), out.join("vmlinuz"))?;

@@ -1,0 +1,79 @@
+#!/bin/bash
+# Prepare once on a bootstrap host. Boot subsequent generations without Cargo or the store.
+set -euo pipefail
+umask 022
+case "${1:-}" in
+    prepare)
+        shift
+        mkdir -p scratch
+        work=$(mktemp -d "$PWD/scratch/seed.XXXXXX")
+        trap 'rm -rf "$work"' EXIT
+        mkdir -p "$work/project/.cargo"
+        # Read edits from the checkout but leave untracked files and caches behind.
+        git ls-files -z -- Cargo.toml Cargo.lock LICENSE src benches 'examples/*.mr' |
+            tar --null --no-recursion -T - -cf - | tar xf - -C "$work/project"
+        (
+            cd "$work/project"
+            for arg; do
+                if [[ $arg == --offline ]]; then export CARGO_NET_OFFLINE=true; fi
+            done
+            # --quiet suppresses the Cargo source replacement config on stdout.
+            cargo vendor --locked --versioned-dirs deps >"$work/config" 2>"$work/vendor.log" || {
+                tail -20 "$work/vendor.log" >&2
+                exit 1
+            }
+            mv "$work/config" .cargo/config.toml
+            test -s .cargo/config.toml
+            cargo metadata --format-version 1 --frozen >/dev/null
+            tar --sort=name --owner=0 --group=0 --mtime=@1704067200 --numeric-owner -cf - . |
+                gzip -n -1 >"$work/project.tar.gz"
+        )
+        target/release/lithra self-host --project "$work/project.tar.gz" "$@"
+        ;;
+    shell|check|rebuild)
+        mode=$1
+        seed=$(realpath -- "${2:?supply a seed directory}")
+        qemu=qemu-system-x86_64
+        if ! command -v "$qemu" >/dev/null; then
+            qemu="$(dirname "$(realpath "$0")")/../target/emulator/bin/$qemu"
+            if [[ ! -x $qemu ]]; then
+                echo 'Install qemu-system-x86_64 or build the local emulator.' >&2
+                exit 1
+            fi
+        fi
+        action=
+        args=()
+        if [[ $mode != shell ]]; then
+            output=${3:?supply a new directory for the successor}
+            if [[ -e $output || -L $output ]]; then
+                echo "Refusing to overwrite $output" >&2
+                exit 1
+            fi
+            work=$(mktemp -d "$(dirname "$output")/.successor.XXXXXX")
+            trap 'rm -rf "$work"' EXIT
+            truncate -s "$(( $(stat -c %s "$seed/initramfs.gz") + 67108864 ))" "$work/disk"
+            args=(-drive "file=${work//,/,,}/disk,if=virtio,format=raw")
+            action=lithra.export
+            if [[ $mode == rebuild ]]; then action+=" lithra.rebuild"; fi
+        fi
+        vm=("$qemu" -machine accel=kvm:tcg -m 7168 -smp 6 -nic none -nographic -no-reboot
+            -kernel "$seed/vmlinuz" -initrd "$seed/initramfs.gz" -append "console=ttyS0 quiet panic=-1 rdinit=/inputs/start $action")
+        if [[ $mode == shell ]]; then exec "${vm[@]}"; fi
+        "${vm[@]}" "${args[@]}" </dev/null | stdbuf -oL tr -d '\r' | tee "$work/log"
+        grep -Fxq 'LITHRA SELF-HOST PASSED' "$work/log"
+        if [[ $mode == rebuild ]]; then grep -Fxq 'Linux and initramfs reproduced byte for byte' "$work/log"; fi
+        for file in vmlinuz initramfs.gz lithra; do
+            tar -xOf "$work/disk" "$file" >"$work/$file"
+            test -s "$work/$file"
+            grep -Fxq "$(cd "$work" && sha256sum "$file")" "$work/log"
+            if [[ $file != lithra || -e $seed/lithra ]]; then cmp "$seed/$file" "$work/$file"; fi
+        done
+        chmod 755 "$work/lithra"
+        mkdir "$work/result"
+        mv "$work"/{vmlinuz,initramfs.gz,lithra} "$work/result/"
+        mv -Tn -- "$work/result" "$output"
+        test ! -e "$work/result"
+        echo "Verified successor in $output"
+        ;;
+    *) echo "Use prepare -o DIR [--store STORE] [--offline], shell DIR, check DIR NEXT or rebuild DIR NEXT" >&2; exit 2 ;;
+esac

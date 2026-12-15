@@ -1,0 +1,98 @@
+#!/bin/busybox sh
+# PID 1 on the development seed. Nothing is mounted from the host.
+export PATH=/bin:/usr/bin HOME=/root TERM=linux LC_ALL=C TZ=UTC
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+rebuild() {
+    echo 'Rebuilding Forge'
+    recompile
+    mkdir -p /builder/bin /builder/dev /builder/proc /builder/inputs
+    mount --bind /inputs /builder/inputs
+    mount -t devtmpfs devtmpfs /builder/dev
+    mount -t proc proc /builder/proc
+    cp /inputs/busybox /builder/bin/busybox
+    chroot /builder /bin/busybox sh /inputs/build 2>/builder/build.log || {
+        tail -40 /builder/build.log
+        exit 1
+    }
+    for file in vmlinuz initramfs.gz; do
+        cmp "/builder/output/boot/$file" "/inputs/$file"
+        mv "/builder/output/boot/$file" "/inputs/$file"
+    done
+    echo 'Linux and initramfs reproduced byte for byte'
+    umount /builder/inputs
+    umount /builder/dev
+    umount /builder/proc
+    rm -rf /builder
+}
+
+compiler() {
+    echo 'Building the Rust host runtime from musl and the Rust unwind library'
+    cd /
+    tar xzf /inputs/sdk.tar.gz
+    ln -sf /sdk/bin/bash /bin/bash
+    mkdir -p /work/musl /rust /lib /project
+    cd /work/musl
+    tar xzf /inputs/musl.src --strip-components=1
+    CC=/sdk/bin/gcc ./configure --prefix=/usr --disable-static --disable-wrapper >/tmp/config
+    make -s -j6 2>/tmp/musl.log || { tail -30 /tmp/musl.log; exit 1; }
+    cp lib/libc.so /lib/ld-musl-x86_64.so.1
+    ln -s ld-musl-x86_64.so.1 /lib/libc.so
+    cd /rust
+    for part in rustc cargo rust-std; do
+        tar xzf "/inputs/$part.tar.gz" --strip-components=2
+    done
+    gcc -shared -nostdlib -Wl,-soname,libgcc_s.so.1 -o /lib/libgcc_s.so.1 \
+        -Wl,--whole-archive /rust/lib/rustlib/*/lib/self-contained/libunwind.a -Wl,--no-whole-archive -lgcc
+    ln -s libgcc_s.so.1 /lib/libgcc_s.so
+    printf '#!/bin/sh\nexec /sdk/bin/gcc -L/lib "$@"\n' >/bin/linker
+    chmod +x /bin/linker
+    rustc --version
+    cargo --version
+}
+
+build() {
+    set -eu
+    cd /inputs
+    echo 'Checking self-host inputs'
+    sha256sum -cs SHA256SUMS
+    if grep -qw 'lithra.rebuild' /proc/cmdline; then rebuild; fi
+    export PATH=/rust/bin:/sdk/bin:/bin:/usr/bin CC=/sdk/bin/gcc AR=/sdk/bin/ar
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=/bin/linker
+    export CARGO_BUILD_JOBS=6 SOURCE_DATE_EPOCH=1704067200 CARGO_PROFILE_RELEASE_STRIP=symbols
+    export RUSTFLAGS='-C target-feature=+crt-static'
+    compiler
+    cd /project
+    tar xzf /inputs/project.tar.gz
+    test ! -e target
+    echo 'Compiling Morrow and Lithra offline'
+    cargo build --frozen --release --bin lithra --target x86_64-unknown-linux-musl
+    cp target/x86_64-unknown-linux-musl/release/lithra /bin/lithra
+    readelf -l /bin/lithra >/tmp/elf
+    if grep INTERP /tmp/elf; then exit 1; fi
+    lithra --version
+    lithra plan forge >/tmp/plan
+    test "$(cat /tmp/plan)" = "$(cat /inputs/plan.json)"
+    echo 'Reassembling the next seed with the new Lithra'
+    lithra self-host --from /inputs -o /next
+    cp /bin/lithra /next/
+    cd /next
+    sha256sum vmlinuz initramfs.gz lithra
+    if grep -qw 'lithra.export' /proc/cmdline; then
+        test -b /dev/vda
+        tar cf /dev/vda vmlinuz initramfs.gz lithra
+        sync
+    else
+        cd /project
+        echo 'Edit /project and run cargo build --frozen --release. Exit to turn off.'
+        setsid cttyhack /bin/sh -i
+    fi
+}
+
+(build)
+if [ "$?" = 0 ]; then echo 'LITHRA SELF-HOST PASSED'; else echo 'LITHRA SELF-HOST FAILED'; fi
+poweroff -f
+reboot -f

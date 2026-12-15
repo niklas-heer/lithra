@@ -401,3 +401,122 @@ fn toolbox_plan_binds_its_sources_and_rejects_mixed_inputs_before_build() {
         );
     }
 }
+
+#[test]
+fn self_host_rejects_missing_or_damaged_inputs_without_publishing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let output = cli(root)
+        .args([
+            "self-host",
+            "--project",
+            "missing",
+            "--offline",
+            "-o",
+            "seed",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    fs::write(root.join("project.tar.gz"), b"fixture").unwrap();
+    let output = cli(root)
+        .args([
+            "self-host",
+            "--project",
+            "project.tar.gz",
+            "--offline",
+            "-o",
+            "seed",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("offline: missing source https://static.rust-lang.org/")
+    );
+    for file in [
+        "initramfs.gz",
+        "vmlinuz",
+        "sdk.tar.gz",
+        "busybox",
+        "rustc.tar.gz",
+    ] {
+        fs::write(root.join(file), b"corrupt").unwrap();
+    }
+    let output = cli(root)
+        .args(["self-host", "--from", ".", "-o", "seed"])
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("SHA-256 mismatch for rustc.tar.gz"));
+    assert!(!root.join("seed").exists());
+    fs::write(root.join("seed"), b"existing").unwrap();
+    let output = cli(root)
+        .args([
+            "self-host",
+            "--project",
+            "project.tar.gz",
+            "--offline",
+            "-o",
+            "seed",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(fs::read(root.join("seed")).unwrap(), b"existing");
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn self_host_runner_verifies_the_returned_files_before_publication() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let vm = root.join("qemu-system-x86_64");
+    fs::write(
+        &vm,
+        r#"#!/bin/bash
+set -eu
+while [[ $1 != -drive ]]; do shift; done
+drive=${2#file=}
+disk=${drive%%,if=*}
+mkdir -p guest
+cp parent/* guest/
+if [[ $fault == different ]]; then echo changed >guest/lithra; fi
+if [[ $fault != missing ]]; then echo 'Linux and initramfs reproduced byte for byte'; fi
+(cd guest && sha256sum vmlinuz initramfs.gz lithra)
+if [[ $fault == damaged ]]; then echo damage >guest/initramfs.gz; fi
+tar cf "$disk" -C guest vmlinuz initramfs.gz lithra
+echo 'LITHRA SELF-HOST PASSED'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(vm, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(root.join("parent")).unwrap();
+    let files = ["vmlinuz", "initramfs.gz", "lithra"];
+    for name in files {
+        fs::write(root.join("parent").join(name), name).unwrap();
+    }
+    let run = |fault: &str| {
+        Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/self-host"))
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", root.display()))
+            .env("fault", fault)
+            .args(["rebuild", "parent", "next"])
+            .output()
+    };
+    for fault in ["missing", "damaged", "different"] {
+        let result = run(fault).unwrap();
+        assert!(!result.status.success(), "{fault}: {result:?}");
+        assert!(!root.join("next").exists());
+    }
+    let result = run("none").unwrap();
+    assert!(result.status.success(), "{result:?}");
+    for name in files {
+        assert_eq!(
+            fs::read(root.join("next").join(name)).unwrap(),
+            name.as_bytes()
+        );
+    }
+    assert!(!run("none").unwrap().status.success());
+}

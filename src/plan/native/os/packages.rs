@@ -2,7 +2,7 @@ use super::{
     BTreeMap, Error, Lock, Path, PathBuf, Pin, Store, System, atomic, checked, fs, io, parent,
     sandbox,
 };
-use crate::plan::{Build, Forge, Plan, validate_pin};
+use crate::plan::{Plan, forge, validate_pin};
 use std::fs::File;
 
 const CATALOG: &[u8] = include_bytes!("catalog.json");
@@ -34,18 +34,6 @@ pub(super) fn safe(s: &str) -> bool {
     s.starts_with(|c: char| c.is_ascii_alphanumeric())
         && s.bytes()
             .all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))
-}
-
-pub(super) fn forge(plan: &Plan) -> io::Result<&Forge> {
-    match plan.packages.as_slice() {
-        [
-            crate::plan::Package {
-                build: Build::Forge(f),
-                ..
-            },
-        ] => Ok(f),
-        _ => Err(Error::other("expected the embedded Forge recipe")),
-    }
 }
 
 fn visit(
@@ -82,7 +70,7 @@ pub(in crate::plan) fn resolve(roots: &[String]) -> io::Result<Vec<Pin>> {
         visit(root, &mut available, &mut selected)?;
     }
     let plan = Plan::resolve("forge", None, None).map_err(Error::other)?;
-    let base = forge(&plan)?;
+    let base = forge::recipe(&plan)?;
     for src in base.sources.iter().chain(&base.bootstrap) {
         visit(&src.name, &mut available, &mut selected)?;
         if !selected.iter().any(|p| {

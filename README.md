@@ -135,7 +135,39 @@ lithra boot forge --offline --rebuild
 
 This command gives the VM six CPUs and 6.5 GiB of RAM. It boots a seed containing the source archives, pinned build tools and expected image hashes. The guest verifies the inputs and runs the [same build script](src/plan/forge/build) in a fresh filesystem. It compares the new kernel and initial RAM filesystem with the host build using SHA-256. The CLI fails if either hash differs or the guest stops before confirming both checks.
 
-The **first compiler and its runtime libraries** come from the host. The seed contains the [tools Forge built](src/plan/forge/bootstrap), including GCC and binutils. The guest rebuilds Linux, musl, BusyBox, Make and TinyCC. It reuses GCC and does not compile Rust, Morrow or the Lithra CLI. See the [source build decision](decisions/2026-12-15_000010593_build-guests-from-upstream-source.md).
+The **first compiler and its runtime libraries** come from the host. The seed contains the [tools Forge built](src/plan/forge/bootstrap), including GCC and binutils. The guest rebuilds Linux, musl, BusyBox, Make and TinyCC. This smaller seed reuses GCC. Use the development guest below to build Morrow and Lithra. See the [source build decision](decisions/2026-12-15_000010593_build-guests-from-upstream-source.md).
+
+## Rebuild Lithra inside Lithra
+
+A Forge development guest can compile Lithra and its Morrow compiler, then use the new CLI to build the next boot image. The guest starts with an empty build directory. It has no network adapter, host directory or precompiled Lithra binary.
+
+Start in a trusted Git checkout with the [host build tools](#build-and-boot-the-source-system) and Cargo. Choose new output directories.
+
+```sh
+mise run build
+scripts/self-host prepare -o scratch/first
+scripts/self-host rebuild scratch/first scratch/second
+scripts/self-host check scratch/second scratch/third
+cmp scratch/second/lithra scratch/third/lithra
+```
+
+- **Prepare** snapshots tracked sources with your working edits, vendors the dependencies in Cargo.lock and verifies the upstream Rust archives. Add `--offline` once Cargo and the Lithra store have the inputs.
+- **Rebuild** runs TinyCC’s compiler check and recompiles Linux and userspace. Cargo builds the static CLI with `--frozen`. The new CLI evaluates the Forge recipe and writes a new image. The host compares both boot files byte for byte before saving them and the guest-built `lithra`.
+- **Check** boots the returned image and compiles the CLI from scratch again. It reuses the kernel and userspace. It also compares the executable if the parent directory contains one.
+
+To run the same checks from warm caches in temporary directories, use `mise run test-self-host`. For an interactive build, run `scripts/self-host shell scratch/second`. Try changing the CLI version inside the guest. The shell opens in `/project` after the first compile.
+
+```sh
+sed -i 's/^#\[command(version)\]$/#[command(version="guest-edit")]/' src/main.rs
+cargo build --frozen --release --bin lithra --target x86_64-unknown-linux-musl
+target/x86_64-unknown-linux-musl/release/lithra --version
+```
+
+The last command prints `lithra guest-edit`. Shell changes disappear on shutdown.
+
+The development image is about 500 MiB. The runner requests six CPUs and 7 GiB of RAM. Copy the image directory and [runner](scripts/self-host) to another x86-64 Linux host with Bash, GNU utilities, tar and QEMU to repeat the offline builds.
+
+**Bootstrap trust.** The guest reuses Forge’s GCC and binutils plus upstream Rust 1.97.1, Cargo and the Rust standard library. It builds the shared musl runtime locally. The first preparation still needs host build tools. Matching bytes show repeatability with these inputs. Use only trusted seeds and sources.
 
 ## Keep an offline copy
 

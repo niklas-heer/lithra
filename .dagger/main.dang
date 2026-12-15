@@ -12,6 +12,8 @@ type LithraCi {
     "!mise.toml",
     "!src",
     "!tests",
+    "!examples",
+    "!scripts",
     "!benches",
   ])
 

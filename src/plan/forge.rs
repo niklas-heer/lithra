@@ -1,7 +1,8 @@
 //! Build the source guest in a fresh root. The seed replays the same build inside Linux.
+mod hosting;
 mod sdk;
 use super::{
-    Store,
+    Build, Plan, Store,
     system::{cpio::Cpio, validate_hostname},
     validate_pin,
 };
@@ -46,6 +47,18 @@ pub(super) struct Forge {
     pub hostname: String,
     pub sources: Vec<Pin>,
     pub bootstrap: Vec<Pin>,
+}
+
+pub(super) fn recipe(plan: &Plan) -> io::Result<&Forge> {
+    match plan.packages.as_slice() {
+        [
+            crate::plan::Package {
+                build: Build::Forge(f),
+                ..
+            },
+        ] => Ok(f),
+        _ => Err(Error::other("expected the embedded Forge recipe")),
+    }
 }
 
 impl Forge {
