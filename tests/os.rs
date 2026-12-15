@@ -73,6 +73,14 @@ fn bindings_explain_real_dependencies_and_lock_drift() {
     fs::write(dir.join("system.mr"), recipe).unwrap();
     assert_eq!(os(dir, &["plan"]).stdout, before.stdout);
     assert_eq!(os(dir, &["why", "oniguruma"]).stdout, b"jq -> oniguruma\n");
+    assert_eq!(
+        os(dir, &["why", "mbedtls"]).stdout,
+        b"git -> curl -> mbedtls\n"
+    );
+    assert_eq!(
+        os(dir, &["why", "ca-certificates"]).stdout,
+        b"git -> curl -> ca-certificates\n"
+    );
     fs::write(dir.join("system.mr"), EXAMPLE.replace("\"jq\"", "\"sed\"")).unwrap();
     let stale = os(dir, &["--offline", "build"]);
     assert!(!stale.status.success());

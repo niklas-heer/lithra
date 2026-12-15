@@ -24,7 +24,9 @@ Use names from `lithra os search`. The [source catalog](../src/plan/native/os/ca
 
 **Upgrading an existing project** requires a format 3 lock. Remove distribution package names such as `libc6-dev`. Use `gcc` for the C example. Run `lithra os lock` and rebuild signed caches. An unknown package stops resolution before Lithra replaces your lock.
 
-The catalog covers the examples and a small set of static utilities. Git supports local repositories and lacks HTTP transport. Curl supports HTTP without TLS. Python has a static standard library with SQLite and no pip. Build and test the commands your project needs. A new release of an upstream package requires a catalog update.
+The catalog covers the examples and a small set of static utilities. Git includes the HTTP and HTTPS helpers and the curl command. Both programs use mbed TLS and the Mozilla CA bundle pinned in your lock. Run `lithra os why ca-certificates` to see which package needs it. Refresh older locks with `lithra os lock`. External access requires `network: true` in the booted system. Development shells and build steps stay offline.
+
+Git supports local repositories and smart HTTP transport. The image omits SSH and Perl. Python has a static standard library with SQLite and no pip. Build and test the commands your project needs. A new release of an upstream package requires a catalog update.
 
 `lithra os --offline lock` verifies the top-level source archives. For Rust and Go programs, an online lock also fetches dependencies from the upstream Cargo.lock or go.sum into the host language caches. Preserve those caches for offline compilation. A signed image lets another host boot without compilers.
 

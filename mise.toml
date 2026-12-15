@@ -64,7 +64,7 @@ cp examples/studio.mr "$work/system.mr"
 cp examples/studio.lock "$work/system.lock"
 cd "$work"
 lithra os --offline lock
-lithra os --offline dev -- sh -ec 'git --version; ! touch /work/forbidden; ! touch /etc/forbidden'
+lithra os --offline dev -- sh -ec 'git --version; curl -V | grep -w https; test -s /usr/share/ssl/certs.pem; test -x "$(git --exec-path)/git-remote-https"; ! touch /work/forbidden; ! touch /etc/forbidden'
 lithra os --offline reproduce
 lithra os --offline switch
 original=$(readlink current)

@@ -16,7 +16,7 @@ lithra os --offline switch
 lithra os --offline reproduce
 ```
 
-The lock pins 25 upstream sources for Studio, including Linux, GCC and the build tools. The first build compiles them locally. Later projects in the same store can reuse those tools. The switch boots a web service as an unprivileged user and tests the response before updating the profile. Reproduce reruns the project build offline and compares both boot files.
+The lock pins 28 upstream inputs for Studio, including Linux, GCC and the build tools. The first build compiles them locally. Later projects in the same store can reuse those tools. The switch boots a web service as an unprivileged user and tests the response before updating the profile. Reproduce reruns the project build offline and compares both boot files.
 
 To keep home directories across boots, create a private disk outside the project. This requires `mkfs.ext4`. Set the root password in the guest on first boot.
 

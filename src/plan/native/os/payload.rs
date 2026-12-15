@@ -51,6 +51,7 @@ pub(in crate::plan) fn build(store: &Store, roots: &[String]) -> io::Result<Path
                 name.as_str(),
                 "make" | "musl" | "tinycc" | "busybox" | "gcc" | "bash"
             ) || (name == "sqlite3" && roots.iter().any(|r| r == "python3"))
+                || (name == "curl" && roots.iter().any(|r| r == "git"))
             {
                 continue;
             }

@@ -41,13 +41,41 @@
       "dependencies": []
     },
     {
-      "name": "git",
-      "version": "2.49.1",
-      "bytes": 7773832,
-      "url": "https://www.kernel.org/pub/software/scm/git/git-2.49.1.tar.xz",
-      "sha256": "sha256-MQgx3pZ/HIxej/VfkoB96on4PcPT0qXRbCCb0Box3vE=",
+      "name": "mbedtls",
+      "version": "3.6.8",
+      "bytes": 5558127,
+      "url": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+      "sha256": "sha256-vFS4GOh/ScCzKB3YXSStrt4OY7ToIuP71JwAWji5WVs=",
+      "dependencies": []
+    },
+    {
+      "name": "ca-certificates",
+      "version": "2026-12-03",
+      "bytes": 189475,
+      "url": "https://curl.se/ca/cacert-2026-12-03.pem",
+      "sha256": "sha256-41alIZ8jTaZLhYmUfjpvHtn8CQY1jI01TYBL88D/LxI=",
+      "dependencies": []
+    },
+    {
+      "name": "curl",
+      "version": "8.24.0",
+      "bytes": 3043492,
+      "url": "https://curl.se/download/curl-8.24.0.tar.xz",
+      "sha256": "sha256-/CGGgXo5ZsyZVn2l1yhLzV7QU41lSmNPZm6+7uvksXQ=",
       "dependencies": [
-        "zlib"
+        "zlib",
+        "mbedtls",
+        "ca-certificates"
+      ]
+    },
+    {
+      "name": "git",
+      "version": "2.56.1",
+      "bytes": 8494608,
+      "url": "https://www.kernel.org/pub/software/scm/git/git-2.56.1.tar.xz",
+      "sha256": "sha256-8LC/iSZLm9LhxkA2PnUpZDmJ2nYoFgBHPFB0XNNKYH8=",
+      "dependencies": [
+        "curl"
       ]
     },
     {

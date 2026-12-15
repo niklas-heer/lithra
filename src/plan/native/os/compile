@@ -11,6 +11,11 @@ bin=/out/usr/bin
 mkdir -p "$bin" /build/deps
 for name; do
     echo "Compiling $name"
+    if [[ $name == ca-certificates ]]; then
+        mkdir -p /out/usr/share/ssl
+        cp /inputs/ca-certificates.src /out/usr/share/ssl/certs.pem
+        continue
+    fi
     cd /build
     mkdir "$name"
     tar xf "/inputs/$name.src" -C "$name" --strip-components=1 --no-same-owner
@@ -28,10 +33,14 @@ for name; do
             "$CC" -O2 -I. -Iinclude -Ibuild/include -Ivterm/include /inputs/terminal.c vterm/src/*.c \
                 build/libvncserver.a -lz -o "$bin/terminal" ;;
         git)
-            make CC="$CC" prefix=/usr NO_PERL=1 NO_GETTEXT=1 NO_ICONV=1 NO_OPENSSL=1 NO_CURL=1 \
+            make CC="$CC" prefix=/usr NO_RUST=1 NO_PERL=1 NO_GETTEXT=1 NO_ICONV=1 NO_OPENSSL=1 \
+                CURL_CONFIG=/build/deps/bin/curl-config CURL_CFLAGS="$CPPFLAGS" \
+                CURL_LDFLAGS="-L/build/deps/lib -lcurl -lmbedtls -lmbedx509 -lmbedcrypto -lz" \
+                gitexecdir=/usr/bin \
                 NO_TCLTK=1 NO_PYTHON=1 NO_REGEX=1 NO_MMAP=1 NO_LIBPCRE=1 NO_EXPAT=1 \
-                NO_INSTALL_HARDLINKS=1 NO_GITWEB=1 NO_D_INO_IN_DIRENT=1 git
-            cp git "$bin" ;;
+                NO_INSTALL_HARDLINKS=1 NO_GITWEB=1 NO_D_INO_IN_DIRENT=1 git git-remote-http
+            cp git git-remote-http "$bin"
+            ln -s git-remote-http "$bin/git-remote-https" ;;
         oniguruma)
             ./configure --disable-shared --prefix=/build/deps
             make && make install ;;
@@ -56,10 +65,17 @@ for name; do
             cp -r Lib/. /out/usr/lib/python3.13/
             rm -rf /out/usr/lib/python3.13/{test,idlelib,tkinter}
             find /out -name __pycache__ -type d -prune -exec rm -rf {} + ;;
+        mbedtls)
+            make lib
+            mkdir -p /build/deps/{include,lib}
+            cp -r include/{mbedtls,psa} /build/deps/include/
+            cp library/*.a /build/deps/lib/ ;;
         curl)
-            ./configure --disable-shared --without-ssl --without-libpsl --without-brotli \
+            ./configure --prefix=/build/deps --disable-shared --with-mbedtls=/build/deps \
+                --with-ca-bundle=/usr/share/ssl/certs.pem --without-libpsl --without-brotli \
                 --without-zstd --without-libidn2 --without-nghttp2 --disable-manual
             make
+            make install
             cp src/curl "$bin" ;;
         rsync)
             ./configure --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-acl-support --disable-xattr-support
@@ -82,6 +98,7 @@ for name; do
     esac
 done
 for tool in "$bin"/*; do
+    if [[ -L $tool ]]; then continue; fi
     if /sdk/bin/readelf -l "$tool" | grep INTERP >/dev/null; then
         echo "Unexpected dynamic executable $tool"
         exit 1
