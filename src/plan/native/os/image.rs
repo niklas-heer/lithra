@@ -3,12 +3,7 @@ use super::{
 };
 use crate::plan::{native::archive::checksum, system::cpio::Cpio};
 use flate2::{Compression, write::GzEncoder};
-use std::{
-    fs::File,
-    io::{Read, Write},
-    os::unix::fs::PermissionsExt,
-    process::Command,
-};
+use std::{fs::File, io::Write, os::unix::fs::PermissionsExt, process::Command};
 
 const INIT: &[u8] = include_bytes!("init");
 
@@ -35,7 +30,7 @@ impl Project {
         h.update(include_bytes!("image.rs"));
         h.update(include_bytes!("packages.rs"));
         h.update(include_bytes!("assemble"));
-        h.update(include_bytes!("../../deb.rs"));
+        h.update(&super::payload::key(&lock.roots)?);
         h.update(&serde_json::to_vec(&(&sys.sources, &sys.build, &lock))?);
         for file in &sys.sources {
             let path = base.join(file);
@@ -167,11 +162,9 @@ impl Project {
         archive.file("init", INIT, true)?;
         archive.console()?;
         self.settings(&mut archive)?;
-        kernel(
-            store,
-            &image,
-            &mut archive,
-            self.sys.network || self.sys.desktop,
+        fs::copy(
+            super::payload::build(store, &self.lock.roots)?.join("vmlinuz"),
+            image.join("vmlinuz"),
         )?;
         archive.finish()?;
         writer.finish()?;
@@ -256,30 +249,6 @@ fn lines(values: &[String]) -> String {
     result
 }
 
-fn kernel(store: &Store, dir: &Path, archive: &mut Cpio<impl Write>, net: bool) -> io::Result<()> {
-    let path = store.fetch(packages::KERNEL, packages::KERNEL_HASH)?;
-    let mut tar = crate::plan::deb::data(File::open(path)?)?;
-    for entry in tar.entries()? {
-        let mut file = entry?;
-        let path = file.path()?.into_owned();
-        if path == Path::new("./boot/vmlinuz-6.12.117+deb13-cloud-amd64") {
-            io::copy(&mut file, &mut File::create(dir.join("vmlinuz"))?)?;
-        } else if let Some(name) = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_suffix(".ko.xz"))
-            && (name == "virtio_blk"
-                || (net && matches!(name, "virtio_net" | "net_failover" | "failover")))
-        {
-            let mut data = Vec::new();
-            lzma_rust2::XzReader::new(file, false).read_to_end(&mut data)?;
-            archive.file(&format!("etc/lithra/{name}.ko"), &data, false)?;
-        }
-    }
-    fs::metadata(dir.join("vmlinuz"))?;
-    Ok(())
-}
-
 fn tree<W: Write>(root: &Path, output: W) -> io::Result<W> {
     let mut archive = Cpio::new(output);
     walk(&mut archive, root, root)?;
@@ -329,21 +298,20 @@ impl Project {
         let expected = self.build(store)?;
         let tmp = tempfile::tempdir_in(&store.root)?;
         let replay = Store::open(tmp.path(), true)?;
-        for hash in self
-            .lock
-            .packages
-            .iter()
-            .map(|p| p.sha256.as_str())
-            .chain([self.lock.base.as_str(), self.lock.kernel.as_str()])
-        {
-            use base64::Engine as _;
-            use sha2::Digest as _;
-            let file = super::super::ID.encode(sha2::Sha256::digest(hash));
-            fs::hard_link(
-                store.root.join("downloads").join(&file),
-                replay.root.join("downloads").join(file),
-            )?;
+        // Re-run the project commands and image assembly with only the verified
+        // source-built tools, without access to the prior development tree.
+        let payload = super::payload::build(store, &self.lock.roots)?;
+        let dest = replay
+            .root
+            .join(payload.strip_prefix(&store.root).map_err(Error::other)?);
+        fs::create_dir_all(&dest)?;
+        for name in ["root.tar.gz", "vmlinuz"] {
+            fs::hard_link(payload.join(name), dest.join(name))?;
         }
+        fs::hard_link(
+            payload.with_file_name("digest"),
+            dest.with_file_name("digest"),
+        )?;
         let actual = self.build(&replay)?;
         for file in ["vmlinuz", "initramfs.gz"] {
             if super::super::file_hash(&expected.join(file))?

@@ -2,15 +2,15 @@
 
 [Studio](../examples/studio.mr) serves a page as an unprivileged user. Its boot check fetches the page over loopback, parses the response with jq and checks the text with ripgrep. A broken response stops the upgrade.
 
-Use x86-64 Linux, Bubblewrap with unprivileged user namespaces and `qemu-system-x86_64`. KVM is optional. Build the CLI with `mise run build` and add `target/release` to your PATH. Start in an empty project directory.
+Install the [host build tools](../README.md#build-and-boot-the-source-system) on x86-64 Linux, including the Rust musl target. KVM is optional. Build the CLI with `mise run build` and add `target/release` to your PATH. Start in an empty project directory.
 
 ```sh
 lithra os init
 lithra os plan
 lithra os search ripgrep
 lithra os lock
-lithra os why libonig5
-# jq -> libjq1 -> libonig5
+lithra os why oniguruma
+# jq -> oniguruma
 lithra os --offline dev -- git --version
 lithra os --offline switch
 lithra os --offline reproduce
@@ -20,13 +20,13 @@ The first lock needs network access. Commit the recipe and its sibling lock toge
 
 ## Choose packages
 
-Use exact package names from the pinned Debian 13 amd64 main index. The index digest comes from [signed release metadata](https://snapshot.debian.org/archive/debian/20261124T000000Z/dists/trixie/InRelease). Lithra verifies the pinned index and each archive. It downloads up to eight packages at once. The lock includes URLs, versions, digests and dependency edges. It pins the kernel and static BusyBox separately. Dash runs project commands so the shell respects the package order on PATH.
+Use names from `lithra os search`. The [source catalog](../src/plan/native/os/catalog.json) ships with Lithra and works offline. Each lock records the sources for the requested programs, their libraries, the kernel and the bootstrap tools. Lithra verifies SHA-256 digests before building. Bash runs project commands.
 
-**Upgrading an existing project** requires a new lock. Replace old package names with names from `lithra os search`, then run `lithra os lock`. For example, use `gcc` with `libc6-dev` for the C project. Studio now runs `busybox httpd`. Rebuild signed caches after switching to format 2. Keep copies of old inputs if you need to reproduce previous generations.
+**Upgrading an existing project** requires a format 3 lock. Remove distribution package names such as `libc6-dev`. Use `gcc` for the C example. Run `lithra os lock` and rebuild signed caches. An unknown package stops resolution before Lithra replaces your lock.
 
-The [resolver](../src/plan/native/os/packages.rs) follows required dependencies, version constraints and virtual providers. It picks the first available alternative. It does not backtrack across conflicts or install recommendations. Lithra unpacks data members inside Bubblewrap and skips distribution setup scripts. Packages that depend on those scripts or on implicit system tools may need extra configuration.
+The catalog covers the examples and a small set of static utilities. Git supports local repositories and lacks HTTP transport. Curl supports HTTP without TLS. Python has a static standard library with SQLite and no pip. Build and test the commands your project needs. A new release of an upstream package requires a catalog update.
 
-Run `lithra os --offline lock` to verify every cached input. The index stays fixed until a Lithra update changes its pin. Refreshing a lock with the same CLI will not pick up newer security updates. Keep the downloads for long-term builds.
+`lithra os --offline lock` verifies the top-level source archives. For Rust and Go programs, an online lock also fetches dependencies from the upstream Cargo.lock or go.sum into the host language caches. Preserve those caches for offline compilation. A signed image lets another host boot without compilers.
 
 ## Develop and build offline
 
@@ -43,7 +43,7 @@ lithra os -f examples/project/system.mr --offline boot --check
 
 Each build step runs in a fresh shell in a Bubblewrap namespace with no external network. The builder mounts only declared project files at `/src`. Steps share `/out`, which becomes `/opt/project` in the guest. The build key includes source contents. A hostname change can reuse the development environment.
 
-`reproduce` assembles a second system from the cached archives in a fresh store and compares the SHA-256 digests of the kernel and initramfs. This includes project builds. It reuses the pinned binary archives. The [Forge workflow](../README.md#rebuild-the-kernel-inside-the-guest) compiles Linux and userspace from source. The older Configure, Go and Cargo builders still use host tools.
+`reproduce` starts with the verified compiled kernel and programs. It runs project build steps in a fresh store and compares SHA-256 digests of the kernel and initramfs. The [Forge rebuild](../README.md#rebuild-the-kernel-inside-the-guest) also compiles Linux and userspace in the guest.
 
 The [workbench](../examples/workbench.mr) tests Git, compression tools, Python and SQLite together. It builds a ZIP file, unpacks it in the guest and queries the result.
 
@@ -86,7 +86,7 @@ Set a root password at the guest console on first boot. Log in as root and use `
 
 ## Try a desktop
 
-From the checkout, lock and test the [desktop](../examples/desktop.mr). The guest starts TigerVNC, twm and xterm as the user `dev`. It checks for a terminal window before declaring success.
+The [desktop example](../examples/desktop.mr) runs one graphical shell as `dev`. Lithra builds a small terminal with LibVNCServer, libvterm and a bitmap font. It checks that the shell has produced output before reporting readiness. This console handles ASCII text and basic keyboard navigation. There is no X11 server or window manager.
 
 ```sh
 lithra os -f examples/desktop.mr lock
@@ -129,4 +129,4 @@ Build `mise run build-editor` in the Lithra checkout. Configure your editor to l
 
 ## Repeat the checks
 
-The [Studio lock](../examples/studio.lock) fixes the inputs for the integration test. From the checkout, run `lithra os -f examples/studio.mr build` to populate the download cache. Then run `mise run test-os`. Set `LITHRA_OS_STORE` to use a different local cache. The test copies downloads into a temporary directory, boots both generations and exercises failed activation and signed cache imports.
+The [Studio lock](../examples/studio.lock) fixes the inputs for the integration test. From the checkout, run `lithra os -f examples/studio.mr build` to populate the download cache. Then run `mise run test-os`. Set `LITHRA_OS_STORE` to use a different local cache. The test copies sources and cached compiler and application builds into a temporary directory, boots both generations and exercises failed activation and signed cache imports.

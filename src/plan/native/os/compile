@@ -1,0 +1,90 @@
+#!/bin/bash
+# Compile static guest tools. Only the build utilities run against the host.
+set -euo pipefail
+umask 022
+export LC_ALL=C TZ=UTC HOME=/tmp SOURCE_DATE_EPOCH=1704067200
+export CC=/sdk/bin/gcc AR=/sdk/bin/ar RANLIB=/sdk/bin/ranlib
+export CPPFLAGS=-I/build/deps/include LDFLAGS='-static -L/build/deps/lib'
+export CFLAGS='-O2 -g0 -std=gnu11' PKG_CONFIG_LIBDIR=/build/deps/lib/pkgconfig
+export MAKEFLAGS="-j$(nproc | awk '{print $1<6?$1:6}')"
+bin=/out/usr/bin
+mkdir -p "$bin" /build/deps
+for name; do
+    echo "Compiling $name"
+    cd /build
+    mkdir "$name"
+    tar xf "/inputs/$name.src" -C "$name" --strip-components=1 --no-same-owner
+    cd "$name"
+    case "$name" in
+        libvncserver)
+            mkdir vterm
+            tar xf /inputs/libvterm.src -C vterm --strip-components=1 --no-same-owner
+            cp /inputs/font.src font.h
+            cmake -B build -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF \
+                -DCMAKE_C_COMPILER="$CC" -DCMAKE_FIND_ROOT_PATH=/sdk -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
+                -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DZLIB_LIBRARY=/sdk/usr/lib/libz.a -DZLIB_INCLUDE_DIR=/sdk/usr/include \
+                -DWITH_{LZO,JPEG,PNG,SDL,GTK,LIBSSHTUNNEL,THREADS,GNUTLS,OPENSSL,SYSTEMD,GCRYPT,FFMPEG,TIGHTVNC_FILETRANSFER,IPv6,WEBSOCKETS,SASL,XCB,EXAMPLES,TESTS,QT}=OFF
+            cmake --build build --target vncserver
+            "$CC" -O2 -I. -Iinclude -Ibuild/include -Ivterm/include /inputs/terminal.c vterm/src/*.c \
+                build/libvncserver.a -lz -o "$bin/terminal" ;;
+        git)
+            make CC="$CC" prefix=/usr NO_PERL=1 NO_GETTEXT=1 NO_ICONV=1 NO_OPENSSL=1 NO_CURL=1 \
+                NO_TCLTK=1 NO_PYTHON=1 NO_REGEX=1 NO_MMAP=1 NO_LIBPCRE=1 NO_EXPAT=1 \
+                NO_INSTALL_HARDLINKS=1 NO_GITWEB=1 NO_D_INO_IN_DIRENT=1 git
+            cp git "$bin" ;;
+        oniguruma)
+            ./configure --disable-shared --prefix=/build/deps
+            make && make install ;;
+        jq)
+            ./configure --disable-shared --disable-docs --with-oniguruma=/build/deps
+            make
+            cp jq "$bin" ;;
+        sqlite3)
+            "$CC" -O2 -DSQLITE_ENABLE_COLUMN_METADATA -DSQLITE_OMIT_LOAD_EXTENSION -c sqlite3.c
+            "$AR" rcs libsqlite3.a sqlite3.o
+            mkdir -p /build/deps/{lib,include}
+            cp libsqlite3.a /build/deps/lib/
+            cp sqlite3*.h /build/deps/include/
+            "$CC" -O2 -DSQLITE_OMIT_LOAD_EXTENSION shell.c libsqlite3.a -lm -o "$bin/sqlite3" ;;
+        python3)
+            LIBSQLITE3_CFLAGS="$CPPFLAGS" LIBSQLITE3_LIBS="-L/build/deps/lib -lsqlite3" \
+                ./configure --prefix=/usr --disable-shared --without-ensurepip --disable-test-modules
+            sed -i 's/^\*shared\*/\*static*/' Modules/Setup.stdlib
+            make python
+            cp python "$bin/python3"
+            mkdir -p /out/usr/lib/python3.13
+            cp -r Lib/. /out/usr/lib/python3.13/
+            rm -rf /out/usr/lib/python3.13/{test,idlelib,tkinter}
+            find /out -name __pycache__ -type d -prune -exec rm -rf {} + ;;
+        curl)
+            ./configure --disable-shared --without-ssl --without-libpsl --without-brotli \
+                --without-zstd --without-libidn2 --without-nghttp2 --disable-manual
+            make
+            cp src/curl "$bin" ;;
+        rsync)
+            ./configure --disable-openssl --disable-xxhash --disable-zstd --disable-lz4 --disable-acl-support --disable-xattr-support
+            make rsync
+            cp rsync "$bin" ;;
+        patch)
+            ./configure --disable-nls
+            make
+            cp src/patch "$bin" ;;
+        zip)
+            make -j1 -f unix/Makefile CC="$CC" generic
+            cp zip "$bin" ;;
+        unzip)
+            make -j1 -f unix/Makefile CC="$CC" generic
+            cp unzip "$bin" ;;
+        zstd)
+            make -C programs HAVE_ZLIB=0 HAVE_LZMA=0 HAVE_LZ4=0 zstd
+            cp programs/zstd "$bin" ;;
+        *) exit 2 ;;
+    esac
+done
+for tool in "$bin"/*; do
+    if /sdk/bin/readelf -l "$tool" | grep INTERP >/dev/null; then
+        echo "Unexpected dynamic executable $tool"
+        exit 1
+    fi
+    /sdk/bin/strip "$tool"
+done

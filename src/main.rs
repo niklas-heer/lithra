@@ -248,16 +248,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
             if !path.is_file() {
                 return Err(format!("missing guest tool {}", program.display()));
             }
-            let libs = env::join_paths([root.join("lib"), root.join("usr/lib")])
-                .map_err(|e| e.to_string())?;
-            let mut loader = Command::new(root.join("lib64/ld-linux-x86-64.so.2"));
-            loader
-                .env_remove("LD_PRELOAD")
-                .env_remove("LD_LIBRARY_PATH")
-                .arg("--library-path")
-                .arg(libs)
-                .arg(path);
-            loader
+            Command::new(path)
         }
     } else {
         let bin = out.join("bin");

@@ -64,15 +64,15 @@ fn bindings_explain_real_dependencies_and_lock_drift() {
     let before = os(dir, &["plan"]);
     assert!(before.status.success());
     assert!(os(dir, &["bindings"]).status.success());
+    let bindings = fs::read_to_string(dir.join("pkgs.mr")).unwrap();
+    assert!(bindings.contains("pkg_jq"));
+    assert!(!bindings.contains("pkg_linux") && !bindings.contains("pkg_oniguruma"));
     let recipe = EXAMPLE
         .replace("import lithra", "import lithra\nimport pkgs")
         .replace("\"jq\"", "pkgs.pkg_jq()");
     fs::write(dir.join("system.mr"), recipe).unwrap();
     assert_eq!(os(dir, &["plan"]).stdout, before.stdout);
-    assert_eq!(
-        os(dir, &["why", "libonig5"]).stdout,
-        b"jq -> libjq1 -> libonig5\n"
-    );
+    assert_eq!(os(dir, &["why", "oniguruma"]).stdout, b"jq -> oniguruma\n");
     fs::write(dir.join("system.mr"), EXAMPLE.replace("\"jq\"", "\"sed\"")).unwrap();
     let stale = os(dir, &["--offline", "build"]);
     assert!(!stale.status.success());
@@ -215,4 +215,71 @@ fn rejects_stale_archive_locks_and_invalid_restart_limits() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("stale system lock"));
     assert!(!dir.path().join(".lithra").exists());
+}
+
+#[test]
+fn studio_pins_complete_sources_and_rejects_replaced_or_missing_inputs() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("system.mr"), EXAMPLE).unwrap();
+    let original: Value = serde_json::from_str(LOCK).unwrap();
+    let packages = original["packages"].as_array().unwrap();
+    for expected in [
+        "gcc",
+        "binutils",
+        "musl",
+        "linux",
+        "busybox",
+        "jq",
+        "oniguruma",
+        "ripgrep",
+        "git",
+    ] {
+        assert!(packages.iter().any(|p| p["name"] == expected), "{expected}");
+    }
+    for p in packages {
+        let url = p["url"].as_str().unwrap();
+        assert!(!["deb", "apk", "rpm"].iter().any(|suffix| {
+            std::path::Path::new(url)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case(suffix))
+        }));
+    }
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    assert_eq!(os(dir, &["why", "linux"]).stdout, b"forge -> linux\n");
+    assert_eq!(
+        os(dir, &["--offline", "search", "ripgrep"]).stdout,
+        b"ripgrep 15.2.0\n"
+    );
+    for key in ["name", "url", "version", "sha256", "dependencies", "remove"] {
+        let mut bad = original.clone();
+        let pins = bad["packages"].as_array_mut().unwrap();
+        match key {
+            "remove" => {
+                pins.pop();
+            }
+            "dependencies" => pins[0][key] = serde_json::json!(["git"]),
+            _ => pins[0][key] = "changed".into(),
+        }
+        fs::write(dir.join("system.lock"), bad.to_string()).unwrap();
+        let output = os(dir, &["--offline", "build"]);
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("stale system lock"));
+    }
+}
+
+#[test]
+fn unknown_source_recipe_leaves_an_existing_lock_untouched() {
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("system.mr"),
+        EXAMPLE.replace("\"jq\"", "\"missing-tool\""),
+    )
+    .unwrap();
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    let output = os(dir, &["lock"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("unknown source package"));
+    assert_eq!(fs::read_to_string(dir.join("system.lock")).unwrap(), LOCK);
 }

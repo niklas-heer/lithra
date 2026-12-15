@@ -31,6 +31,8 @@ pub record Input {
 pub record Linux {
     hostname: String,
     inputs: List<Input>,
+    source: Bool = false,
+    packages: List<String> = [],
 }
 
 pub record Pin {

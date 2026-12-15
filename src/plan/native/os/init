@@ -15,7 +15,6 @@ if grep -qw 'lithra\.state' /proc/cmdline; then
     if grep -qw 'lithra\.nvme' /proc/cmdline; then
         disk=/dev/nvme0n1
     else
-        insmod virtio_blk.ko
         disk=/dev/vda
     fi
     tries=0
@@ -46,7 +45,6 @@ if grep -qw 'lithra\.state' /proc/cmdline; then
 fi
 ip link set lo up
 if test -f network || grep -qw 'lithra\.display' /proc/cmdline; then
-    for module in failover net_failover virtio_net; do insmod "$module.ko"; done
     ip link set eth0 up
     cat >/run/dhcp <<'DHCP'
 #!/bin/sh

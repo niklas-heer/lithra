@@ -427,6 +427,10 @@ impl Store {
                 prefix.with_file_name("digest"),
             )?;
             forge.append_downloads(self, &mut tar, &cache)?;
+            let sdk = forge.sdk(self)?;
+            let dest = cache.join(sdk.strip_prefix(&self.root).map_err(Error::other)?);
+            append(&mut tar, &sdk, Path::new(""), &dest)?;
+            tar.append_path_with_name(sdk.with_file_name("digest"), dest.with_file_name("digest"))?;
             tar
         } else {
             let mut tar = archive(&out, writer)?;

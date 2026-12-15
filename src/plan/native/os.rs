@@ -13,6 +13,8 @@ use std::{
 mod cache;
 mod image;
 mod packages;
+pub(in crate::plan) use packages::resolve as sources;
+pub(in crate::plan) mod payload;
 pub use cache::keygen;
 pub use image::Project;
 
@@ -119,7 +121,7 @@ impl System {
     }
 }
 
-/// A signed upstream archive and the dependencies chosen by the resolver.
+/// A pinned upstream source and the dependencies chosen by the resolver.
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
@@ -135,8 +137,6 @@ pub struct Pin {
 #[serde(deny_unknown_fields)]
 pub struct Lock {
     format: u32,
-    base: String,
-    kernel: String,
     roots: Vec<String>,
     pub packages: Vec<Pin>,
 }
@@ -149,9 +149,19 @@ impl Lock {
     pub fn read(path: &Path, sys: &System) -> io::Result<Self> {
         let bytes = fs::read(path.with_extension("lock"))
             .map_err(|e| Error::other(format!("{e}. Run lithra os lock")))?;
+        if packages::legacy_lock(&bytes) {
+            return Err(Error::other("stale system lock. Run lithra os lock"));
+        }
         let lock: Self = serde_json::from_slice(&bytes)?;
         lock.validate(sys)?;
         Ok(lock)
+    }
+
+    /// Packages selected by the project, excluding implicit build inputs.
+    pub fn requested(&self) -> impl Iterator<Item = &Pin> {
+        self.packages
+            .iter()
+            .filter(|pin| self.roots.contains(&pin.name))
     }
 
     /// Show a shortest path from each direct root to the selected package.
@@ -162,8 +172,8 @@ impl Lock {
         let by_name: BTreeMap<_, _> = self.packages.iter().map(|p| (p.name.as_str(), p)).collect();
         let mut lines = Vec::new();
         let mut roots = self.roots.clone();
-        if !roots.iter().any(|r| r == "dash") {
-            roots.push("dash".into());
+        if !roots.iter().any(|r| r == "bash") {
+            roots.push("bash".into());
         }
         for root in &roots {
             let mut queue = VecDeque::from([(root.as_str(), root.clone())]);
@@ -182,6 +192,9 @@ impl Lock {
                     }
                 }
             }
+        }
+        if lines.is_empty() && by_name.contains_key(name) {
+            lines.push(format!("forge -> {name}"));
         }
         if lines.is_empty() {
             return Err(Error::other(format!("no dependency path to {name}")));

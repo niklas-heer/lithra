@@ -1,5 +1,6 @@
 //! Declarative x86-64 Linux guests assembled from verified regular files.
 pub(super) mod cpio;
+use super::os::payload;
 use super::{Store, validate_pin};
 use cpio::Cpio;
 use flate2::{Compression, write::GzEncoder};
@@ -27,6 +28,14 @@ pub(super) struct Input {
 pub(super) struct Linux {
     pub hostname: String,
     pub inputs: Vec<Input>,
+    #[serde(default)]
+    pub source: bool,
+    #[serde(default)]
+    pub packages: Vec<String>,
+    // Resolve these once when evaluating Morrow. A saved plan must not silently
+    // pick up newer tool or kernel sources from a different CLI.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<super::os::Pin>,
 }
 
 pub(super) fn validate_hostname(hostname: &str) -> Result<(), String> {
@@ -43,6 +52,24 @@ pub(super) fn validate_hostname(hostname: &str) -> Result<(), String> {
 impl Linux {
     pub(super) fn validate(&self) -> Result<(), String> {
         validate_hostname(&self.hostname)?;
+        if self.source {
+            if !self.inputs.is_empty()
+                || self.packages.iter().collect::<BTreeSet<_>>().len() != self.packages.len()
+                || self
+                    .packages
+                    .iter()
+                    .any(|name| !matches!(name.as_str(), "jq" | "ripgrep" | "fd" | "bat" | "fzf"))
+            {
+                return Err("invalid source image package selection".into());
+            }
+            if self.pins != super::os::sources(&self.packages).map_err(|e| e.to_string())? {
+                return Err("stale source image pins. Regenerate the plan".into());
+            }
+            return Ok(());
+        }
+        if !self.packages.is_empty() || !self.pins.is_empty() {
+            return Err("source packages require source mode".into());
+        }
         let mut paths = BTreeSet::new();
         let mut names = BTreeSet::new();
         for input in &self.inputs {
@@ -100,69 +127,77 @@ impl Linux {
         ] {
             fs::create_dir_all(out.join(sub))?;
         }
+        if self.source {
+            let built = payload::build(store, &self.packages)?;
+            fs::copy(built.join("vmlinuz"), boot.join("vmlinuz"))?;
+            let mut files = BTreeMap::from([("usr/bin/busybox".into(), "bin/busybox".into())]);
+            for name in &self.packages {
+                let bin = if name == "ripgrep" { "rg" } else { name };
+                let path = format!("usr/bin/{bin}");
+                files.insert(path.clone(), path);
+            }
+            collect(
+                "source tools",
+                &files,
+                File::open(built.join("root.tar.gz"))?,
+                out,
+                &mut archive,
+            )?;
+        }
         for input in &self.inputs {
             let path = store.fetch(&input.url, &input.sha256)?;
-            input.extract(File::open(path)?, out, &mut archive)?;
+            collect(
+                &input.name,
+                &input.files,
+                File::open(path)?,
+                out,
+                &mut archive,
+            )?;
         }
         archive.finish()?.finish()?;
         Ok(())
     }
 }
 
-impl Input {
-    fn extract<W: Write>(&self, file: File, out: &Path, output: &mut Cpio<W>) -> io::Result<()> {
-        if Path::new(&self.url)
-            .extension()
-            .is_some_and(|ext| ext == "deb")
-        {
-            return self.collect(super::deb::data(file)?, out, output);
+fn collect(
+    name: &str,
+    files: &BTreeMap<String, String>,
+    file: File,
+    out: &Path,
+    output: &mut Cpio<impl Write>,
+) -> io::Result<()> {
+    let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
+    tar.set_ignore_zeros(true);
+    let mut missing = files.clone();
+    for entry in tar.entries()? {
+        let mut item = entry?;
+        let Some(dest) = missing.remove(item.path()?.to_string_lossy().trim_start_matches("./"))
+        else {
+            continue;
+        };
+        if !item.header().entry_type().is_file() || item.size() > 128 * 1024 * 1024 {
+            return Err(Error::other(format!("invalid image member {dest}")));
         }
-        let mut tar = tar::Archive::new(flate2::read::MultiGzDecoder::new(file));
-        tar.set_ignore_zeros(true);
-        self.collect(tar, out, output)
-    }
-
-    fn collect(
-        &self,
-        mut tar: tar::Archive<impl Read>,
-        out: &Path,
-        output: &mut Cpio<impl Write>,
-    ) -> io::Result<()> {
-        let mut missing = self.files.clone();
-        for entry in tar.entries()? {
-            let mut item = entry?;
-            let Some(dest) =
-                missing.remove(item.path()?.to_string_lossy().trim_start_matches("./"))
-            else {
-                continue;
-            };
-            if !item.header().entry_type().is_file() || item.size() > 128 * 1024 * 1024 {
-                return Err(Error::other(format!("invalid image member {dest}")));
-            }
-            if dest == "boot/vmlinuz" {
-                io::copy(&mut item, &mut File::create(out.join("boot/vmlinuz"))?)?;
-            } else {
-                let mut data = Vec::new();
-                item.read_to_end(&mut data)?;
-                // Let the same pinned loader run these exact bytes outside a VM.
-                let path = out.join("runtime").join(&dest);
-                File::options()
-                    .create_new(true)
-                    .write(true)
-                    .mode(0o755)
-                    .open(path)?
-                    .write_all(&data)?;
-                output.file(&dest, &data, true)?;
-            }
-            if missing.is_empty() {
-                return Ok(());
-            }
+        if dest == "boot/vmlinuz" {
+            io::copy(&mut item, &mut File::create(out.join("boot/vmlinuz"))?)?;
+        } else {
+            let mut data = Vec::new();
+            item.read_to_end(&mut data)?;
+            // Let the same pinned loader run these exact bytes outside a VM.
+            let path = out.join("runtime").join(&dest);
+            File::options()
+                .create_new(true)
+                .write(true)
+                .mode(0o755)
+                .open(path)?
+                .write_all(&data)?;
+            output.file(&dest, &data, true)?;
         }
-        Err(Error::other(format!(
-            "{} missing files: {missing:?}",
-            self.name
-        )))
+        if missing.is_empty() {
+            return Ok(());
+        }
     }
+    Err(Error::other(format!("{name} missing files: {missing:?}")))
 }
 
 fn valid_path(path: &str) -> bool {
@@ -198,6 +233,29 @@ impl Linux {
             writeln!(sums, "  {name}")?;
         }
         archive.file("seed/SHA256SUMS", &sums, false)?;
+        if self.source {
+            let built = payload::build(store, &self.packages)?;
+            let entry = built
+                .parent()
+                .and_then(Path::file_name)
+                .ok_or_else(|| Error::other("missing payload entry"))?;
+            let dir = format!("seed/.lithra/store/{}", entry.display());
+            archive.dir("seed/.lithra/store")?;
+            archive.dir(&dir)?;
+            archive.dir(&format!("{dir}/out"))?;
+            for name in ["vmlinuz", "root.tar.gz"] {
+                archive.file(
+                    &format!("{dir}/out/{name}"),
+                    &fs::read(built.join(name))?,
+                    false,
+                )?;
+            }
+            archive.file(
+                &format!("{dir}/digest"),
+                &fs::read(built.with_file_name("digest"))?,
+                false,
+            )?;
+        }
         let mut included = BTreeSet::new();
         for input in &self.inputs {
             if !included.insert(&input.sha256) {

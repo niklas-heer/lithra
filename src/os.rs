@@ -28,7 +28,7 @@ enum Action {
     Init,
     /// Evaluate typed settings without opening the store.
     Plan,
-    /// Find a package in the pinned package index.
+    /// Search the embedded source catalog.
     Search { term: String },
     /// Pin and download the complete dependency graph.
     Lock,
@@ -181,7 +181,7 @@ impl Os {
                     .map_err(Error::other)?
                     .lock_os(&self.file, &sys)?;
                 println!(
-                    "{} packages, {} bytes in {}",
+                    "{} sources, {} bytes in {}",
                     lock.packages.len(),
                     lock.packages.iter().map(|p| p.bytes).sum::<u64>(),
                     self.file.with_extension("lock").display()

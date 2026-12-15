@@ -1,0 +1,26 @@
+#!/bin/bash
+# Cargo and Go use their standard source caches and locked upstream manifests.
+set -euo pipefail
+export CARGO_TARGET_DIR="$PWD/target" CARGO_PROFILE_RELEASE_STRIP=symbols
+export CC_x86_64_unknown_linux_musl="$PWD/sdk/bin/gcc" AR_x86_64_unknown_linux_musl="$PWD/sdk/bin/ar"
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
+export PCRE2_SYS_STATIC=1 LIBGIT2_NO_PKG_CONFIG=1 PKG_CONFIG_ALLOW_CROSS=0
+export CGO_ENABLED=0 GOOS=linux GOARCH=amd64 GOTOOLCHAIN=local
+export SOURCE_DATE_EPOCH=1704067200
+if [ "$1" = offline ]; then export GOPROXY=off GOSUMDB=off CARGO_NET_OFFLINE=true; fi
+shift
+for name; do
+    mkdir "$name"
+    tar xf "inputs/$name.src" -C "$name" --strip-components=1 --no-same-owner
+    case "$name" in
+      fzf)
+        (cd fzf && go build -mod=readonly -trimpath -buildvcs=false -ldflags '-s -w' -o ../root/usr/bin/fzf .)
+        continue ;;
+      ripgrep) bin=rg; opt='--features pcre2' ;;
+      bat) bin=bat; opt='--features vendored-libgit2' ;;
+      fd) bin=fd; opt= ;;
+      *) exit 2 ;;
+    esac
+    (cd "$name" && cargo build --release --locked --target x86_64-unknown-linux-musl --bin "$bin" $opt)
+    cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/$bin" root/usr/bin/
+done

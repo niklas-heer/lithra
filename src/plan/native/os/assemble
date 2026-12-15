@@ -1,16 +1,10 @@
-# Only unpack data members, inside the networkless namespace.
-set -o pipefail
 cd /
 bb=/usr/bin/busybox
 $bb mkdir -p bin sbin usr/sbin etc run root home var/tmp sys opt/project out src work
 $bb --install -s /bin
-ln -s usr/lib lib
-ln -s usr/lib64 lib64
-for file in /pkgs/*.deb; do
-    "$bb" ar -p "$file" data.tar.xz | "$bb" tar xJf -
-done
+ln -sf /usr/bin/busybox /bin/busybox
+ln -sf /usr/bin/bash /bin/bash
+ln -sf /usr/bin/bash /bin/sh
 echo 'root:x:0:0:root:/root:/bin/sh' >/etc/passwd
 echo 'root:x:0:' >/etc/group
 echo '127.0.0.1 localhost' >/etc/hosts
-if test -x /usr/bin/gcc; then ln -sf gcc /usr/bin/cc; fi
-ln -sf /usr/bin/dash /bin/sh

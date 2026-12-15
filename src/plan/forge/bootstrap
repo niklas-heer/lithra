@@ -1,0 +1,114 @@
+#!/bin/bash
+# Stage zero runs without network, home or package caches.
+set -euo pipefail
+umask 022
+export LC_ALL=C TZ=UTC HOME=/tmp SOURCE_DATE_EPOCH=1704067200 FORCE_UNSAFE_CONFIGURE=1
+export CFLAGS='-O1 -g0 -std=gnu11' CXXFLAGS='-O1 -g0 -std=gnu++11'
+target=x86_64-linux-musl
+jobs=$(nproc)
+[ "$jobs" -le 10 ] || jobs=10
+unpack() {
+    cd /build
+    mkdir "$1"
+    tar -xf "/inputs/$1.src" --no-same-owner --strip-components=1 -C "$1"
+    cd "$1"
+}
+toolchain() {
+    unpack binutils
+    mkdir /build/bu
+    cd /build/bu
+    CC=/build/static LDFLAGS=-static ../binutils/configure --prefix=/sdk --target="$target" --with-sysroot=/sdk \
+        --disable-nls --disable-werror --disable-gprofng --disable-gdb --disable-sim \
+        --disable-shared --without-zstd --disable-gold --disable-plugins --disable-libctf
+    make -j"$jobs" MAKEINFO=true
+    make MAKEINFO=true install-strip
+    unpack gcc
+    for lib in gmp mpfr mpc; do
+        unpack "$lib"
+        mv "/build/$lib" "/build/gcc/$lib"
+    done
+    mkdir /build/cc
+    cd /build/cc
+    LDFLAGS=-static ../gcc/configure --prefix=/sdk --target="$target" --with-sysroot=/sdk \
+        --without-zstd --disable-bootstrap --disable-lto --disable-plugin --disable-nls --disable-werror \
+        --disable-shared --disable-libsanitizer --disable-libquadmath --disable-libatomic \
+        --disable-libgomp --disable-libssp --disable-multilib --enable-languages=c \
+        --disable-libstdcxx --disable-threads --without-headers --disable-libcc1 --disable-libitm
+    make -j"$jobs" MAKEINFO=true all-gcc
+    make MAKEINFO=true install-strip-gcc
+    make -j"$jobs" MAKEINFO=true all-target-libgcc
+    make MAKEINFO=true install-target-libgcc
+}
+base() {
+    unpack linux
+    make -s -j"$jobs" ARCH=x86_64 headers_install INSTALL_HDR_PATH=/sdk/usr
+    unpack musl
+    ./configure --prefix=/usr --disable-shared --disable-wrapper
+    make -j"$jobs"
+    make install DESTDIR=/sdk
+    sh tools/musl-gcc.specs.sh /sdk/usr/include /sdk/usr/lib /lib/ld-musl-x86_64.so.1 >/build/specs
+    cat >/build/static <<'EOF'
+#!/bin/sh
+exec /usr/bin/gcc -static -no-pie -specs /build/specs "$@"
+EOF
+    chmod +x /build/static
+    unpack busybox
+    make defconfig
+    sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/
+        s/^CONFIG_TC=y/# CONFIG_TC is not set/
+        s/^CONFIG_FEATURE_WTMP=y/# CONFIG_FEATURE_WTMP is not set/
+        s/^CONFIG_FEATURE_UTMP=y/# CONFIG_FEATURE_UTMP is not set/' .config
+    make oldconfig </dev/null
+    make -j"$jobs" CC=/build/static EXTRA_CFLAGS=-std=gnu11
+    mkdir -p /sdk/bin
+    cp busybox /sdk/bin/
+}
+utilities() {
+    export CC=/build/static CFLAGS='-Os -std=gnu11' CXX=no
+    for tool in "$@"; do
+        echo "Building $tool"
+        unpack "$tool"
+        case "$tool" in
+            make) opts='--without-guile --disable-load' ;;
+            bash) opts='--without-bash-malloc --disable-readline --disable-history --disable-nls' ;;
+            gawk) opts='--disable-mpfr --without-readline' ;;
+            coreutils) opts='--without-gmp --disable-libcap --disable-acl --disable-xattr' ;;
+            *) opts= ;;
+        esac
+        ./configure --prefix=/sdk --disable-nls --disable-shared --enable-static $opts
+        make -j"$jobs" MAKEINFO=true
+        make MAKEINFO=true install
+    done
+}
+elf() {
+    unpack zlib
+    CC=/build/static CFLAGS='-Os -std=gnu11' ./configure --static --prefix=/sdk/usr
+    make -j"$jobs" install
+    unpack libelf
+    ac_cv_search_argp_parse=yes ac_cv_search_fts_close=yes ac_cv_search__obstack_free=yes \
+        CC=/build/static CFLAGS='-Os -std=gnu11 -Wno-error' ./configure --prefix=/sdk/usr \
+        --disable-demangler --disable-nls --disable-debuginfod --disable-libdebuginfod --disable-werror --without-bzlib --without-lzma --without-zstd
+    make -C libelf -j"$jobs" libelf.a
+    make -C lib eu-search.o
+    ar rcs libelf/libelf.a lib/eu-search.o
+    cp libelf/libelf.a /sdk/usr/lib/
+    cp libelf/{libelf,gelf,nlist,elf}.h /sdk/usr/include/
+}
+
+base
+elf
+toolchain
+utilities make bash m4 bison flex gawk sed grep findutils coreutils
+# Do not let a dynamic helper silently introduce the host loader into the seed.
+cd /sdk/bin
+for tool in ar as gcc ld nm objcopy objdump ranlib readelf size strings strip; do
+    ln -sf "x86_64-linux-musl-$tool" "$tool"
+done
+ln -sf gcc cc
+for tool in busybox bash make bison flex gcc ld ../libexec/gcc/x86_64-linux-musl/*/cc1; do
+    test -x "$tool"
+    if readelf -l "$tool" | grep INTERP >/dev/null; then echo "dynamic bootstrap tool $tool"; exit 1; fi
+done
+cp busybox /out/
+cd /
+tar --numeric-owner --owner=0 --group=0 --mtime=@1704067200 --sort=name -cf - sdk | gzip -n -1 >/out/sdk.tar.gz

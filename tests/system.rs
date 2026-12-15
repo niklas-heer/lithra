@@ -143,7 +143,7 @@ fn image_rejects_bad_names_missing_members_and_duplicate_destinations() {
 }
 
 #[test]
-fn minimal_guest_selects_only_two_pinned_archives() {
+fn minimal_guest_uses_forge_without_any_binary_archives() {
     let dir = tempfile::tempdir().unwrap();
     let output = cli(dir.path())
         .args(["plan", "system", "--set", "system.toolbox=false"])
@@ -151,12 +151,10 @@ fn minimal_guest_selects_only_two_pinned_archives() {
         .unwrap();
     assert!(output.status.success(), "{output:?}");
     let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
-    let inputs = plan["packages"][0]["build"]["Linux"]["inputs"]
-        .as_array()
-        .unwrap();
-    assert_eq!(inputs.len(), 2);
-    assert_eq!(inputs[0]["name"], "linux-cloud");
-    assert_eq!(inputs[1]["name"], "busybox-static");
+    let system = &plan["packages"][0]["build"]["Linux"];
+    assert_eq!(system["inputs"], json!([]));
+    assert_eq!(system["packages"], json!([]));
+    assert_eq!(system["source"], true);
     assert!(!dir.path().join(".lithra").exists());
 }
 
@@ -208,7 +206,7 @@ fn forge_rejects_bad_archive_sets_before_starting_the_builder() {
             "bootstrap",
             "name",
             "replacement",
-            "missing bootstrap busybox-static",
+            "invalid or duplicate bootstrap tool",
         ),
         ("sources", "name", "make", "unknown or duplicate source"),
         ("sources", "url", "file:///etc/hostname", "HTTPS archive"),
@@ -362,66 +360,44 @@ exit "$STATUS"
 }
 
 #[test]
-fn deb_data_skips_odd_length_control_member_and_refuses_malformed_header() {
-    use lzma_rust2::{XzOptions, XzWriter};
-    use std::io::Write;
+fn toolbox_plan_binds_its_sources_and_rejects_mixed_inputs_before_build() {
     let dir = tempfile::tempdir().unwrap();
-    let mut plan = fixture(dir.path()).unwrap();
-    let mut payload =
-        tar::Builder::new(XzWriter::new(Vec::new(), XzOptions::with_preset(0)).unwrap());
-    for name in ["./payload/kernel", "./payload/shell"] {
-        let mut header = tar::Header::new_gnu();
-        header.set_mode(0o755);
-        header.set_size(4);
-        header.set_cksum();
-        payload
-            .append_data(&mut header, name, &b"data"[..])
-            .unwrap();
+    let output = cli(dir.path()).args(["plan", "system"]).output().unwrap();
+    let plan: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let image = &plan["packages"][0]["build"]["Linux"];
+    assert_eq!(
+        image["packages"],
+        json!(["jq", "ripgrep", "fd", "bat", "fzf"])
+    );
+    let pins = image["pins"].as_array().unwrap();
+    for name in [
+        "gcc",
+        "linux",
+        "oniguruma",
+        "ripgrep",
+        "bat",
+        "fd",
+        "fzf",
+        "jq",
+    ] {
+        assert!(pins.iter().any(|p| p["name"] == name), "{name}");
     }
-    let data = payload.into_inner().unwrap().finish().unwrap();
-    for valid in [true, false] {
-        let mut bytes = b"!<arch>\n".to_vec();
-        for (name, body) in [
-            ("debian-binary", &b"2.0\n"[..]),
-            ("control.tar.xz", &b"odd"[..]),
-            ("data.tar.xz", data.as_slice()),
-        ] {
-            let trailer = if valid { "`" } else { "!" };
-            writeln!(
-                bytes,
-                "{name:<16}{:<12}{:<6}{:<6}{:<8}{:<10}{trailer}",
-                0,
-                0,
-                0,
-                100_644,
-                body.len()
-            )
-            .unwrap();
-            bytes.extend(body);
-            if !body.len().is_multiple_of(2) {
-                bytes.push(b'\n');
-            }
-        }
-        let hash = format!("sha256-{}", STANDARD.encode(Sha256::digest(&bytes)));
-        fs::write(
-            dir.path()
-                .join(".lithra/downloads")
-                .join(URL_SAFE_NO_PAD.encode(Sha256::digest(&hash))),
-            bytes,
-        )
-        .unwrap();
-        let image = &mut plan["packages"][0]["build"]["Linux"]["inputs"][0];
-        image["url"] = "https://example.invalid/payload.deb".into();
-        image["sha256"] = hash.into();
-        fs::write(dir.path().join("plan.json"), plan.to_string()).unwrap();
-        let output = cli(dir.path())
-            .args(["restore", "plan.json", "--offline"])
+    for (field, value, message) in [
+        ("pins", json!([]), "stale source image pins"),
+        ("packages", json!(["bat", "bat"]), "invalid source image"),
+        ("source", json!(false), "source packages require"),
+    ] {
+        let mut bad = plan.clone();
+        bad["packages"][0]["build"]["Linux"][field] = value;
+        fs::write(dir.path().join("plan.json"), bad.to_string()).unwrap();
+        let result = cli(dir.path())
+            .args(["restore", "plan.json", "--offline", "-o", "result"])
             .output()
             .unwrap();
-        assert_eq!(output.status.success(), valid, "{output:?}");
-        assert_eq!(
-            fs::read(dir.path().join("result/boot/vmlinuz")).unwrap(),
-            b"data"
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{result:?}"
         );
     }
 }

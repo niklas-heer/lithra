@@ -3,7 +3,8 @@ schema_version = 1
 id = "01M9VDZB0FQXDKJ3070149SHXY"
 title = "Build guests from individual archives"
 date = "2026-12-14"
-status = "accepted"
+status = "superseded"
+superseded_by = ["01M9VFZRB1KAXXNKZX2KWZSEDC"]
 related_to = ["01M9VCC4S6DYJKNCDEV8TRBTTA", "01M9TZFFZFN97KSN32PAY47AWA", "01M9TV5D8XA21ZDNTVNQB97XNR"]
 +++
 Build guests from pinned archives. This replaces the Alpine inputs in the earlier guest, Forge and shared lock decisions. Their offline rebuild and activation checks still apply.

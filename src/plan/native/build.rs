@@ -61,15 +61,15 @@ impl Store {
             return Err(Error::other(format!("offline: missing source {url}")));
         }
         let tmp = tempfile::NamedTempFile::new_in(downloads)?;
-        if let Err(error) = download(url, tmp.as_file()) {
-            // The live pool rotates packages out. The same hash must match either source.
-            let Some(file) = url.strip_prefix("https://deb.debian.org/debian/pool/main/") else {
-                return Err(error);
-            };
-            let snapshot = format!(
-                "https://snapshot.debian.org/archive/debian/20261124T000000Z/pool/main/{file}"
-            );
-            download(&snapshot, &File::create(tmp.path())?)?;
+        // Keep the upstream URL in saved plans. Try the GNU mirror used for
+        // GCC first, and check either response against the same source hash.
+        if let Some(path) = url.strip_prefix("https://ftp.gnu.org/gnu/") {
+            let mirror = format!("https://ftp.fau.de/gnu/{path}");
+            if download(&mirror, tmp.as_file()).is_err() {
+                download(url, &File::create(tmp.path())?)?;
+            }
+        } else {
+            download(url, tmp.as_file())?;
         }
         verify(tmp.path())?;
         tmp.persist(&archive)?;

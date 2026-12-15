@@ -255,13 +255,18 @@ fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result
         EXPORT,
         options,
     )?;
-    let pkg: Package =
+    let mut pkg: Package =
         serde_json::from_str(&output).map_err(|e| format!("invalid package: {e}"))?;
     if pkg.name != name {
         return Err(format!(
             "expected {name} with a version, got {:?} {:?}",
             pkg.name, pkg.version
         ));
+    }
+    if let Build::Linux(image) = &mut pkg.build
+        && image.source
+    {
+        image.pins = os::sources(&image.packages).map_err(|e| e.to_string())?;
     }
     pkg.validate()?;
     Ok(pkg)
@@ -341,7 +346,6 @@ mod native;
 pub use native::Store;
 pub use native::os;
 
-mod deb;
 mod forge;
 use forge::Forge;
 mod system;

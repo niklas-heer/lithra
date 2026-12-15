@@ -10,7 +10,7 @@ pub pure fn system() -> lithra.System {
             "rsync", "zip", "unzip", "zstd", "make", "patch",
         ],
         build: [
-            "cd /tmp && git init -q && echo '{\"name\":\"Lithra\"}' > project.json && git add project.json && git write-tree > /out/tree && touch -t 202401010000 project.json && zip -Xq /out/release.zip project.json",
+            "cd /tmp && git init -q --template= && echo '{\"name\":\"Lithra\"}' > project.json && git add project.json && git write-tree > /out/tree && touch -t 202401010000 project.json && zip -Xq /out/release.zip project.json",
         ],
         checks: [
             "rg '^[0-9a-f]{40}$' /opt/project/tree",

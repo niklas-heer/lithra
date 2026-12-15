@@ -53,8 +53,13 @@ mkdir -p scratch
 work=$(mktemp -d "$PWD/scratch/os.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 export PATH="$PWD/target/release:$PATH"
-mkdir "$work/.lithra"
-cp -a "${LITHRA_OS_STORE:-.lithra}/downloads" "$work/.lithra/"
+cache=${LITHRA_OS_STORE:-.lithra}
+mkdir -p "$work/.lithra/store"
+cp -a "$cache/downloads" "$work/.lithra/"
+# Reuse verified compiler and package builds. Assemble all project images afresh.
+for entry in "$cache"/store/*-sdk "$cache"/store/*-forge "$cache"/store/*-app-*; do
+    if test -d "$entry"; then cp -a "$entry" "$work/.lithra/store/"; fi
+done
 cp examples/studio.mr "$work/system.mr"
 cp examples/studio.lock "$work/system.lock"
 cd "$work"
@@ -100,7 +105,7 @@ set -eu
 mkdir -p scratch
 work=$(mktemp -d "$PWD/scratch/machines.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-target/x86_64-unknown-linux-musl/release/lithra pack --offline -o "$work/ember"
+target/x86_64-unknown-linux-musl/release/lithra pack --store "${LITHRA_OS_STORE:-.lithra}" --offline -o "$work/ember"
 cp examples/*.mr "$work/"
 cd "$work"
 ./ember source | cmp - ember.mr

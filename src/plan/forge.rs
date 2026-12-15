@@ -1,4 +1,5 @@
 //! Build the source guest in a fresh root. The seed replays the same build inside Linux.
+mod sdk;
 use super::{
     Store,
     system::{cpio::Cpio, validate_hostname},
@@ -10,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs::{self, File},
-    io::{self, Error, Read, Write},
+    io::{self, Error, Write},
     os::unix::fs::PermissionsExt,
     path::Path,
     process::{Command, Stdio},
@@ -24,7 +25,7 @@ const SCRIPTS: &[(&str, &[u8])] = &[
 ];
 
 pub(super) fn hash_builder(key: &mut Sha256) {
-    key.update(b"forge-v2");
+    key.update(sdk::SCRIPT);
     for (_, bytes) in SCRIPTS {
         key.update(Sha256::digest(bytes));
     }
@@ -35,8 +36,8 @@ pub(super) fn hash_builder(key: &mut Sha256) {
 pub(super) struct Pin {
     pub name: String,
     pub version: String,
-    url: String,
-    sha256: String,
+    pub url: String,
+    pub sha256: String,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -59,24 +60,31 @@ impl Forge {
         if !sources.is_empty() {
             return Err(format!("missing sources {sources:?}"));
         }
-        let mut names = BTreeSet::new();
+        let mut tools = BTreeSet::from([
+            "gcc",
+            "gmp",
+            "mpfr",
+            "mpc",
+            "binutils",
+            "flex",
+            "bison",
+            "m4",
+            "bash",
+            "gawk",
+            "sed",
+            "grep",
+            "findutils",
+            "coreutils",
+            "zlib",
+            "libelf",
+        ]);
         for pin in &self.bootstrap {
-            if !pin.name.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !pin
-                    .name
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._+-".contains(&c))
-                || !names.insert(&pin.name)
-            {
+            if !tools.remove(pin.name.as_str()) {
                 return Err(format!("invalid or duplicate bootstrap tool {}", pin.name));
             }
         }
-        if !self
-            .bootstrap
-            .iter()
-            .any(|pin| pin.name == "busybox-static")
-        {
-            return Err("missing bootstrap busybox-static".into());
+        if !tools.is_empty() {
+            return Err(format!("missing bootstrap tools {tools:?}"));
         }
         for pin in self.sources.iter().chain(&self.bootstrap) {
             if pin.version.is_empty() {
@@ -102,13 +110,9 @@ impl Forge {
             let path = store.fetch(&pin.url, &pin.sha256)?;
             emit(&format!("{}.src", pin.name), &fs::read(path)?)?;
         }
-        for pin in &self.bootstrap {
-            let path = store.fetch(&pin.url, &pin.sha256)?;
-            if pin.name == "busybox-static" {
-                emit("busybox", &shell(&path)?)?;
-            } else {
-                emit(&format!("{}.deb", pin.name), &fs::read(path)?)?;
-            }
+        let sdk = self.sdk(store)?;
+        for name in ["busybox", "sdk.tar.gz"] {
+            emit(name, &fs::read(sdk.join(name))?)?;
         }
         Ok(())
     }
@@ -252,20 +256,4 @@ fn digest_line(lines: &mut Vec<u8>, name: &str, data: &[u8]) -> io::Result<()> {
         write!(lines, "{byte:02x}")?;
     }
     writeln!(lines, "  {name}")
-}
-
-fn shell(path: &Path) -> io::Result<Vec<u8>> {
-    let mut tar = super::deb::data(File::open(path)?)?;
-    for entry in tar.entries()? {
-        let mut entry = entry?;
-        if entry.path()?.as_ref() == Path::new("./usr/bin/busybox")
-            && entry.header().entry_type().is_file()
-            && entry.size() <= 16 * 1024 * 1024
-        {
-            let mut data = Vec::new();
-            entry.read_to_end(&mut data)?;
-            return Ok(data);
-        }
-    }
-    Err(Error::other("missing static bootstrap shell"))
 }

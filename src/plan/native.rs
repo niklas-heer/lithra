@@ -155,6 +155,11 @@ impl Store {
             key.update(format!("lithra-build-v1/{OS}/{ARCH}/"));
             if matches!(pkg.build, Build::Linux(_)) {
                 key.update(include_bytes!("system/init"));
+                if let Build::Linux(image) = &pkg.build
+                    && image.source
+                {
+                    key.update(os::payload::key(&image.packages)?);
+                }
             }
             if matches!(pkg.build, Build::Forge(_)) {
                 super::forge::hash_builder(&mut key);
@@ -369,4 +374,33 @@ fn parent(path: &Path) -> &Path {
     path.parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."))
+}
+
+impl Store {
+    // Bootstrap and guest payloads are normal verified entries. Never expose a
+    // partial compiler or unpack an unverified local cache on a retry.
+    pub(in crate::plan) fn component(
+        &self,
+        name: &str,
+        key: &[u8],
+        build: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<PathBuf> {
+        let entry = self
+            .root
+            .join("store")
+            .join(format!("{}-{name}", blake3::hash(key).to_hex()));
+        let out = entry.join("out");
+        if entry.try_exists()? {
+            self.verify(&out)?;
+        } else {
+            let tmp = tempfile::tempdir_in(&self.root)?;
+            let stage = tmp.path().join("entry");
+            let output = stage.join("out");
+            fs::create_dir_all(&output)?;
+            build(tmp.path(), &output)?;
+            fs::write(stage.join("digest"), checksum(&output)?)?;
+            fs::rename(stage, entry)?;
+        }
+        Ok(out)
+    }
 }

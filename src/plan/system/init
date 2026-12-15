@@ -10,10 +10,10 @@ echo "Image inputs are listed in /etc/lithra.json"
 
 check() {
     set -eo pipefail
-    if [ -x /usr/bin/jq ]; then
-        jq -e '.inputs | length > 2' /etc/lithra.json
-        fd -HI -t f '^lithra.json$' /etc
-        bat --plain --paging=never /etc/lithra.json | jq -r '.inputs[].name' | rg --pcre2 '^(?=rip)\w+' | fzf --filter rg | grep -x ripgrep
+    if [ -x /usr/bin/jq ]; then jq -e '.hostname' /etc/lithra.json; fi
+    if [ -x /usr/bin/fd ]; then fd -HI -t f '^lithra.json$' /etc; fi
+    if [ -x /usr/bin/bat ] && [ -x /usr/bin/jq ] && [ -x /usr/bin/rg ] && [ -x /usr/bin/fzf ]; then
+        bat --plain --paging=never /etc/lithra.json | jq -r '.packages[]' | rg --pcre2 '^(?=rip)\w+' | fzf --filter rg | grep -x ripgrep
     fi
     if [ -x /bin/lithra ]; then
         cd /seed

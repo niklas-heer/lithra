@@ -238,7 +238,7 @@ pub(super) fn bindings(path: &Path, lock: &Lock) -> io::Result<()> {
     let mut source =
         String::from("// Package names from a Lithra lock. Versions are resolved by the lock.\n");
     let mut seen = BTreeSet::new();
-    for pin in &lock.packages {
+    for pin in lock.requested() {
         let ident = format!("pkg_{}", pin.name.replace(['+', '-', '.'], "_"));
         if !seen.insert(ident.clone()) {
             return Err(Error::other(format!("ambiguous binding {ident}")));

@@ -1,7 +1,7 @@
 Lithra for x86-64 Linux
 
 Keep the .lithra directory with this executable. It contains the verified
-build and all the source and bootstrap archives listed in plan.json.
+build, the source archives listed in plan.json and the tools built from them.
 
 Run these commands from the extracted directory.
 

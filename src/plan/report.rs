@@ -69,6 +69,12 @@ impl Plan {
                 ));
             }
             if let Build::Linux(system) = &pkg.build {
+                if system.source {
+                    for name in &system.packages {
+                        lines.push(format!("{prefix}├── {name}  [source]"));
+                    }
+                    lines.push(format!("{prefix}└── forge  [kernel and BusyBox]"));
+                }
                 for (i, pin) in system.inputs.iter().enumerate() {
                     let mark = if i == system.inputs.len().saturating_sub(1) {
                         "└──"
@@ -156,6 +162,7 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         }
     } else if let (Build::Linux(a), Build::Linux(b)) = (&old.build, &new.build) {
         field(lines, "hostname", &a.hostname, &b.hostname);
+        field(lines, "packages", &a.packages, &b.packages);
         for input in &a.inputs {
             match b.inputs.iter().find(|p| p.name == input.name) {
                 None => lines.push(format!("  - {} {}", input.name, input.version)),

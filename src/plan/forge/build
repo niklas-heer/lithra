@@ -2,7 +2,7 @@
 # Runs in a fresh filesystem, either inside Bubblewrap or in the booted seed.
 set -euo pipefail
 umask 022
-export PATH=/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C TZ=UTC
+export PATH=/sdk/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C TZ=UTC
 export SOURCE_DATE_EPOCH=1704067200 KCONFIG_NOTIMESTAMP=1
 export KBUILD_BUILD_TIMESTAMP='Mon Jan  1 00:00:00 UTC 2024'
 export KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
@@ -10,16 +10,14 @@ cd /
 if [ "$#" = 0 ]; then
     /bin/busybox mkdir -p /tmp /root /work /output/boot /usr/bin /sbin /usr/sbin
     /bin/busybox --install -s /bin
-    ln -sfn usr/lib /lib
-    ln -sfn usr/lib64 /lib64
-    for file in /inputs/*.deb; do
-        /bin/busybox ar -p "$file" data.tar.xz | /bin/busybox tar xJf -
-    done
-    ln -sf /usr/bin/bash /bin/bash
-    ln -sf /usr/bin/perl /bin/perl
-    ln -sf /usr/bin/bash /bin/sh
+    /bin/busybox tar xzf /inputs/sdk.tar.gz
+    ln -sf /sdk/bin/bash /bin/bash
+    ln -sf /sdk/bin/bash /bin/sh
+    ln -sf /bin/busybox /usr/bin/env
+    ln -sf /sdk/bin/m4 /usr/bin/m4
     exec /bin/bash /inputs/build compile
 fi
+export M4=/sdk/bin/m4
 jobs=$(nproc)
 [ "$jobs" -le 8 ] || jobs=8
 root=/output/runtime
@@ -50,7 +48,7 @@ scripts/config --set-str LOCALVERSION -lithra --set-val NR_CPUS 8 \
     -d UNWINDER_ORC -d DEBUG_INFO -d X86_X32_ABI -d SYSTEM_TRUSTED_KEYRING \
     -d MODULES -d X86_MCE -d WERROR -d X86_KERNEL_IBT -d RANDSTRUCT -d BUILD_SALT
 make -s ARCH=x86_64 olddefconfig
-make -s ARCH=x86_64 -j"$jobs" bzImage
+make -s ARCH=x86_64 -j"$jobs" LIBELF_LIBS="-lelf -lz" bzImage
 gcc -O2 -o /work/cpio usr/gen_init_cpio.c
 cp arch/x86/boot/bzImage /output/boot/vmlinuz
 cp .config /output/boot/config
@@ -62,17 +60,15 @@ unpack musl
 CFLAGS='-O2 -fno-stack-protector -std=gnu11' ./configure --prefix=/usr --disable-shared --disable-wrapper >/tmp/musl
 make -s -j"$jobs"
 make -s install DESTDIR="$root"
+# GNU ranlib otherwise timestamps the symbol index even with SOURCE_DATE_EPOCH.
+ranlib -D "$root/usr/lib/libc.a"
 
-sh tools/musl-gcc.specs.sh "$root/usr/include" "$root/usr/lib" /lib/ld-musl-x86_64.so.1 >/tmp/musl.specs
 mkdir /tmp/cross
 cat >/tmp/cross/gcc <<'EOF'
 #!/bin/sh
-exec /usr/bin/gcc -static -no-pie -specs /tmp/musl.specs "$@"
+exec /sdk/bin/gcc -static -no-pie -B/output/runtime/usr/lib/ -isystem /output/runtime/usr/include "$@"
 EOF
 chmod +x /tmp/cross/gcc
-for dir in linux asm-generic mtd scsi x86_64-linux-gnu/asm; do
-    ln -s "/usr/include/$dir" "/tmp/cross/${dir##*/}"
-done
 echo 'Compiling BusyBox'
 unpack busybox
 make -s defconfig >/tmp/config
@@ -81,7 +77,7 @@ sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/
     s/^CONFIG_FEATURE_WTMP=y/# CONFIG_FEATURE_WTMP is not set/
     s/^CONFIG_FEATURE_UTMP=y/# CONFIG_FEATURE_UTMP is not set/' .config
 make -s oldconfig </dev/null >/tmp/config
-make -s -j"$jobs" CC=/tmp/cross/gcc EXTRA_CFLAGS="-std=gnu11 -idirafter /tmp/cross" EXTRA_LDFLAGS="-L$root/usr/lib"
+make -s -j"$jobs" CC=/tmp/cross/gcc EXTRA_CFLAGS="-std=gnu11" EXTRA_LDFLAGS="-L$root/usr/lib"
 cp busybox "$root"/bin/
 
 echo 'Compiling GNU Make'

@@ -3,7 +3,7 @@ import lithra
 pub pure fn system() -> lithra.System {
     lithra.System(
         hostname: "builder",
-        packages: ["gcc", "libc6-dev"],
+        packages: ["gcc"],
         sources: ["hello.c"],
         build: [
             "mkdir /out/bin",
