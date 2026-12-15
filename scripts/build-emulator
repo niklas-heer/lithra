@@ -1,0 +1,72 @@
+#!/bin/bash
+# Optional host runner. Build QEMU and its boot ROMs without installing them.
+set -euo pipefail
+export LC_ALL=C
+python=$(command -v python3)
+"$python" -c 'import distlib, mesonbuild, pycotap'
+mkdir -p scratch target
+root=$(mktemp -d "$PWD/scratch/emulator.XXXXXX")
+trap 'rm -rf "$root"' EXIT
+destination="$PWD/target/emulator"
+if [ -e "$destination" ]; then
+    echo "Move $destination aside before building another emulator." >&2
+    exit 1
+fi
+cd "$root"
+mkdir -p runner/{bin,firmware}
+fetch() {
+    curl -fsSL --proto '=https' --retry 2 -o "$1" "$2"
+    echo "$3  $1" | sha256sum --check
+    tar --no-same-owner -xf "$1"
+}
+fetch qemu.tar.xz https://download.qemu.org/qemu-10.0.2.tar.xz \
+    ef786f2398cb5184600f69aef4d5d691efd44576a3cff4126d38d4c6fec87759
+fetch libslirp.tar.gz https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.9.1/libslirp-v4.9.1.tar.gz \
+    3970542143b7c11e6a09a4d2b50f30a133473c41f15ed0bdcc3b7a1c450d9a5c
+
+"$python" -m mesonbuild.mesonmain setup slirp-build libslirp-v4.9.1 \
+    --prefix="$root/deps" --default-library=static --libdir=lib
+ninja -C slirp-build -j4 install
+export PKG_CONFIG_PATH="$root/deps/lib/pkgconfig"
+cd qemu-10.0.2
+./configure --python="$python" --target-list=x86_64-softmmu --without-default-features \
+    --enable-slirp --enable-kvm --enable-pie --disable-tcg --disable-download \
+    --disable-docs --disable-werror --disable-guest-agent --disable-tools
+ninja -C build -j6 qemu-system-x86_64
+strip -o "$root/runner/bin/qemu" build/qemu-system-x86_64
+
+# Only ship firmware we compiled here, including the direct Linux boot ROM.
+firmware="$root/runner/firmware"
+mkdir build/option
+printf 'TOPSRC_DIR := %s\nPYTHON := %s\nOBJCOPY := objcopy\n' "$PWD" "$python" >build/option/config.mak
+cp pc-bios/optionrom/Makefile build/option/
+make -C build/option -j3 linuxboot.bin linuxboot_dma.bin kvmvapic.bin
+cp build/option/*.bin "$firmware/"
+cd roms/seabios
+cp ../config.seabios-256k .config
+make olddefconfig
+make -j4 EXTRAVERSION=-lithra
+cp out/bios.bin "$firmware/bios-256k.bin"
+make clean
+cp ../config.vga-stdvga .config
+make olddefconfig
+make -j4 EXTRAVERSION=-lithra
+cp out/vgabios.bin "$firmware/vgabios-stdvga.bin"
+
+cd "$root"
+cat >runner/bin/qemu-system-x86_64 <<'WRAPPER'
+#!/bin/sh
+set -eu
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# This KVM-only build has no software fallback.
+for argument do
+    shift
+    if [ "$argument" = accel=kvm:tcg ]; then argument=accel=kvm; fi
+    set -- "$@" "$argument"
+done
+exec "$here/qemu" -L "$here/../firmware" -audio none "$@"
+WRAPPER
+chmod +x runner/bin/qemu-system-x86_64
+runner/bin/qemu-system-x86_64 --version
+mv -T runner "$destination"
+echo "Runner ready in $destination/bin"

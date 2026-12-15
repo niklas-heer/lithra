@@ -166,3 +166,7 @@ run = "dagger call ci"
 [tasks.changelog]
 description = "Generate CHANGELOG.md from Conventional Commits (pass --tag vX.Y.Z before tagging)"
 run = "git-cliff --config cliff.toml --output CHANGELOG.md"
+
+[tasks.build-emulator]
+description = "Compile an optional x86-64 KVM runner and boot firmware from source"
+run = "bash scripts/build-emulator"

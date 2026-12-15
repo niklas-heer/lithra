@@ -113,6 +113,20 @@ printf '#include <stdio.h>\nint main(void){puts("Hello from Lithra");return 0;}\
   lithra run forge --offline -- sh -ec 'cat > app.c; make -f /dev/null app; ./app'
 ```
 
+### Build the emulator from source
+
+You can also build the host runner locally. The [optional build](scripts/build-emulator) checks the source hashes for QEMU and libslirp. It compiles SeaBIOS, VGA firmware and Linux boot ROMs from the QEMU source tree. It only installs files under `target/emulator`.
+
+This runner requires x86-64 Linux with access to `/dev/kvm`. It links against the host’s GLib, zlib and C runtime. Provide their development headers, GCC, binutils, Make, Ninja, pkg-config, curl and Python with venv support.
+
+```sh
+python3 -m venv scratch/emulator-python
+. scratch/emulator-python/bin/activate
+python3 -m pip install distlib==0.4.5 meson==1.7.2 pycotap==1.3.1
+mise run build-emulator
+export PATH="$PWD/target/emulator/bin:$PATH"
+```
+
 ## Rebuild the kernel inside the guest
 
 ```sh
