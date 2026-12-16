@@ -3,6 +3,8 @@
 
 Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [Forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source.
 
+[Try the interactive demo](https://lithra.nheer.io/#demo) to see Ember build Nova, compare two miniature copies of Ember byte for byte and explore the inputs to Forge.
+
 ## Run a development shell and a bootable system from one lock
 
 [Studio](examples/studio.mr) uses the same packages for a local shell and a Linux guest. Set up the [host build tools](#build-and-boot-the-source-system) and put the CLI on your PATH. Start in an empty directory.

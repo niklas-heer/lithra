@@ -185,3 +185,16 @@ run = "git-cliff --config cliff.toml --output CHANGELOG.md"
 [tasks.build-emulator]
 description = "Compile an optional x86-64 KVM runner and boot firmware from source"
 run = "bash scripts/build-emulator"
+
+[tasks.site]
+description = "Build the interactive project website"
+run = "node website/build.mjs"
+
+[tasks.test-site]
+description = "Check the website, Worker and browser walkthrough"
+depends = ["site"]
+run = ["node --test website/unit.test.mjs", "node website/browser.test.cjs"]
+
+[tasks.deploy-site]
+description = "Publish the website with the COUNTER_SERVICE binding"
+run = "node website/deploy.mjs"

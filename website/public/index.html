@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lithra · A Linux machine in one file</title>
+  <meta name="description" content="See Ember build Nova and Nova rebuild Ember. Check every byte of two miniature machine images, then explore the source archives behind Forge.">
+  <link rel="canonical" href="https://lithra.nheer.io/">
+  <meta property="og:url" content="https://lithra.nheer.io/">
+  <meta property="og:title" content="Lithra · A Linux machine in one file">
+  <meta property="og:description" content="Can a Linux machine rebuild its parent? Follow Ember and Nova through two boots.">
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="wrap">
+    <a class="brand" href="/"><img src="/icon.svg" width="32" height="32" alt="">Lithra</a>
+    <nav aria-label="Main"><a href="#inputs">Inputs</a><a href="#run">Run locally</a><a data-event="github" href="https://github.com/niklas-heer/lithra">GitHub ↗</a></nav>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div>
+        <p class="eyebrow"><span class="light"></span> Linux experiment &nbsp; / &nbsp; v{{version}}</p>
+        <h1>A Linux machine<br>in one file<span>.</span></h1>
+      </div>
+      <p>Ember boots, rebuilds its C compiler and makes a second machine called Nova. Can Nova rebuild Ember down to the last byte?</p>
+    </div>
+    <section id="demo" aria-label="Interactive round trip">
+      <div class="case">
+        <div class="rim"><span><span class="lamp"></span> Round trip</span><span>Simulation &nbsp; / &nbsp; x86-64</span></div>
+        <div class="display" data-phase="0">
+          <div class="stars" aria-hidden="true"></div>
+          <div class="scene">
+            <div class="machine ember"><img src="/ember.svg" alt="" width="216" height="180"><div>Ember</div><small>Packed</small></div>
+            <div class="tracks" aria-hidden="true">
+              <span class="out">nova.mr</span><div class="wire forward"></div>
+              <div class="wire reverse"></div><span class="back">ember.mr</span>
+            </div>
+            <div class="machine nova"><img src="/nova.svg" alt="" width="216" height="180"><div>Nova</div><small>Waiting</small></div>
+          </div>
+        </div>
+        <div class="controls">
+          <div class="steps" role="group" aria-label="Go to a step">
+            <button aria-current="step"><b>01</b> Pack</button>
+            <button><b>02</b> Build</button>
+            <button><b>03</b> Rebuild</button>
+            <button><b>04</b> Compare</button>
+          </div>
+          <div class="step">
+            <div aria-live="polite" aria-atomic="true">
+              <h2 id="title">Pack Ember</h2>
+              <p id="description">Lithra packs the Linux kernel, tools, TinyCC and Ember’s recipe into a single executable. Boot Ember to build Nova.</p>
+            </div>
+            <button class="primary" id="next">Build Nova →</button>
+          </div>
+          <div class="compare" hidden>
+            <div class="report" role="status"><strong id="result"></strong><span id="verdict"></span></div>
+            <div class="readout">
+              <div class="hex"><span>Original</span><code id="original"></code></div>
+              <div class="hex"><span>Rebuilt</span><code id="rebuilt"></code></div>
+            </div>
+            <div class="pager"><div><button id="prev" aria-label="Previous bytes">←</button><span id="range" aria-live="polite"></span><button id="more" aria-label="Next bytes">→</button></div><button id="flip">Flip one bit</button></div>
+          </div>
+          <noscript>Turn on JavaScript to step through the demo, or use the commands below to run Lithra on Linux.</noscript>
+        </div>
+      </div>
+      <p class="caption">This simulation compares <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/src/machine.rs">miniature test images</a> with the real recipes. Your browser runs no virtual machines.</p>
+      <div class="recipes">
+        <details>
+          <summary>Inspect ember.mr</summary>
+          <pre><code id="ember-recipe"></code></pre>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/examples/ember.mr">Ember source ↗</a>
+        </details>
+        <details>
+          <summary>Inspect nova.mr</summary>
+          <pre><code id="nova-recipe"></code></pre>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/examples/nova.mr">Nova source ↗</a>
+        </details>
+      </div>
+    </section>
+    <section id="inputs">
+      <p class="eyebrow">01 &nbsp; / &nbsp; Dependencies</p>
+      <h2>What goes into Ember?</h2>
+      <p>Forge builds the kernel and tools from 21 source archives. Select an input to see what it contributes and which version the recipe pins.</p>
+      <div class="graph">
+        <div class="tree">
+          <div class="roots" role="group" aria-label="Select a Forge input">
+            <button data-pin="linux" aria-pressed="true">Linux</button>
+            <button data-pin="musl" aria-pressed="false">musl</button>
+            <button data-pin="busybox" aria-pressed="false">BusyBox</button>
+            <button data-pin="make" aria-pressed="false">GNU Make</button>
+            <button data-pin="tinycc" aria-pressed="false">TinyCC</button>
+            <button data-pin="bootstrap" aria-pressed="false">16 build tools</button>
+          </div>
+          <div class="trunk"><span>Forge</span><div>+ Lithra<br>+ ember.mr</div><strong>Ember</strong></div>
+        </div>
+        <div class="detail">
+          <div id="tool" hidden><label for="pick">Build input</label> <select id="pick"></select></div>
+          <div aria-live="polite" aria-atomic="true">
+            <h3 id="pin"></h3><p id="role"></p>
+            <p class="eyebrow">Pinned SHA-256</p>
+            <code id="sha"></code>
+          </div>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/src/recipes/forge.mr">Read the Forge recipe ↗</a>
+        </div>
+      </div>
+    </section>
+    <section id="run">
+      <div>
+        <p class="eyebrow">02 &nbsp; / &nbsp; On your machine</p>
+        <h2>Run both boots.</h2>
+        <p>Start on x86-64 Linux with the static Lithra CLI, Bubblewrap, QEMU and the <a data-event="docs" href="https://github.com/niklas-heer/lithra#build-and-boot-the-source-system">host build tools</a>. The first build downloads about 306 MiB and needs at least 8 GiB of working space.</p>
+      </div>
+      <div class="commands">
+        <div class="rim"><span>Shell</span><button id="copy">Copy commands</button></div>
+        <pre><code id="source">lithra pack -o ember
+./ember demo -o nova</code></pre>
+        <p id="copy-status" role="status"></p>
+      </div>
+    </section>
+    <p class="after">Each guest gets 384 MiB of RAM, with no disk or network. Lithra saves Nova only when the rebuilt Ember matches the original executable byte for byte. <a data-event="docs" href="https://github.com/niklas-heer/lithra#change-it-from-the-inside">Edit your own machine ↗</a></p>
+  </main>
+  <footer class="wrap">
+    <p>Daily totals count views, demo actions, command copies and link clicks. No cookies or visitor IDs. We respect Do Not Track and Global Privacy Control.</p>
+    <a href="https://nheer.io/?v=1">More projects ↗</a>
+  </footer>
+</body>
+</html>
