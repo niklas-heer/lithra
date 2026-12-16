@@ -21,16 +21,16 @@ while (( $# )); do
         --resume) shift; workspace=$1; action=resume ;;
         --cache) shift; cache=$1 ;;
         -o|--output) shift; out=$1 ;;
-        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust) target=${1#--} ;;
+        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra) target=${1#--} ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
 if [[ ( -n $compiler && ( -n $target || -n $workspace || ! -x $compiler/rust/bin/rustc || ! -f $machine/root/recipe/root/lithra ) ) ||
       ( $action == resume && ( ! -f $workspace/src/rust-inputs.sha256 || ! -x $workspace/out/modern/bin/gcc ) ) ||
-      ( -n $workspace && $target != rust && $target != rustc ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
+      ( -n $workspace && $target != rust && $target != rustc && $target != lithra ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
       ! -f $machine/root/recipe/root/rebuild || ! -d $cache ]]; then
-    echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--from-rustc DIR|--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
+    echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--from-rustc DIR|--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
     exit 2
 fi
 if [[ -z $workspace ]]; then

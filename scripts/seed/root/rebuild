@@ -5,7 +5,9 @@ export PATH=/usr/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 umask 022
 export SEED_JOBS=${3:-4}
 [[ $SEED_JOBS =~ ^[1-9][0-9]*$ ]] || exit 2
-target=${1:-tinycc}
+requested=${1:-tinycc}
+target=$requested
+if [[ $requested == lithra ]]; then target=rustc; fi
 case "$target" in
     tinycc|gcc4|gcc|mrustc|rust-std|rustc|rust) ;;
     *) echo "Unsupported compiler stage $target" >&2; exit 2 ;;
@@ -19,6 +21,10 @@ source "$here/root/check"
 mkdir -p "$work/src" "$work/out"
 source "$here/fetch"
 cd /build
+if [[ $requested == lithra ]]; then
+    # Fail before the expensive compiler bootstrap if a crate is missing or damaged.
+    (fetch_only=true; source "$here/project-inputs")
+fi
 if [[ ${2:-start} == resume ]]; then
     if [[ -d project ]]; then
         test "$target" = rust
@@ -44,4 +50,11 @@ echo '#include <stdio.h>
 int main(void) { return puts("Lithra") < 0; }' >/work/test/main.c
 chroot /work/test /usr/bin/tcc -static /main.c -o /hello
 test "$(chroot /work/test /hello)" = Lithra
-echo "LITHRA BOOTSTRAP PASSED ($target)"
+if [[ $requested == lithra ]]; then
+    checkout=$(mktemp -d /work/.cli.XXXXXXXX)
+    trap 'rm -rf "$checkout"' EXIT
+    bash /recipe/root/lithra "$checkout" /sources "$SEED_JOBS"
+    mkdir -p /out/lithra
+    cp -a "$checkout/cli/." /out/lithra/
+fi
+echo "LITHRA BOOTSTRAP PASSED ($requested)"

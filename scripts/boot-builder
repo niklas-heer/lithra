@@ -23,7 +23,6 @@ done
 boot=$machine/boot
 if [[ ! -s $boot/vmlinuz || ! -s $boot/initramfs.gz || -e $disk || -L $disk ||
       ( -n $reuse && ( -n $disk || ! -f $reuse || -L $reuse || $reuse == *,* ) ) ||
-      ( $target == lithra && -n $disk ) ||
       ( $target != tinycc && $target != lithra && -z $disk && -z $reuse ) || $disk == *,* ]]; then
     echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra]' >&2
     exit 2
@@ -47,7 +46,7 @@ list_crates() {
         echo "$file"
     done <"$machine/root/recipe/project.crates"
 }
-if [[ $target == lithra && -z $reuse ]]; then
+if [[ $target == lithra && -z $reuse && -z $disk ]]; then
     memory=6144
 elif [[ -n $reuse ]]; then
     if [[ $target == rust ]]; then memory=6144; fi
@@ -64,7 +63,7 @@ elif [[ -n $disk ]]; then
         gcc4) size=6G; memory=4096 ;;
         gcc|mrustc) size=16G; memory=6144 ;;
         rust-std) size=24G; memory=8192 ;;
-        rustc) size=48G; memory=12288 ;;
+        rustc|lithra) size=48G; memory=12288 ;;
         rust) size=96G; memory=12288 ;;
     esac
     # Stage only regular source files. No directory from the host is mounted in the VM.
@@ -74,10 +73,10 @@ elif [[ -n $disk ]]; then
         [[ -f $cache/$name && ! -L $cache/$name ]] || { echo "Missing input $name" >&2; exit 1; }
         echo "$name"
         case "$target/$name" in
-            tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0|rustc/rustc-1.90.0) break ;;
+            tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0|rustc/rustc-1.90.0|lithra/rustc-1.90.0) break ;;
         esac
     done <"$machine/root/recipe/sources" >"$work/list"
-    if [[ $target == rust ]]; then
+    if [[ $target == rust || $target == lithra ]]; then
         list_crates >>"$work/list"
     fi
     tar -C "$cache" --no-recursion --verbatim-files-from -T "$work/list" -cf "$inputs"
@@ -96,7 +95,7 @@ if [[ -n $check ]]; then exec </dev/null; fi
     -append "console=ttyS0 quiet panic=-1 $check lithra.stage=$target lithra.disks=$attached" \
     | tee "$work/serial"
 tr -d '\r' <"$work/serial" >"$work/log"
-if [[ $target == lithra && -z $reuse ]]; then
+if [[ $target == lithra && -z $reuse && -z $disk ]]; then
     grep -Fxq 'LITHRA SEED PASSED' "$work/log"
     grep -Fxq 'LITHRA CLI PASSED' "$work/log"
 elif [[ -n $reuse ]]; then

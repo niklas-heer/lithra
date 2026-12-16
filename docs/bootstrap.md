@@ -83,6 +83,25 @@ scripts/boot-builder scratch/builder --gcc4 --run scratch/gcc4.img
 
 The second boot uses only the saved work disk, mounted read-only. It compiles a fresh C++ program in RAM. Supply a trusted disk and the stage you want to test. With `--rust-std`, the guest also compiles a Rust program. Look for `Lithra 28` followed by `LITHRA REUSE PASSED (rust-std)`. A reuse check tests an existing toolchain. It cannot certify how the toolchain was built.
 
+### Run from hex0 through Lithra
+
+Start with the compiler-free machine above. Fetch the Rust 1.90 sources and locked crates, then disconnect. The last command builds the compiler and the CLI in the same workspace. It checks the crate archives before starting the compiler. This path uses the [Rust 1.90 compatibility build](#build-lithra-with-the-first-compiler).
+
+```sh
+scripts/bootstrap --rustc --fetch-only
+scripts/bootstrap --crates --fetch-only
+scripts/rebuild scratch/builder --lithra --work scratch/cli-work -o scratch/complete
+scratch/complete/lithra/bin/lithra plan forge
+```
+
+If the Rust stage fails, retry with `--resume scratch/cli-work` in place of `--work scratch/cli-work`. The output contains both the compiler and the CLI. You can pass `scratch/complete` to `scripts/pack-rust --from-rustc`.
+
+To run the same sequence in a VM, replace the last two commands with the one below. Allow 12 GiB of RAM and space for a 48 GiB sparse disk. The guest has a read-only source disk and an empty work disk. Its shell opens after the build succeeds.
+
+```sh
+scripts/boot-builder scratch/builder --lithra --disk scratch/complete.img --shell
+```
+
 ### Build rustc and Cargo 1.90
 
 Use `--rustc` to stop at the first self-built Rust toolchain. This goes beyond the `--rust-std` check, which uses mrustc directly. The [Cargo check](../scripts/seed/cargo-check) creates a Rust 2024 project in a temporary directory, builds it offline with an empty Cargo home and checks its output.
@@ -154,7 +173,7 @@ scripts/bootstrap --rust --fetch-only
 scripts/rebuild scratch/builder --rust --work scratch/long-build -o scratch/from-source
 ```
 
-Use `--cache DIR` consistently if you change the default cache. Both `--rustc` and `--rust` accept an explicit workspace. It retains the intermediate files and `log` on failure. Keep the same stage when resuming. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
+Use `--cache DIR` consistently if you change the default cache. `--rustc`, `--lithra` and `--rust` accept an explicit workspace. It retains the intermediate files and `log` on failure. Keep the same stage when resuming. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
 
 ```sh
 scripts/rebuild scratch/builder --rust --resume scratch/long-build --jobs 2 -o scratch/from-source
@@ -213,6 +232,8 @@ The compiler rebuilt itself, its standard library and Cargo. After a link failur
 The Rust 1.90 compiler built Lithra with its locked Morrow dependencies in a fresh namespace. The resulting CLI matched the Rust 1.97.1 release build on all ten bundled plans, the option change and the local recipe. Both reported identical errors for the cycle, missing dependency and impure recipe. A fresh VM compiled Lithra from the read-only compiler disk and locked crates. Its Forge plan matched the release build and the disk checksum stayed unchanged.
 
 The two-file guest booted with 6 GiB of RAM, no disks and no network adapter. It verified all 149 locked crate archives and compiled Lithra in RAM with Rust 1.90. Its Forge plan matched the namespace build, the read-only disk run and the release build. All four plans had SHA-256 `6968cc134bbe644ca2ba12f20d5e994816d9c04a59e6abc940321b8ea56d3cd5`. This comparison covers the JSON plans. The builds use different compiler versions and profiles.
+
+I tested the combined `--lithra` command with a test workspace assembled from the Rust 1.90 checkpoint and the updated project. The command finished the build and passed the CLI comparison. Both a fresh namespace and the VM rejected a corrupted crate before compiling. I have yet to run the combined command from hex0 through Lithra in a single boot.
 
 The source-built GCC path produced the same two files as the earlier host-GCC Forge build. Both passed `cmp`. These SHA-256 values identify the files from that run.
 

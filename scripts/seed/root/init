@@ -56,7 +56,7 @@ if [[ $? == 0 ]]; then
         echo 'Inspect /out or compile in /tmp. Exit to power off.'
         export CC=/out/modern/bin/gcc MRUSTC_TARGET_VER=1.90
         export PATH=/out/lithra/bin:/out/rust/bin:/out/modern/bin:/out/bin:$PATH
-        if [[ $target == lithra ]]; then export PATH=/tmp/cli/bin:$PATH; fi
+        if [[ -x /tmp/cli/bin/lithra ]]; then export PATH=/tmp/cli/bin:$PATH; fi
         setsid cttyhack /bin/bash -i
     fi
 else
