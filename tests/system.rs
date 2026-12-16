@@ -544,7 +544,9 @@ fn explicit_compiler_never_falls_back_to_the_host() {
     assert!(!dir.path().join("result").is_symlink());
 }
 
+// The bootstrap scripts verify downloads with GNU sha256sum on the Linux host.
 #[test]
+#[cfg(target_os = "linux")]
 fn bootstrap_checks_pins_before_execution_and_preserves_destinations() {
     let dir = tempfile::tempdir().unwrap();
     let run = || {
@@ -656,6 +658,7 @@ fn disconnected_builders_reject_incomplete_inputs_before_launch() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
 fn toolroot_rejects_damaged_runtime_sources_before_unpacking_the_sdk() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
@@ -695,7 +698,9 @@ fn toolroot_rejects_damaged_runtime_sources_before_unpacking_the_sdk() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
 }
 
+// The mock replaces QEMU, but boot-builder still runs under the host's Bash.
 #[test]
+#[cfg(target_os = "linux")]
 fn boot_checks_distinguish_reuse_from_a_cold_build() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().unwrap();
@@ -744,7 +749,9 @@ printf '%s\n' "$SERIAL"
     assert!(boot(&rustc, "LITHRA REUSE PASSED (rustc)"));
 }
 
+// The compiler bootstrap rewrites layout checks in place with GNU sed.
 #[test]
+#[cfg(target_os = "linux")]
 fn rust_layout_checks_keep_the_original_size_and_alignment_conditions() {
     let dir = tempfile::tempdir().unwrap();
     let unit = dir.path().join("unit.c");
