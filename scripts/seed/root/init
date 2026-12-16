@@ -1,6 +1,8 @@
 #!/bin/bash
 export PATH=/usr/bin HOME=/root TERM=linux LC_ALL=C TZ=UTC
 mount -t devtmpfs devtmpfs /dev
+# TinyCC unlinks output paths, including /dev/null in musl configure probes.
+mount --bind /dev/null /dev/null || { echo "Cannot protect /dev/null"; poweroff -f; exit 1; }
 mount -t proc proc /proc
 ln -sf /proc/self/fd /dev/fd
 mount -t sysfs sysfs /sys
@@ -15,7 +17,21 @@ for option in $(cat /proc/cmdline); do
 done
 build() {
     set -eu
-    if [[ $target == lithra && $disks == no ]]; then
+    if [[ $target == renew ]]; then
+        case $disks in
+            yes)
+                blkid /dev/vda | grep -Fq 'LABEL="lithra-build"'
+                mount -t ext4 -o nodev,nosuid /dev/vda /work
+                test ! -e /work/src
+                test ! -e /work/out
+                test ! -e /work/modern
+                ;;
+            no) mount -t tmpfs -o size=75% tmpfs /work ;;
+            *) return 1 ;;
+        esac
+        /bin/bash /recipe/root/renew
+        return
+    elif [[ $target == lithra && $disks == no ]]; then
         /bin/bash /recipe/root/lithra /tmp /sources 1
         return
     elif [[ $disks == readonly ]]; then

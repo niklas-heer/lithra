@@ -5,8 +5,21 @@ umask 022
 export LC_ALL=C TZ=UTC HOME=/tmp SOURCE_DATE_EPOCH=1704067200 FORCE_UNSAFE_CONFIGURE=1
 export CFLAGS='-O1 -g0 -std=gnu11' CXXFLAGS='-O1 -g0 -std=gnu++11'
 target=x86_64-linux-musl
-jobs=$(nproc)
+jobs=${JOBS:-$(nproc)}
 [ "$jobs" -le 10 ] || jobs=10
+if [[ -x /compiler/bin/gcc ]]; then
+    # elfutils probes TLS with a shared library. Forge links only a static libelf.
+    export CONFIG_SITE=/build/config.site
+    cat >"$CONFIG_SITE" <<'SITE'
+if test "$PWD" = /build/libelf; then
+    echo 'static __thread int x; int main(void) { return x; }' | /build/static -x c - -o /tmp/tls || exit 1
+    /tmp/tls || exit 1
+    ac_cv_tls=yes
+fi
+# stdbuf depends on LD_PRELOAD and cannot run in the static SDK.
+if test "$PWD" = /build/coreutils; then utils_cv_stdbuf_supported=no; fi
+SITE
+fi
 unpack() {
     cd /build
     mkdir "$1"
@@ -41,7 +54,11 @@ toolchain() {
 }
 base() {
     unpack linux
-    make -s -j"$jobs" ARCH=x86_64 headers_install INSTALL_HDR_PATH=/sdk/usr
+    # Copy only exported headers. Linux normally shells out to rsync here.
+    make -s -j"$jobs" ARCH=x86_64 headers
+    mkdir -p /sdk/usr/include
+    cp -a usr/include/. /sdk/usr/include/
+    find /sdk/usr/include -type f ! -name "*.h" -delete
     unpack musl
     ./configure --prefix=/usr --disable-shared --disable-wrapper
     make -j"$jobs"
@@ -109,6 +126,7 @@ for tool in busybox bash make bison flex gcc ld ../libexec/gcc/x86_64-linux-musl
     test -x "$tool"
     if readelf -l "$tool" | grep INTERP >/dev/null; then echo "dynamic bootstrap tool $tool"; exit 1; fi
 done
+if [[ ${1:-} == --tools-only ]]; then exit 0; fi
 cp busybox /out/
 cd /
 tar --numeric-owner --owner=0 --group=0 --mtime=@1704067200 --sort=name -cf - sdk | gzip -n -1 >/out/sdk.tar.gz

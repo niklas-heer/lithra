@@ -1,7 +1,11 @@
 #!/bin/bash
-# Normalize a private staging tree before creating a Linux initramfs.
+# Run the writer with the machine's Python and gzip, even on first preparation.
 set -euo pipefail
-cd "$1"
-find . -exec touch -h -d @1704067200 {} +
-find . -print0 | LC_ALL=C sort -z |
-    cpio --null --reproducible --owner=0:0 -o -H newc | gzip -n -1
+if [[ ${2:-} == --inside ]]; then
+    cd "$1"
+    python3 -I /recipe/root/newc.py | gzip -n -1
+else
+    bwrap --die-with-parent --unshare-all --new-session --clearenv --uid 0 --gid 0 \
+        --ro-bind "$1" / --chdir / --setenv PATH /usr/bin \
+        /bin/bash /recipe/root/archive / --inside
+fi

@@ -634,6 +634,12 @@ fn disconnected_builders_reject_incomplete_inputs_before_launch() {
             "rebuild",
             &["machine", "--rust", "--resume", "absent", "-o", "result"],
         ),
+        ("renew", &["machine", "-o", "existing"]),
+        (
+            "renew",
+            &["machine", "--from-gcc", "absent", "-o", "result"],
+        ),
+        ("boot-builder", &["machine", "--renew"]),
         ("boot-builder", &["machine", "--rust"]),
         ("boot-builder", &["machine", "--run", "absent"]),
         (
@@ -698,6 +704,59 @@ fn toolroot_rejects_damaged_runtime_sources_before_unpacking_the_sdk() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+fn renewal_carries_only_verified_inputs_for_another_cold_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    for folder in ["root", "cache"] {
+        fs::create_dir(root.join(folder)).unwrap();
+    }
+    let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/seed");
+    for file in ["fetch", "root/renew-inputs"] {
+        fs::copy(seed.join(file), root.join(file)).unwrap();
+    }
+    let pin = "41cf6794ba4200b839c53531555f0f3998df4cbb01a4d5cb0b94e3ca5e23947d";
+    for (list, names) in [
+        ("sources", &["musl", "tinycc", "gcc10", "mrustc"][..]),
+        ("forge-sources", &["musl", "tinycc", "linux"]),
+        ("root/sources", &["glibc"]),
+    ] {
+        use std::fmt::Write as _;
+        let mut contents = String::new();
+        for name in names {
+            writeln!(contents, "{pin} {name} -").unwrap();
+        }
+        fs::write(root.join(list), contents).unwrap();
+    }
+    let files = ["musl", "tinycc", "gcc10", "forge-linux", "tool-glibc"];
+    for name in files {
+        fs::write(root.join("cache").join(name), "source").unwrap();
+    }
+    fs::write(root.join("cache/unrelated"), "private").unwrap();
+    let stage = |output: &str| {
+        Command::new("/bin/bash")
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(root)
+            .args(["root/renew-inputs", "cache", output])
+            .output()
+            .unwrap()
+    };
+    assert!(stage("good").status.success());
+    assert_eq!(
+        fs::read_dir(root.join("good/sources")).unwrap().count(),
+        files.len()
+    );
+    fs::write(root.join("cache/tool-glibc"), "broken").unwrap();
+    let bad = stage("damaged");
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stdout).contains("tool-glibc: FAILED"));
+    fs::remove_file(root.join("cache/tool-glibc")).unwrap();
+    std::os::unix::fs::symlink("musl", root.join("cache/tool-glibc")).unwrap();
+    assert!(!stage("linked").status.success());
+}
+
 // The mock replaces QEMU, but boot-builder still runs under the host's Bash.
 #[test]
 #[cfg(target_os = "linux")]
@@ -714,6 +773,10 @@ fn boot_checks_distinguish_reuse_from_a_cold_build() {
         r#"#!/bin/bash
 set -eu
 [[ " $* " == *' -nic none '* ]]
+if [[ $* == *'lithra.stage=renew'* ]]; then
+    [[ $* == *'-kernel ./EFI/BOOT/BOOTX64.EFI -initrd ./boot/renew.cpio'* ]]
+    [[ $* != *'-drive '* ]]
+fi
 if [[ $* == *'lithra.disks=readonly'* ]]; then
     [[ $* == *'file=saved.img,format=raw,if=virtio,readonly=on'* ]]
 fi
@@ -747,6 +810,15 @@ printf '%s\n' "$SERIAL"
     let rustc = ["--rustc", "--run", "saved.img"];
     assert!(!boot(&rustc, warm));
     assert!(boot(&rustc, "LITHRA REUSE PASSED (rustc)"));
+
+    fs::create_dir_all(dir.path().join("EFI/BOOT")).unwrap();
+    fs::write(dir.path().join("EFI/BOOT/BOOTX64.EFI"), "kernel").unwrap();
+    fs::write(dir.path().join("boot/renew.cpio"), "sources").unwrap();
+    let renewal = "LITHRA BOOTSTRAP PASSED (renew)\nLITHRA SEED PASSED";
+    assert!(boot(&["--renew"], renewal));
+    assert!(!boot(&["--renew"], cold));
+    assert!(!boot(&["--renew"], "LITHRA BOOTSTRAP PASSED (renew)"));
+    assert!(!boot(&["--renew", "--run", "saved.img"], renewal));
 }
 
 // Exercise the guest recipe without installing either compiler on the test host.

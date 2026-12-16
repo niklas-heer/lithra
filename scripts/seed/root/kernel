@@ -4,7 +4,7 @@ set -eu
 export PATH=/sdk/bin:/bin:/usr/bin HOME=/tmp LANG=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 export KBUILD_BUILD_TIMESTAMP='Mon Jan  1 00:00:00 UTC 2024' KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KCONFIG_NOTIMESTAMP=1
 export M4=/sdk/bin/m4
-/bin/busybox --install -s /bin
+if [ ! -e /bin/sh ]; then /bin/busybox --install -s /bin; fi
 ln -sf /sdk/bin/bash /bin/bash
 ln -sf /sdk/bin/bash /bin/sh
 ln -sf /bin/busybox /usr/bin/env
@@ -15,7 +15,15 @@ scripts/config -e IA32_EMULATION -d IA32_EMULATION_DEFAULT_DISABLED -e BINFMT_EL
     -e SYSVIPC -e POSIX_MQUEUE -e INOTIFY_USER -e MEMFD_CREATE -e TMPFS_POSIX_ACL \
     -e NAMESPACES -e USER_NS -e PID_NS -e UTS_NS -e IPC_NS -e NET_NS -e RSEQ \
     -e FUTEX -e FILE_LOCKING -e FHANDLE -e KERNEL_GZIP
+if [ "${1:-}" = --standalone ]; then
+    scripts/config -e EFI -e EFI_STUB --set-str INITRAMFS_SOURCE /builder.cpio.gz \
+        -e CMDLINE_BOOL --set-str CMDLINE 'console=tty0 console=ttyS0,115200 quiet panic=-1'
+fi
 make -s ARCH=x86_64 olddefconfig
+if [ "${1:-}" = --standalone ]; then
+    grep -qx 'CONFIG_EFI_STUB=y' .config
+    grep -Fxq 'CONFIG_INITRAMFS_SOURCE="/builder.cpio.gz"' .config
+fi
 for feature in IA32_EMULATION VIRTIO_BLK EXT4_FS; do
     grep -qx "CONFIG_$feature=y" .config
 done

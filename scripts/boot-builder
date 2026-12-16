@@ -15,16 +15,22 @@ while (( $# )); do
         --shell) check= ;;
         --run) shift; reuse=$1 ;;
         --disk) shift; disk=$1 ;;
-        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra) target=${1#--} ;;
+        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra|--renew) target=${1#--} ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
 done
 boot=$machine/boot
-if [[ ! -s $boot/vmlinuz || ! -s $boot/initramfs.gz || -e $disk || -L $disk ||
+kernel=$boot/vmlinuz
+initrd=$boot/initramfs.gz
+if [[ $target == renew ]]; then
+    kernel=$machine/EFI/BOOT/BOOTX64.EFI
+    initrd=$boot/renew.cpio
+fi
+if [[ ! -s $kernel || ! -s $initrd || ( $target == renew && -n $reuse ) || -e $disk || -L $disk ||
       ( -n $reuse && ( -n $disk || ! -f $reuse || -L $reuse || $reuse == *,* ) ) ||
-      ( $target != tinycc && $target != lithra && -z $disk && -z $reuse ) || $disk == *,* ]]; then
-    echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra]' >&2
+      ( $target != renew && $target != tinycc && $target != lithra && -z $disk && -z $reuse ) || $disk == *,* ]]; then
+    echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra|--renew]' >&2
     exit 2
 fi
 emulator=qemu-system-x86_64
@@ -46,7 +52,9 @@ list_crates() {
         echo "$file"
     done <"$machine/root/recipe/project.crates"
 }
-if [[ $target == lithra && -z $reuse && -z $disk ]]; then
+if [[ $target == renew && -z $disk ]]; then
+    memory=24576
+elif [[ $target == lithra && -z $reuse && -z $disk ]]; then
     memory=6144
 elif [[ -n $reuse ]]; then
     if [[ $target == rust ]]; then memory=6144; fi
@@ -64,22 +72,26 @@ elif [[ -n $disk ]]; then
         gcc|mrustc) size=16G; memory=6144 ;;
         rust-std) size=24G; memory=8192 ;;
         rustc|lithra) size=48G; memory=12288 ;;
+        renew) size=24G; memory=8192 ;;
         rust) size=96G; memory=12288 ;;
     esac
-    # Stage only regular source files. No directory from the host is mounted in the VM.
-    inputs=$(mktemp "$(dirname "$disk")/.sources.XXXXXXXX")
-    trap 'rm -rf "$work"; rm -f "$inputs"' EXIT
-    while read -r hash name url; do
-        [[ -f $cache/$name && ! -L $cache/$name ]] || { echo "Missing input $name" >&2; exit 1; }
-        echo "$name"
-        case "$target/$name" in
-            tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0|rustc/rustc-1.90.0|lithra/rustc-1.90.0) break ;;
-        esac
-    done <"$machine/root/recipe/sources" >"$work/list"
-    if [[ $target == rust || $target == lithra ]]; then
-        list_crates >>"$work/list"
+    inputs=
+    if [[ $target != renew ]]; then
+        # Stage only regular source files. No directory from the host is mounted in the VM.
+        inputs=$(mktemp "$(dirname "$disk")/.sources.XXXXXXXX")
+        trap 'rm -rf "$work"; rm -f "$inputs"' EXIT
+        while read -r hash name url; do
+            [[ -f $cache/$name && ! -L $cache/$name ]] || { echo "Missing input $name" >&2; exit 1; }
+            echo "$name"
+            case "$target/$name" in
+                tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0|rustc/rustc-1.90.0|lithra/rustc-1.90.0) break ;;
+            esac
+        done <"$machine/root/recipe/sources" >"$work/list"
+        if [[ $target == rust || $target == lithra ]]; then
+            list_crates >>"$work/list"
+        fi
+        tar -C "$cache" --no-recursion --verbatim-files-from -T "$work/list" -cf "$inputs"
     fi
-    tar -C "$cache" --no-recursion --verbatim-files-from -T "$work/list" -cf "$inputs"
     # Create a private regular file first. Never pass a caller's path to mkfs.
     image=$(mktemp "$(dirname "$disk")/.builder.XXXXXXXX")
     trap 'rm -rf "$work"; rm -f "$inputs" "$image"' EXIT
@@ -87,11 +99,12 @@ elif [[ -n $disk ]]; then
     "$machine/root/sdk/bin/busybox" mkfs.ext2 -F -L lithra-build -b 4096 "$image"
     ln -T "$image" "$disk"
     attached=yes
-    drives=(-drive "file=$image,format=raw,if=virtio" -drive "file=$inputs,format=raw,if=virtio,readonly=on")
+    drives=(-drive "file=$image,format=raw,if=virtio")
+    if [[ -n $inputs ]]; then drives+=(-drive "file=$inputs,format=raw,if=virtio,readonly=on"); fi
 fi
 if [[ -n $check ]]; then exec </dev/null; fi
 "$emulator" -machine accel=kvm:tcg -nic none -no-reboot -nographic -smp 4 -m "$memory" \
-    -kernel "$boot/vmlinuz" -initrd "$boot/initramfs.gz" "${drives[@]}" \
+    -kernel "$kernel" -initrd "$initrd" "${drives[@]}" \
     -append "console=ttyS0 quiet panic=-1 $check lithra.stage=$target lithra.disks=$attached" \
     | tee "$work/serial"
 tr -d '\r' <"$work/serial" >"$work/log"

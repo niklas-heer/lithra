@@ -13,23 +13,12 @@ for tool in bash sh ld as nm ar ranlib strip objcopy objdump readelf strings siz
     grep egrep fgrep head hostname install ln ls make mkdir mktemp mv od paste pwd \
     rm rmdir sed sleep sort tail tee test touch tr true uname uniq wc xargs yes \
     tar bison flex m4 perl gawk getconf id readlink realpath sha256sum nproc \
-    gzip bzip2 xz printf patch which du stat getopt split seq rsync \
+    gzip bzip2 xz printf patch which du stat getopt split seq \
     python3 python cmake ninja pkg-config; do
     box+=(--ro-bind "/usr/bin/$tool" "/usr/bin/$tool")
 done
 if [[ $1 == --compiler ]]; then
     box+=(--ro-bind "$2" /compiler --uid 0 --gid 0)
-    # elfutils probes TLS with a shared library. Forge links only a static libelf.
-    exec 3<<'SITE'
-if test "$PWD" = /build/libelf; then
-    echo 'static __thread int x; int main(void) { return x; }' | /build/static -x c - -o /tmp/tls || exit 1
-    /tmp/tls || exit 1
-    ac_cv_tls=yes
-fi
-# stdbuf depends on LD_PRELOAD and cannot run in the static SDK.
-if test "$PWD" = /build/coreutils; then utils_cv_stdbuf_supported=no; fi
-SITE
-    box+=(--ro-bind-data 3 /config.site --setenv CONFIG_SITE /config.site)
     for driver in gcc g++ cc c++ cpp; do
         box+=(--symlink "/compiler/bin/$driver" "/usr/bin/$driver")
     done

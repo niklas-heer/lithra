@@ -11,4 +11,4 @@ install -m755 "$root/recipe/root/init" "$root/init"
 if [[ ! -L $root/out ]]; then rmdir "$root/out" "$root/build"; fi
 ln -sfT work/src "$root/build"
 ln -sfT work/out "$root/out"
-bash "$root/recipe/root/archive" "$root" >"$machine/boot/initramfs.gz"
+bash "$root/recipe/root/archive" "$root" "${@:3}" >"$machine/boot/initramfs.gz"

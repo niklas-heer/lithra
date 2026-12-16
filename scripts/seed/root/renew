@@ -1,0 +1,121 @@
+#!/bin/bash
+# Run in a previous Lithra machine. Only /work is persistent and writable.
+set -euo pipefail
+umask 022
+export PATH=/usr/bin HOME=/tmp LANG=C LC_ALL=C TZ=UTC
+cd /work
+cache=/work/bundle/sources
+box=/work/builder
+machine=/work/next
+root=$machine/root
+inside() (
+    dir=$1
+    shift
+    cd "$dir"
+    mount -o rbind /dev dev
+    trap 'umount -l dev' EXIT
+    mount --bind /proc proc
+    trap 'umount proc; umount -l dev' EXIT
+    env -i PATH=/usr/bin:/bin HOME=/tmp chroot . "$@"
+)
+# Serial output is slow in a VM. Save compiler diagnostics on the work disk.
+build() (
+    stage=$1
+    shift
+    echo "Building $stage"
+    exec 3>&2
+    trap 'if (( $? != 0 )); then tail -30 "/work/$stage.log" >&3; fi' EXIT
+    inside "$@" >"/work/$stage.log" 2>&1
+)
+test ! -e "$machine"
+test ! -e "$box"
+test -s /recipe/project.tar
+test -s /recipe/root/config
+test -s /recipe/root/bootstrap
+target=rust
+source /recipe/root/check
+echo 'Preparing pinned inputs for the next machine'
+bash /recipe/root/renew-inputs /sources /work/bundle
+mkdir -p "$box"/{inputs,sources,tmp,build,sdk,out,dev,proc,usr/bin}
+while read -r hash name url; do
+    case $name in tinycc) continue ;; musl) key=musl ;; *) key=forge-$name ;; esac
+    ln "$cache/$key" "$box/inputs/$name.src"
+    case $name in gmp|mpfr|mpc|zlib|linux) ln "$box/inputs/$name.src" "$box/sources/$name" ;; esac
+done </recipe/forge-sources
+while read -r hash name url; do
+    ln "$cache/tool-$name" "$box/sources/$name"
+done </recipe/root/sources
+cp -a /etc /usr /bin /lib /lib64 "$box/"
+cp -a /sdk "$box/old"
+if [[ -d /work/modern ]]; then
+    cp -a /work/modern "$box/compiler"
+else
+    bash /recipe/root/rebuild gcc
+    mv /out/modern "$box/compiler"
+    rm -rf /work/src
+fi
+# Free /sdk for the successor's static tools.
+for path in "$box"/usr/bin/*; do
+    [[ -L $path ]] || continue
+    dest=$(readlink "$path")
+    if [[ $dest == /sdk/* ]]; then ln -sfT "/old/${dest#/sdk/}" "$path"; fi
+done
+# GCC's specs select musl for static builds. Do not put glibc first.
+sed -i 's@/sdk/@/old/@g; s@-L/usr/lib @@' "$box/usr/bin/ld"
+for tool in gcc cc cpp g++ c++; do ln -s "/compiler/bin/$tool" "$box/usr/bin/$tool"; done
+cp /recipe/root/bootstrap "$box/"
+build sdk "$box" /usr/bin/env M4=/old/bin/m4 BISON_PKGDATADIR=/old/share/bison JOBS=6 /bin/bash /bootstrap --tools-only
+rm -rf "$box/build" "$box/usr/bin"
+mv "$box/sdk" /work/sdk
+mv "$box/old" "$box/sdk"
+cp -a /usr/bin "$box/usr/"
+# Install glibc through the final /sbin and /lib links, just as on first preparation.
+mkdir -p "$box"/{build,rootfs/usr/include}
+cp -a /work/sdk "$box/rootfs/"
+bash /recipe/root/layout "$box/rootfs"
+mv "$box/compiler" "$box/rootfs/"
+cp -a /work/sdk/usr/include/{linux,asm,asm-generic} "$box/rootfs/usr/include/"
+cp /recipe/root/foundation "$box/"
+build runtime "$box" /bin/bash /foundation
+rm -rf "$box/build"
+
+kernel=/work/kernel
+mkdir -p "$machine" "$kernel"/{bin,usr/bin,dev,tmp,proc,sys,work,out}
+mv "$box/rootfs" "$root"
+mv /work/sdk "$kernel/sdk"
+cp "$kernel/sdk/bin/busybox" "$kernel/bin/"
+cp /recipe/root/kernel "$kernel/run"
+cp /recipe/root/config "$kernel/base.config"
+mv "$box/sources/linux" "$kernel/linux.src"
+build kernel "$kernel" /bin/busybox sh /run
+mv "$kernel/out" "$machine/boot"
+find "$root"/compiler/lib/gcc/*/*/include-fixed -mindepth 1 ! -name limits.h ! -name syslimits.h -delete
+rmdir "$root/sources"
+mv "$box/sources" "$root/"
+rm -rf "$box"
+cp -a /recipe "$root/"
+cp "$machine/boot/config" "$root/recipe/root/config"
+# GCC built in Lithra links cc1 against zlib. Keep the previous copy private
+# to the compiler until the new filesystem can supply its own.
+cp -L /usr/lib/libz.so.1 "$root/compiler/lib/"
+build zlib "$root" /bin/bash -c 'LD_LIBRARY_PATH=/compiler/lib bash /recipe/root/tools zlib'
+rm "$root/compiler/lib/libz.so.1"
+build tools "$root" /bin/bash /recipe/root/tools \
+    xz gzip tar diffutils patch bzip2 pkgconf perl openssl ssh2 curl python ninja cmake
+rm -rf "$root"/{compiler,work,tmp,sources}
+mkdir "$root"/{work,tmp,sources,build,out}
+inside "$root" /bin/bash -eu -o pipefail -c '
+    target=rust
+    source /recipe/root/check >&2
+    tar -xOf /recipe/project.tar Cargo.lock | python3 -I /recipe/crates.py
+' >"$root/recipe/project.crates"
+bash /recipe/root/pack "$machine" "$cache" --inside
+(cd /work/bundle && python3 -I /recipe/root/newc.py) >"$machine/boot/renew.cpio"
+rm -rf /work/bundle
+mkdir "$kernel/out"
+cp "$machine/boot/initramfs.gz" "$kernel/builder.cpio.gz"
+build EFI "$kernel" /bin/busybox sh /run --standalone
+mkdir -p "$machine/EFI/BOOT"
+mv "$kernel/out/vmlinuz" "$machine/EFI/BOOT/BOOTX64.EFI"
+rm -rf "$kernel"
+echo 'LITHRA BOOTSTRAP PASSED (renew)'

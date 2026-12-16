@@ -1,0 +1,43 @@
+#!/bin/bash
+# Upgrade an existing builder, including machines that predate guest renewal.
+set -euo pipefail
+machine=${1:?supply a build machine}
+shift
+cache=scratch/compiler-sources
+out=
+compiler=
+while (( $# )); do
+    case "$1" in
+        --cache) shift; cache=$1 ;;
+        --from-gcc) shift; compiler=$1 ;;
+        -o|--output) shift; out=$1 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ -z $out || -e $out || -L $out || ! -d $cache || ! -s $machine/root/recipe/project.tar ||
+      ! -s $machine/boot/config || ! -x $machine/root/sdk/bin/bash ||
+      ( -n $compiler && ! -x $compiler/modern/bin/g++ ) ]]; then
+    echo 'Usage: scripts/renew MACHINE [--cache DIR] [--from-gcc DIR] -o NEW_DIR' >&2
+    exit 2
+fi
+here=$(dirname "$(realpath "$0")")
+work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.renew.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+extra=()
+if [[ -n $compiler ]]; then extra=(--ro-bind "$compiler/modern" /work/modern); fi
+bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+    --cap-add CAP_SYS_CHROOT --cap-add CAP_SYS_ADMIN --ro-bind "$machine/root" / \
+    --dev /dev --proc /proc --tmpfs /tmp --ro-bind "$cache" /sources --bind "$work" /work \
+    --ro-bind "$here/seed" /work/seed --ro-bind "$here/../src/plan/forge/bootstrap" /work/bootstrap \
+    --ro-bind "$machine/boot/config" /work/config "${extra[@]}" --chdir /work \
+    --setenv PATH /usr/bin /bin/bash -eu -c '
+        cp -a seed recipe
+        cp /recipe/project.tar recipe/
+        cp bootstrap config recipe/root/
+        mount --bind /work/recipe /recipe
+        exec /bin/bash /recipe/root/renew
+    '
+mv -Tn -- "$work/next" "$out"
+test ! -e "$work/next"
+echo "Rebuilt the machine in $out"

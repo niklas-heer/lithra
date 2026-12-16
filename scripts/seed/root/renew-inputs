@@ -1,0 +1,28 @@
+#!/bin/bash
+# Keep the sources for a complete next generation, even when reusing GCC this time.
+set -euo pipefail
+here=$(dirname "$0")/..
+inputs=$1
+cache=$2/sources
+offline=true
+source "$here"/fetch
+mkdir -p "$cache"
+stage() {
+    local pin=$1 key=$2
+    if [[ ! -f $inputs/$key || -L $inputs/$key ]]; then
+        echo "Missing offline input $key" >&2
+        exit 1
+    fi
+    cp --reflink=auto "$inputs/$key" "$cache/$key"
+    fetch "$pin" "$key" ''
+}
+while read -r hash name url; do
+    stage "$hash" "$name"
+    if [[ $name == gcc10 ]]; then break; fi
+done <"$here"/sources
+while read -r hash name url; do
+    case $name in tinycc|musl) fetch "$hash" "$name" '' ;; *) stage "$hash" "forge-$name" ;; esac
+done <"$here"/forge-sources
+while read -r hash name url; do
+    stage "$hash" "tool-$name"
+done <"$here"/root/sources

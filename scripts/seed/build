@@ -68,6 +68,7 @@ for cc in ../stage3 /out/usr/bin/tcc; do
 done
 cmp ../next /out/usr/bin/tcc
 sha256sum /out/usr/bin/tcc
+test -c /dev/null
 if [[ $1 == tinycc ]]; then exit; fi
 bash /recipe/gcc
 if [[ $1 == gcc4 ]]; then exit; fi

@@ -10,7 +10,7 @@ cmp scratch/first/usr/bin/tcc scratch/second/usr/bin/tcc
 
 Each run starts in an empty directory. The script downloads [pinned sources](../scripts/seed/sources) into `scratch/compiler-sources`. Change the location with `--cache DIR`. Offline mode verifies each archive again and fails if any input is missing or damaged. Choose a new output directory for each run. The script publishes it after all requested stages pass. If compilation fails, look for the path to the saved log in the error output.
 
-## Host requirements
+## Host requirements for the first machine
 
 I tested on x86-64 Linux with 32-bit x86 execution enabled, unprivileged user namespaces and Bubblewrap. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.
 
@@ -47,7 +47,7 @@ The store keys include the contents of `modern` and the sandbox script. The CLI 
 
 ## Start again without the host filesystem
 
-Prepare the machine once. The first command builds the Forge seed. Skip it if you already have that directory. The second needs Git and GNU cpio. It builds a kernel with 32-bit execution enabled, a C library, arithmetic libraries and the [tools for the Rust build](../scripts/seed/root/sources). It removes the temporary GCC compilers before packing the image.
+Prepare the machine once. The first command builds the Forge seed. Skip it if you already have that directory. The second uses Git to take a project snapshot. The machine runs its own Python and gzip to write the boot archive. It builds a kernel with 32-bit execution enabled, a C library, arithmetic libraries and the [tools for the Rust build](../scripts/seed/root/sources). It removes the temporary GCC compilers before packing the image.
 
 ```sh
 scripts/bootstrap --forge -o scratch/source
@@ -65,7 +65,51 @@ qemu-system-x86_64 -machine accel=kvm:tcg -m 2560 -smp 4 -nic none -nographic -n
 
 The guest uses its own kernel, shell, headers, libraries, assembler and linker. The host still prepares the first machine and launches QEMU. This test cannot establish that the original build tools were trustworthy. See the [decision](../decisions/2026-12-16_030342361_rebuild-compilers-inside-a-disconnected-machine.md).
 
-### Keep the compiler
+## Rebuild the builder
+
+Once you have a builder, it can [make its successor](../scripts/seed/root/renew) offline. Each generation keeps the previous project snapshot. It rebuilds the SDK, Linux, glibc, arithmetic libraries, Python, Perl, CMake and the other tools. It removes both temporary compilers before packing the new machine.
+
+To upgrade an existing machine, use the same source cache you populated with `scripts/bootstrap --forge` and `scripts/toolroot`. The [local launcher](../scripts/renew) uses Bash, core utilities, Bubblewrap and the host Linux kernel. The build sees only the previous machine, pinned archives, recipes, kernel configuration and a private workspace.
+
+```sh
+scripts/renew scratch/builder -o scratch/next
+scripts/boot-builder scratch/next
+```
+
+By default the first command builds GCC from hex0. To reuse a trusted GCC 10 checkpoint from [scripts/rebuild](../scripts/rebuild), add `--from-gcc DIR`. The directory must contain `modern/bin/g++`. Either way, the next machine carries the sources to start again from hex0. Missing or damaged inputs stop the build before compilation.
+
+### Boot without a host build environment
+
+Find `EFI/BOOT/BOOTX64.EFI` and `boot/renew.cpio` in the new machine. The first file contains the Linux kernel and a compiler-free filesystem. It can run the TinyCC bootstrap by itself. The second holds the pinned sources for another generation. No host directory, compiler, headers, libraries, archive tools or network are needed in the guest.
+
+```sh
+scripts/boot-builder scratch/next --renew --disk scratch/generation.img
+```
+
+This command needs the complete machine directory, including `root/sdk/bin/busybox` to create the sparse 24 GiB work disk. It assigns 8 GiB of RAM to the guest. Look for `LITHRA BOOTSTRAP PASSED (renew)` and `LITHRA SEED PASSED`. The disk holds the new machine in `next/` and logs for the individual builds. Add `--shell` to inspect `/work/next` before poweroff. Supply a fresh path for each run.
+
+After shutdown, you can copy the new machine out of a trusted work disk with Linux `debugfs`. This step only retrieves the output. The guest has already built and packed it. When run as a regular user, `rdump` may report that it could not restore root ownership. Check the extracted tree by repacking it and comparing the result with the guest archive.
+
+```sh
+mkdir scratch/retrieved
+debugfs -R 'rdump /next scratch/retrieved' scratch/generation.img
+bash scripts/seed/root/archive scratch/retrieved/next/root | cmp - scratch/retrieved/next/boot/initramfs.gz
+scripts/boot-builder scratch/retrieved/next
+```
+
+To rebuild elsewhere, copy just the two boot files and omit `--disk`. The launcher requests 24 GiB of RAM. You can also boot them directly.
+
+```sh
+qemu-system-x86_64 -machine accel=kvm:tcg -m 24576 -smp 4 -nic none -nographic -no-reboot \
+  -kernel scratch/next/EFI/BOOT/BOOTX64.EFI -initrd scratch/next/boot/renew.cpio \
+  -append 'lithra.stage=renew'
+```
+
+The diskless machine loses its work when it shuts down. Omitting `-initrd` and `-append` boots the shorter TinyCC test. Both commands use QEMU's Linux boot protocol. The EFI stub is unsigned. Firmware boot on physical hardware is unverified.
+
+This [rebuild](../decisions/2026-12-16_161517548_rebuild-the-builder-offline.md) still trusts the first machine and its recipes. Its own shell, assembler and linker participate in making their replacements. Rebuilding the machine does not rebuild Rust. Use the resulting machine for the [full Rust bootstrap](#continue-through-rust).
+
+## Keep the compiler
 
 Run [the same recipe](../scripts/seed/root/rebuild) under Bubblewrap to publish the result directly to a directory. This shares the host kernel, so it requires 32-bit execution. The build can see its own processes, the prepared filesystem, offline cache, working directory, temporary files and device nodes. It refuses to start if a compiler is on its path.
 
@@ -231,6 +275,12 @@ The result should be `28`. Lithra targets Rust 1.97.1. The `--rust` path builds 
 I verified the full Rust chain in the [disconnected namespace](#continue-through-rust). The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. Its build process is separate. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
 
 ## Verification on December 16, 2026
+
+I ran `--renew --disk` in a single QEMU boot with four virtual CPUs, 8 GiB of RAM, no network and no shared directories. The guest built GCC 4.7.4 and 10.5.0 from hex0. It rebuilt the SDK, glibc, Linux and the build tools, then packed the next machine. The new standalone file booted without an external initramfs or disk and reproduced the TinyCC digest below. A separate boot rejected a one-byte change in the source archive before compiling.
+
+The kernel and 594 MiB source archive matched their inputs byte for byte. Repacking the extracted filesystem reproduced the guest’s initramfs. I also ran the stages separately in a Linux namespace using a GCC 10.5.0 checkpoint. The two builds differed in some tools, including Bash, so their complete EFI files differed too.
+
+I tested both filesystems with the same project snapshot and source-built Rust and Cargo 1.97.1. Both produced a release executable identical to the earlier build. It passed all ten plan comparisons and rejected the same three invalid recipes. A diskless boot of the Rust image rebuilt the CLI in RAM and printed the same Forge plan as the reference executable.
 
 The disconnected guest built TinyCC both in memory and on a work disk. Its compiler matched the namespace build and the original Forge bootstrap. All three produced SHA-256 `5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117`. The namespace also built GCC 4.7.4 and ran the C++ check. A clean run of `scripts/toolroot` from the saved Forge seed also passed the diskless boot and the read-only Rust standard library check.
 
