@@ -105,9 +105,30 @@ qemu-system-x86_64 -machine accel=kvm:tcg -m 24576 -smp 4 -nic none -nographic -
   -append 'lithra.stage=renew'
 ```
 
-The diskless machine loses its work when it shuts down. Omitting `-initrd` and `-append` boots the shorter TinyCC test. Both commands use QEMU's Linux boot protocol. The EFI stub is unsigned. Firmware boot on physical hardware is unverified.
+The diskless machine loses its work when it shuts down. Omitting `-initrd` and `-append` boots the shorter TinyCC test. Both commands use QEMU's Linux boot protocol.
 
 This [rebuild](../decisions/2026-12-16_161517548_rebuild-the-builder-offline.md) still trusts the first machine and its recipes. Its own shell, assembler and linker participate in making their replacements. Rebuilding the machine does not rebuild Rust. Use the resulting machine for the [full Rust bootstrap](#continue-through-rust).
+
+### Boot from UEFI firmware
+
+[Pack the standalone file](../scripts/pack-efi) into a 256 MiB FAT32 volume. Lithra's own BusyBox formats a private file and its Python installs the application at `EFI/BOOT/BOOTX64.EFI`. The command refuses an existing output path. Two runs with the same application produced identical volumes.
+
+```sh
+scripts/pack-efi scratch/next -o scratch/lithra.img
+```
+
+I tested with the x86-64 EDK II firmware bundled in the [pinned QEMU 10.0.2 source archive](../scripts/build-emulator). Extract and decompress `pc-bios/edk2-x86_64-code.fd.bz2` and `pc-bios/edk2-i386-vars.fd.bz2` into `scratch/`. Use a private copy for the writable variables.
+
+```sh
+cp scratch/edk2-i386-vars.fd scratch/test-vars.fd
+qemu-system-x86_64 -machine accel=kvm -smp 3 -m 2560 -nic none -no-reboot \
+  -nodefaults -serial stdio -display none \
+  -drive if=pflash,unit=0,format=raw,readonly=on,file=scratch/edk2-x86_64-code.fd \
+  -drive if=pflash,unit=1,format=raw,file=scratch/test-vars.fd \
+  -drive format=raw,if=virtio,readonly=on,file=scratch/lithra.img
+```
+
+The firmware found the application on the read-only disk. The guest printed `LITHRA BOOTSTRAP PASSED (tinycc)` and `LITHRA SEED PASSED`, then opened a shell. Type `exit` to power off. The EFI application is unsigned. Physical hardware and Secure Boot remain untested.
 
 ## Keep the compiler
 

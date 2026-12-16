@@ -1,0 +1,17 @@
+#!/bin/bash
+# Publish a fresh FAT volume. No block device or caller path reaches the formatter.
+set -euo pipefail
+if [[ $# != 3 || $2 != -o || ! -s $1/EFI/BOOT/BOOTX64.EFI || ! -x $1/root/sdk/bin/busybox ||
+      -z $3 || -e $3 || -L $3 ]]; then
+    echo 'Usage: scripts/pack-efi MACHINE -o NEW_IMAGE' >&2
+    exit 2
+fi
+here=$(dirname "$(realpath "$0")")
+work=$(mktemp -d "$(dirname "$(realpath -m "$3")")/.esp.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+bwrap --clearenv --die-with-parent --unshare-all --new-session --uid 0 --gid 0 \
+    --ro-bind "$1/root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$work" /work \
+    --ro-bind "$1/EFI/BOOT/BOOTX64.EFI" /tmp/BOOTX64.EFI --ro-bind "$here/efi.py" /tmp/efi.py \
+    --setenv PATH /usr/bin --chdir /work /usr/bin/python3 -IB /tmp/efi.py
+ln -T -- "$work/volume" "$3"
+echo "Packed EFI/BOOT/BOOTX64.EFI in $3"
