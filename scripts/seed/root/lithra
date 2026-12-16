@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build the frozen CLI with the first self-hosted compiler in a fresh directory.
+# Build the frozen CLI with a source-built toolchain in a fresh directory.
 set -euo pipefail
 export PATH=/out/rust/bin:/out/modern/bin:/usr/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 export CC=/out/modern/bin/gcc CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
@@ -10,15 +10,25 @@ here=/recipe
 offline=true
 export CARGO_HOME=$work/home
 [[ $jobs =~ ^[1-9][0-9]*$ ]]
-rustc --version | grep -Fx 'rustc 1.90.0-stable-mrustc'
-cargo --version | grep -F 'cargo 1.90.0 '
+compiler=$(rustc --version)
+echo "$compiler"
+case "$compiler" in
+    'rustc 1.97.1 '*) readonly rust_version=1.97.1 ;;
+    'rustc 1.90.0-stable-mrustc') readonly rust_version=1.90.0 ;;
+    *) echo 'Expected the Rust 1.97.1 or mrustc 1.90.0 checkpoint' >&2; exit 1 ;;
+esac
+cargo --version | grep -F "cargo $rust_version "
 source /recipe/fetch
 source /recipe/project-inputs
 cd "$project"
-# rustversion explicitly asks for a standard version string via RUSTVERSION.
-# Preserve the actual compiler version and remove only the mrustc build suffix.
-export RUSTC_WRAPPER=$work/rustversion
-cat >"$RUSTC_WRAPPER" <<'WRAPPER'
+if [[ $rust_version == 1.97.1 ]]; then
+    cargo build --frozen --release --jobs "$jobs" --bin lithra
+    profile=release
+else
+    # rustversion explicitly asks for a standard version string via RUSTVERSION.
+    # Preserve the actual compiler version and remove only the mrustc build suffix.
+    export RUSTC_WRAPPER=$work/rustversion
+    cat >"$RUSTC_WRAPPER" <<'WRAPPER'
 #!/bin/bash
 set -eo pipefail
 if [[ ${RUSTVERSION:-} == 1 && $# == 2 && $2 == --version ]]; then
@@ -27,11 +37,13 @@ else
     exec "$@"
 fi
 WRAPPER
-chmod +x "$RUSTC_WRAPPER"
-echo 'Testing the locked CLI below its declared Rust version with Rust 1.90'
-cargo build --frozen --ignore-rust-version --jobs "$jobs" --bin lithra
+    chmod +x "$RUSTC_WRAPPER"
+    echo 'Testing the locked CLI below its declared Rust version with Rust 1.90'
+    cargo build --frozen --ignore-rust-version --jobs "$jobs" --bin lithra
+    profile=debug
+fi
 mkdir -p "$work/cli/bin"
-cp target/debug/lithra "$work/cli/bin/"
+cp "target/$profile/lithra" "$work/cli/bin/"
 "$work/cli/bin/lithra" --version
 "$work/cli/bin/lithra" plan forge
 echo 'LITHRA CLI PASSED'

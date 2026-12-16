@@ -148,12 +148,14 @@ This is a compatibility experiment. Lithra declares Rust 1.97.1 and the locked M
 
 ### Take the build to another machine
 
-Pack the Rust checkpoint and locked crates once. Use a trusted machine and compiler directory. The image includes that compiler and the project snapshot from the machine. Packing does not rebuild the compiler.
+Use the output of the [full bootstrap](#continue-through-rust) for a release build with Rust 1.97.1. The image includes that compiler, the locked crates and the project snapshot from the machine. Packing does not rebuild the compiler. Use a trusted machine and compiler directory.
 
 ```sh
-scripts/pack-rust scratch/builder --from-rustc scratch/rust90 -o scratch/portable
+scripts/pack-rust scratch/builder --from-rustc scratch/from-source -o scratch/portable
 scripts/boot-builder scratch/portable --lithra --shell
 ```
+
+For the shorter compatibility build, substitute `scratch/rust90` for `scratch/from-source`. Only the 1.90 checkpoint uses the version override.
 
 Copy just `boot/vmlinuz` and `boot/initramfs.gz` from the output. From the directory containing those files, QEMU can start the build directly. It needs no checkout, disks, network adapter or shared folders.
 
@@ -166,11 +168,18 @@ The guest checks the crate archives, compiles Lithra and prints the Forge plan. 
 
 ### Continue through Rust
 
-The full build is experimental. Fetch the Rust releases and every crate from the lock file before disconnecting. Use the same checkout for the download and the machine. The machine contains a snapshot of Lithra from the time you ran `scripts/toolroot`.
+This path builds the release CLI with Rust 1.97.1 and enforces the declared minimum Rust version. Fetch the Rust releases and every crate from the lock file before disconnecting. Use the same checkout for the download and the machine. The machine contains a snapshot of Lithra from the time you ran `scripts/toolroot`.
 
 ```sh
 scripts/bootstrap --rust --fetch-only
 scripts/rebuild scratch/builder --rust --work scratch/long-build -o scratch/from-source
+scratch/from-source/lithra/bin/lithra plan forge
+```
+
+The output includes the compiler in `rust/bin` and the executable in `lithra/bin`. To compile the project again with a fresh Cargo home and the saved compiler, run the following command.
+
+```sh
+scripts/rebuild scratch/builder --from-rustc scratch/from-source -o scratch/rebuilt-cli
 ```
 
 Use `--cache DIR` consistently if you change the default cache. `--rustc`, `--lithra` and `--rust` accept an explicit workspace. It retains the intermediate files and `log` on failure. Keep the same stage when resuming. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
@@ -217,9 +226,9 @@ scratch/first-rust/rust/bin/mrustc scratch/sum.rs -L scratch/first-rust/rust/lib
 scratch/sum
 ```
 
-The result should be `28`. Lithra targets Rust 1.97.1. The experimental `--rust` path attempts to build rustc and Cargo from 1.90 through 1.97.1, then compile Lithra from its locked sources. It follows the release sequence documented by [dtolnay/bootstrap](https://github.com/dtolnay/bootstrap). It builds LLVM locally, disables compiler downloads and checks each compiler before deleting its build tree. Reserve substantial disk space and time. The upstream project reports 310 GB through Rust 1.93 with its layout.
+The result should be `28`. Lithra targets Rust 1.97.1. The `--rust` path builds rustc and Cargo from 1.90 through 1.97.1, then compiles Lithra from its locked sources. It follows the release sequence documented by [dtolnay/bootstrap](https://github.com/dtolnay/bootstrap). It builds LLVM locally, disables compiler downloads and checks each compiler before deleting its build tree. Reserve substantial disk space and time. The upstream project reports 310 GB through Rust 1.93 with its layout.
 
-**The full Rust chain remains unverified.** The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. The host Rust experiment does not replace them. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
+I verified the full Rust chain in the [disconnected namespace](#continue-through-rust). The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. Its build process is separate. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
 
 ## Verification on December 16, 2026
 
@@ -230,6 +239,18 @@ The longer namespace build started at hex0 with neither temporary GCC installed.
 The compiler rebuilt itself, its standard library and Cargo. After a link failure, I resumed the build with Cargo's bundled native libraries. I exported the 1.90 checkpoint and booted a fresh guest with that toolchain on a read-only disk. Cargo built the Rust 2024 project offline and the program printed `Lithra 28`. I also compiled and ran it in the interactive shell. This test used the namespace build for compilation and QEMU for reuse. I have yet to test the entire 1.90 build inside one VM.
 
 The isolated Rust 1.90 toolchain built rustc and Cargo 1.91.1. The installer initially followed two links back to the Rust checkout and tried to copy its own build directory. I resumed the build after changing the installer to omit those source links. Once the build directory was gone, I mounted the 707 MiB toolchain read-only at a different path in a fresh namespace. Cargo built a Rust 2024 project offline with an empty Cargo home. The program printed `Lithra 28`.
+
+That checkpoint built Rust 1.92.0. The chain continued through 1.93.1, 1.94.1, 1.95.0, 1.96.1 and 1.97.1. Each compiler built and ran a test program. With Rust and Cargo 1.97.1, the isolated builder ran `cargo build --frozen --release` and evaluated the Forge recipe. I mounted the final compiler at a different path in a fresh namespace and repeated the offline Rust 2024 test. The resulting program printed `Lithra 28`.
+
+I copied the compiler, CLI and locked project to a test disk and booted a fresh guest with the disk mounted read-only. The guest built a new release CLI in RAM and compared both Forge plans. They matched, and the disk's SHA-256 stayed unchanged.
+
+The original snapshot preceded a small source change for Rust 1.90 compatibility. I built the updated checkout twice with the same source-built 1.97.1 toolchain. Each run used a fresh namespace, an empty Cargo home and three build jobs. The two release executables matched byte for byte. Both had SHA-256 `c9a507813ef185df34bad91db8a559d988eba29e9158cae46ff53c7c80cc4f65`. This comparison covers two builds of the CLI with the same compiler and inputs.
+
+The original and updated CLIs matched the reference release on all ten bundled plans, a changed option, a local recipe and three error cases.
+
+I packed the source-built Rust and Cargo 1.97.1 toolchain with the updated checkout. The kernel and initramfs totaled 478 MiB. A diskless VM with 6 GiB of RAM and no network adapter verified all 149 crate archives. It built the release CLI in RAM without a version override. Its Forge plan matched the reference plan byte for byte.
+
+The full compiler build started at hex0 in a prepared namespace and resumed from saved work after interruptions. I have yet to run the entire chain from hex0 through Rust 1.97.1 in a single VM boot.
 
 The Rust 1.90 compiler built Lithra with its locked Morrow dependencies in a fresh namespace. The resulting CLI matched the Rust 1.97.1 release build on all ten bundled plans, the option change and the local recipe. Both reported identical errors for the cycle, missing dependency and impure recipe. A fresh VM compiled Lithra from the read-only compiler disk and locked crates. Its Forge plan matched the release build and the disk checksum stayed unchanged.
 

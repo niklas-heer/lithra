@@ -138,12 +138,14 @@ scripts/bootstrap --forge -o scratch/source
 scripts/check-bootstrap scratch/source
 ```
 
-The first build uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network. The builder can also compile rustc and Cargo 1.90 from source. An [experimental build](docs/bootstrap.md#build-lithra-with-the-first-compiler) uses them to compile Lithra offline below its declared Rust version. You can [pack that build into two boot files](docs/bootstrap.md#take-the-build-to-another-machine) for a diskless guest. The [longer build](docs/bootstrap.md#continue-through-rust) through Rust 1.97.1 remains experimental.
+The first build uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network.
 
 ```sh
 scripts/toolroot --seed scratch/source -o scratch/builder
 scripts/boot-builder scratch/builder
 ```
+
+The [full bootstrap](docs/bootstrap.md#continue-through-rust) builds Rust and Cargo from 1.90 through 1.97.1, then compiles Lithra with its locked dependencies. I verified this path in a Linux namespace. You can [pack the resulting compiler and sources into two boot files](docs/bootstrap.md#take-the-build-to-another-machine) to rebuild Lithra in a diskless guest. A [shorter experiment](docs/bootstrap.md#build-lithra-with-the-first-compiler) stops at Rust 1.90 and overrides the minimum Rust version.
 
 ## Rebuild the kernel inside the guest
 

@@ -749,6 +749,56 @@ printf '%s\n' "$SERIAL"
     assert!(boot(&rustc, "LITHRA REUSE PASSED (rustc)"));
 }
 
+// Exercise the guest recipe without installing either compiler on the test host.
+#[test]
+#[cfg(target_os = "linux")]
+fn portable_build_only_relaxes_the_rust_version_for_the_first_checkpoint() {
+    let run = |compiler: &str, cargo: &str| {
+        let dir = tempfile::tempdir().unwrap();
+        Command::new("/bin/bash")
+            .env_clear()
+            .env("COMPILER", compiler)
+            .env("CARGO_VERSION", cargo)
+            .current_dir(dir.path())
+            .args([
+                "-c",
+                r#"rustc() { echo "rustc $COMPILER"; }
+cargo() {
+    if [[ $1 == --version ]]; then echo "cargo $CARGO_VERSION (test)"; return; fi
+    echo "$@"
+    if [[ " $* " == *' --release '* ]]; then
+        test -z "${RUSTC_WRAPPER:-}"
+        output=target/release
+    else
+        test -x "$RUSTC_WRAPPER"
+        output=target/debug
+    fi
+    mkdir -p "$output"
+    cp /bin/true "$output/lithra"
+}
+# The crate reader leaves its loop variable in the caller's shell.
+source() { project=$work; version=; }
+. "$1" "$PWD" /unused 2"#,
+                "guest-test",
+                concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/seed/root/lithra"),
+            ])
+            .output()
+            .unwrap()
+    };
+    let current = run("1.97.1 (test)", "1.97.1");
+    assert!(current.status.success(), "{current:?}");
+    let flags = String::from_utf8_lossy(&current.stdout);
+    assert!(flags.contains("build --frozen --release"));
+    assert!(!flags.contains("--ignore-rust-version"));
+    let first = run("1.90.0-stable-mrustc", "1.90.0");
+    assert!(first.status.success(), "{first:?}");
+    assert!(
+        String::from_utf8_lossy(&first.stdout).contains("build --frozen --ignore-rust-version")
+    );
+    assert!(!run("1.97.1 (test)", "1.90.0").status.success());
+    assert!(!run("1.96.1 (test)", "1.96.1").status.success());
+}
+
 // The compiler bootstrap rewrites layout checks in place with GNU sed.
 #[test]
 #[cfg(target_os = "linux")]
