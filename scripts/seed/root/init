@@ -15,10 +15,19 @@ for option in $(cat /proc/cmdline); do
 done
 build() {
     set -eu
-    if [[ $disks == readonly ]]; then
+    if [[ $target == lithra && $disks == no ]]; then
+        /bin/bash /recipe/root/lithra /tmp /sources 1
+        return
+    elif [[ $disks == readonly ]]; then
         blkid /dev/vda | grep -Fq 'LABEL="lithra-build"'
         mount -t ext4 -o ro,noload,nodev,nosuid /dev/vda /work
-        /bin/bash /recipe/root/use "$target"
+        if [[ $target == lithra ]]; then
+            mkdir /tmp/cache
+            tar --no-same-owner -xf /dev/vdb -C /tmp/cache
+            /bin/bash /recipe/root/lithra /tmp /tmp/cache 1
+        else
+            /bin/bash /recipe/root/use "$target"
+        fi
         return
     elif [[ $disks == yes ]]; then
         # Never partition or format a guest disk. The launcher supplies an empty
@@ -47,6 +56,7 @@ if [[ $? == 0 ]]; then
         echo 'Inspect /out or compile in /tmp. Exit to power off.'
         export CC=/out/modern/bin/gcc MRUSTC_TARGET_VER=1.90
         export PATH=/out/lithra/bin:/out/rust/bin:/out/modern/bin:/out/bin:$PATH
+        if [[ $target == lithra ]]; then export PATH=/tmp/cli/bin:$PATH; fi
         setsid cttyhack /bin/bash -i
     fi
 else

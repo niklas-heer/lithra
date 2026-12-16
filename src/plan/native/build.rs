@@ -14,9 +14,14 @@ use std::{
 
 pub(super) fn download(url: &str, mut dest: &File) -> io::Result<()> {
     static CLIENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        #[expect(
+            clippy::duration_suboptimal_units,
+            reason = "The Rust 1.90 bootstrap compiler predates Duration::from_mins"
+        )]
+        const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
         let config = ureq::Agent::config_builder()
             .https_only(true)
-            .timeout_global(Some(std::time::Duration::from_mins(3)))
+            .timeout_global(Some(TIMEOUT))
             .build();
         ureq::Agent::new_with_config(config)
     });

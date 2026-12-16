@@ -1,0 +1,23 @@
+# Cargo does not exist yet. Materialize the exact registry sources from Cargo.lock.
+project=$work/src/project
+if "${fetch_only:-false}"; then project=$work/check; fi
+mkdir -p "$project"/{deps,.cargo}
+if [[ $here == /recipe ]]; then
+    tar --no-same-owner -xf /recipe/project.tar -C "$project"
+else
+    bash "$here/project" | tar xf - -C "$project"
+fi
+python3 -I "$here/crates.py" <"$project/Cargo.lock" >"$work/crates"
+while read -r hash name version; do
+    file=$name-$version.crate
+    fetch "$hash" "$file" "https://static.crates.io/crates/$name/$file"
+    if "${fetch_only:-false}"; then continue; fi
+    tar xf "$cache/$file" --no-same-owner -C "$project/deps"
+    printf '{"files":{},"package":"%s"}\n' "$hash" >"$project/deps/$name-$version/.cargo-checksum.json"
+done <"$work/crates"
+cat >"$project/.cargo/config.toml" <<'CONFIG'
+[source.crates-io]
+replace-with = "sources"
+[source.sources]
+directory = "deps"
+CONFIG

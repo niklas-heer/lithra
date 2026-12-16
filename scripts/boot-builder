@@ -15,7 +15,7 @@ while (( $# )); do
         --shell) check= ;;
         --run) shift; reuse=$1 ;;
         --disk) shift; disk=$1 ;;
-        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust) target=${1#--} ;;
+        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra) target=${1#--} ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -23,8 +23,9 @@ done
 boot=$machine/boot
 if [[ ! -s $boot/vmlinuz || ! -s $boot/initramfs.gz || -e $disk || -L $disk ||
       ( -n $reuse && ( -n $disk || ! -f $reuse || -L $reuse || $reuse == *,* ) ) ||
-      ( $target != tinycc && -z $disk && -z $reuse ) || $disk == *,* ]]; then
-    echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust]' >&2
+      ( $target == lithra && -n $disk ) ||
+      ( $target != tinycc && $target != lithra && -z $disk && -z $reuse ) || $disk == *,* ]]; then
+    echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra]' >&2
     exit 2
 fi
 emulator=qemu-system-x86_64
@@ -39,10 +40,24 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 attached=no
 drives=()
-if [[ -n $reuse ]]; then
+list_crates() {
+    while read -r hash name version; do
+        file=$name-$version.crate
+        [[ -f $cache/$file && ! -L $cache/$file ]] || { echo "Missing input $file" >&2; exit 1; }
+        echo "$file"
+    done <"$machine/root/recipe/project.crates"
+}
+if [[ $target == lithra && -z $reuse ]]; then
+    memory=6144
+elif [[ -n $reuse ]]; then
     if [[ $target == rust ]]; then memory=6144; fi
     attached=readonly
     drives=(-drive "file=$reuse,format=raw,if=virtio,readonly=on")
+    if [[ $target == lithra ]]; then
+        list_crates >"$work/list"
+        tar -C "$cache" --no-recursion --verbatim-files-from -T "$work/list" -cf "$work/crates"
+        drives+=(-drive "file=$work/crates,format=raw,if=virtio,readonly=on")
+    fi
 elif [[ -n $disk ]]; then
     case "$target" in
         tinycc) size=1G ;;
@@ -63,11 +78,7 @@ elif [[ -n $disk ]]; then
         esac
     done <"$machine/root/recipe/sources" >"$work/list"
     if [[ $target == rust ]]; then
-        while read -r hash name version; do
-            file=$name-$version.crate
-            [[ -f $cache/$file && ! -L $cache/$file ]] || { echo "Missing input $file" >&2; exit 1; }
-            echo "$file"
-        done <"$machine/root/recipe/project.crates" >>"$work/list"
+        list_crates >>"$work/list"
     fi
     tar -C "$cache" --no-recursion --verbatim-files-from -T "$work/list" -cf "$inputs"
     # Create a private regular file first. Never pass a caller's path to mkfs.
@@ -85,7 +96,10 @@ if [[ -n $check ]]; then exec </dev/null; fi
     -append "console=ttyS0 quiet panic=-1 $check lithra.stage=$target lithra.disks=$attached" \
     | tee "$work/serial"
 tr -d '\r' <"$work/serial" >"$work/log"
-if [[ -n $reuse ]]; then
+if [[ $target == lithra && -z $reuse ]]; then
+    grep -Fxq 'LITHRA SEED PASSED' "$work/log"
+    grep -Fxq 'LITHRA CLI PASSED' "$work/log"
+elif [[ -n $reuse ]]; then
     grep -Fxq "LITHRA REUSE PASSED ($target)" "$work/log"
 else
     grep -Fxq "LITHRA BOOTSTRAP PASSED ($target)" "$work/log"

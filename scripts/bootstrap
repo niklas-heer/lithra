@@ -12,6 +12,7 @@ out=
 while (( $# )); do
     case "$1" in
         --fetch-only) fetch_only=true ;;
+        --crates) target=crates ;;
         --forge) forge=true ;;
         --offline) offline=true ;;
         --tinycc|--gcc4|--mrustc|--rust-std|--rustc|--rust) target=${1#--} ;;
@@ -21,8 +22,11 @@ while (( $# )); do
     esac
     shift
 done
-if [[ $fetch_only == true && -n $out ]] || [[ $fetch_only == false && ( -z $out || -e $out || -L $out ) ]]; then
+if [[ ( $target == crates && ( $fetch_only != true || $forge == true ) ) ||
+      ( $fetch_only == true && -n $out ) ||
+      ( $fetch_only == false && ( -z $out || -e $out || -L $out ) ) ]]; then
     echo 'Usage: scripts/bootstrap [--offline] [--forge] [--cache DIR] [--tinycc|--gcc4|--mrustc|--rust-std|--rustc|--rust] (--fetch-only | -o NEW_DIR)' >&2
+    echo '       scripts/bootstrap --crates --fetch-only [--offline] [--cache DIR]' >&2
     exit 2
 fi
 if "$forge" && [[ $target == tinycc || $target == gcc4 ]]; then
@@ -47,6 +51,10 @@ cleanup() {
 trap cleanup EXIT
 mkdir "$work/out" "$work/src"
 source "$here/fetch"
+if [[ $target == crates ]]; then
+    source "$here/project-inputs"
+    exit 0
+fi
 source "$here/inputs"
 if "$fetch_only"; then exit 0; fi
 source "$here/hex"

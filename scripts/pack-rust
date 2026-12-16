@@ -1,0 +1,41 @@
+#!/bin/bash
+# Produce a diskless guest from a trusted toolroot, its crate cache and a rustc checkpoint.
+set -euo pipefail
+machine=${1:?supply a build machine}
+shift
+cache=scratch/compiler-sources
+out=
+compiler=
+while (( $# )); do
+    case "$1" in
+        --cache) shift; cache=$1 ;;
+        --from-rustc) shift; compiler=$1 ;;
+        -o|--output) shift; out=$1 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ -z $out || -e $out || -L $out || -z $compiler || ! -x $compiler/rust/bin/rustc ||
+      ! -x $compiler/modern/bin/gcc || ! -s $machine/root/recipe/root/archive ||
+      ! -f $machine/boot/vmlinuz || ! -s $machine/root/recipe/project.crates ]]; then
+    echo 'Usage: scripts/pack-rust MACHINE --from-rustc DIR [--cache DIR] -o NEW_DIR' >&2
+    exit 2
+fi
+work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.pack-rust.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+cp -a --reflink=auto "$machine/root" "$root"
+mkdir -p "$work/image/boot" "$root/work/out"
+cp -a --reflink=auto "$compiler/modern" "$compiler/rust" "$root/work/out/"
+offline=true
+source "$root/recipe/fetch"
+while read -r hash name version; do
+    file=$name-$version.crate
+    fetch "$hash" "$file" ""
+    cp --reflink=auto "$cache/$file" "$root/sources/"
+done <"$root/recipe/project.crates"
+cp "$machine/boot/vmlinuz" "$work/image/boot/"
+bash "$root/recipe/root/archive" "$root" >"$work/image/boot/initramfs.gz"
+mv -Tn -- "$work/image" "$out"
+test ! -e "$work/image"
+echo "Packed the Rust guest in $out"

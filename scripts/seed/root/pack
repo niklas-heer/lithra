@@ -11,9 +11,4 @@ install -m755 "$root/recipe/root/init" "$root/init"
 if [[ ! -L $root/out ]]; then rmdir "$root/out" "$root/build"; fi
 ln -sfT work/src "$root/build"
 ln -sfT work/out "$root/out"
-(
-    cd "$root"
-    find . -exec touch -h -d @1704067200 {} +
-    find . -print0 | LC_ALL=C sort -z |
-        cpio --null --reproducible --owner=0:0 -o -H newc | gzip -n -1
-) >"$machine/boot/initramfs.gz"
+bash "$root/recipe/root/archive" "$root" >"$machine/boot/initramfs.gz"

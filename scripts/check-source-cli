@@ -1,0 +1,36 @@
+#!/bin/bash
+# Compare bootstrap and reference CLIs offline without any tools on their PATH.
+set -euo pipefail
+candidate=${1:?supply the source-built Lithra executable}
+reference=${2:?supply the reference Lithra executable}
+here=$(dirname "$(realpath "$0")")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+compare() {
+    env -i PATH=/missing "$reference" "$@" >"$work/reference"
+    env -i PATH=/missing "$candidate" "$@" >"$work/candidate"
+    cmp "$work/reference" "$work/candidate"
+}
+compare list
+mv "$work/reference" "$work/packages"
+test -s "$work/packages"
+while read -r name version builder; do
+    compare plan "$name"
+    echo "Matched $name $version"
+done <"$work/packages"
+compare plan ripgrep --options '{"pcre2":false}'
+compare plan root --recipes "$here/../tests/fixtures"
+reject() {
+    local status=0
+    env -i PATH=/missing "$1" plan "$2" --recipes "$here/../tests/fixtures" \
+        >"$work/stdout" 2>"$3" || status=$?
+    test "$status" = 1
+    test ! -s "$work/stdout"
+    test -s "$3"
+}
+for name in cycle broken impure; do
+    reject "$reference" "$name" "$work/reference"
+    reject "$candidate" "$name" "$work/candidate"
+    cmp "$work/reference" "$work/candidate"
+    echo "Rejected $name"
+done

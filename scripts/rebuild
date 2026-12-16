@@ -5,7 +5,8 @@ machine=${1:?supply a build machine}
 shift
 cache=scratch/compiler-sources
 out=
-target=tinycc
+target=
+compiler=
 workspace=
 jobs=4
 action=start
@@ -15,6 +16,7 @@ while (( $# )); do
             echo '--jobs requires a positive integer' >&2
             exit 2
         } ;;
+        --from-rustc) shift; compiler=${1:?missing toolchain} ;;
         --work) shift; workspace=$1 ;;
         --resume) shift; workspace=$1; action=resume ;;
         --cache) shift; cache=$1 ;;
@@ -24,10 +26,11 @@ while (( $# )); do
     esac
     shift
 done
-if [[ ( $action == resume && ( ! -f $workspace/src/rust-inputs.sha256 || ! -x $workspace/out/modern/bin/gcc ) ) ||
+if [[ ( -n $compiler && ( -n $target || -n $workspace || ! -x $compiler/rust/bin/rustc || ! -f $machine/root/recipe/root/lithra ) ) ||
+      ( $action == resume && ( ! -f $workspace/src/rust-inputs.sha256 || ! -x $workspace/out/modern/bin/gcc ) ) ||
       ( -n $workspace && $target != rust && $target != rustc ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
       ! -f $machine/root/recipe/root/rebuild || ! -d $cache ]]; then
-    echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
+    echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--from-rustc DIR|--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
     exit 2
 fi
 if [[ -z $workspace ]]; then
@@ -39,9 +42,17 @@ else
     exec 9<"$work"
     flock -n 9 || { echo 'Workspace is busy' >&2; exit 1; }
 fi
+mounts=()
+output=$work/out
+command=(/recipe/root/rebuild "${target:-tinycc}" "$action" "$jobs")
+if [[ -n $compiler ]]; then
+    mounts=(--ro-bind "$compiler" /work/out)
+    output=$work/cli
+    command=(/recipe/root/lithra /work /sources "$jobs")
+fi
 bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
     --cap-add CAP_SYS_CHROOT --ro-bind "$machine/root" / --dev /dev --proc /proc --tmpfs /tmp \
     --ro-bind "$cache" /sources --bind "$work" /work \
-    --chdir /work /bin/bash /recipe/root/rebuild "$target" "$action" "$jobs"
-mv -Tn -- "$work/out" "$out"
-test ! -e "$work/out"
+    "${mounts[@]}" --chdir /work /bin/bash "${command[@]}"
+mv -Tn -- "$output" "$out"
+test ! -e "$output"

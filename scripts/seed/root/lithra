@@ -1,0 +1,37 @@
+#!/bin/bash
+# Build the frozen CLI with the first self-hosted compiler in a fresh directory.
+set -euo pipefail
+export PATH=/out/rust/bin:/out/modern/bin:/usr/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export CC=/out/modern/bin/gcc CARGO_NET_OFFLINE=true CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+work=$1
+cache=$2
+jobs=$3
+here=/recipe
+offline=true
+export CARGO_HOME=$work/home
+[[ $jobs =~ ^[1-9][0-9]*$ ]]
+rustc --version | grep -Fx 'rustc 1.90.0-stable-mrustc'
+cargo --version | grep -F 'cargo 1.90.0 '
+source /recipe/fetch
+source /recipe/project-inputs
+cd "$project"
+# rustversion explicitly asks for a standard version string via RUSTVERSION.
+# Preserve the actual compiler version and remove only the mrustc build suffix.
+export RUSTC_WRAPPER=$work/rustversion
+cat >"$RUSTC_WRAPPER" <<'WRAPPER'
+#!/bin/bash
+set -eo pipefail
+if [[ ${RUSTVERSION:-} == 1 && $# == 2 && $2 == --version ]]; then
+    "$@" | sed 's/^rustc 1\.90\.0-stable-mrustc$/rustc 1.90.0/'
+else
+    exec "$@"
+fi
+WRAPPER
+chmod +x "$RUSTC_WRAPPER"
+echo 'Testing the locked CLI below its declared Rust version with Rust 1.90'
+cargo build --frozen --ignore-rust-version --jobs "$jobs" --bin lithra
+mkdir -p "$work/cli/bin"
+cp target/debug/lithra "$work/cli/bin/"
+"$work/cli/bin/lithra" --version
+"$work/cli/bin/lithra" plan forge
+echo 'LITHRA CLI PASSED'
