@@ -65,8 +65,8 @@ CONFIG
     fi
     rm -rf pending
     mkdir pending
-    cp -aL "$stage"/{bin,lib} pending/
     if [[ $version == 1.90.0 ]]; then
+        cp -aL "$stage"/{bin,lib} pending/
         # The generated launcher hardcodes the original build directory.
         test -x pending/bin/rustc_binary
         cat >pending/bin/rustc <<'LAUNCH'
@@ -77,6 +77,11 @@ lib=$bin/../lib
 export LD_LIBRARY_PATH="$lib:$lib/rustlib/x86_64-unknown-linux-gnu/lib"
 exec "$bin/rustc_binary" "$@"
 LAUNCH
+    else
+        # x.py links both source directories back to the checkout containing stage2.
+        # Preserve links while copying, then discard the source references before relocation.
+        cp -a "$stage"/{bin,lib} pending/
+        rm -rf pending/lib/rustlib/{src,rustc-src}
     fi
     cp -L "$cargo" pending/bin/cargo
     probe "$PWD/pending" "$version"
