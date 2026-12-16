@@ -1,6 +1,6 @@
 while read -r hash name url; do
     case "$target/$name" in
-        tinycc/gcc|gcc4/gcc10|gcc/mrustc|mrustc/rustc-*|rust-std/rustc-1.91.1) break ;;
+        tinycc/gcc|gcc4/gcc10|gcc/mrustc|mrustc/rustc-*|rust-std/rustc-1.91.1|rustc/rustc-1.91.1) break ;;
     esac
     fetch "$hash" "$name" "$url"
     if "${fetch_only:-false}"; then continue; fi

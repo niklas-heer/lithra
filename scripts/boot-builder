@@ -8,12 +8,14 @@ target=tinycc
 disk=
 reuse=
 memory=2560
+check=lithra.check
 while (( $# )); do
     case "$1" in
         --cache) shift; cache=$1 ;;
+        --shell) check= ;;
         --run) shift; reuse=$1 ;;
         --disk) shift; disk=$1 ;;
-        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rust) target=${1#--} ;;
+        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust) target=${1#--} ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
     esac
     shift
@@ -22,8 +24,16 @@ boot=$machine/boot
 if [[ ! -s $boot/vmlinuz || ! -s $boot/initramfs.gz || -e $disk || -L $disk ||
       ( -n $reuse && ( -n $disk || ! -f $reuse || -L $reuse || $reuse == *,* ) ) ||
       ( $target != tinycc && -z $disk && -z $reuse ) || $disk == *,* ]]; then
-    echo 'Usage: scripts/boot-builder MACHINE [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rust]' >&2
+    echo 'Usage: scripts/boot-builder MACHINE [--shell] [--disk NEW_IMAGE | --run IMAGE] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust]' >&2
     exit 2
+fi
+emulator=qemu-system-x86_64
+if ! command -v "$emulator" >/dev/null; then
+    emulator="$(dirname "$(realpath "$0")")/../target/emulator/bin/$emulator"
+    if [[ ! -x $emulator ]]; then
+        echo 'Build the local emulator with mise run build-emulator or install QEMU' >&2
+        exit 1
+    fi
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -39,6 +49,7 @@ elif [[ -n $disk ]]; then
         gcc4) size=6G; memory=4096 ;;
         gcc|mrustc) size=16G; memory=6144 ;;
         rust-std) size=24G; memory=8192 ;;
+        rustc) size=48G; memory=12288 ;;
         rust) size=96G; memory=12288 ;;
     esac
     # Stage only regular source files. No directory from the host is mounted in the VM.
@@ -48,7 +59,7 @@ elif [[ -n $disk ]]; then
         [[ -f $cache/$name && ! -L $cache/$name ]] || { echo "Missing input $name" >&2; exit 1; }
         echo "$name"
         case "$target/$name" in
-            tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0) break ;;
+            tinycc/musl|gcc4/gcc|gcc/gcc10|mrustc/mrustc|rust-std/rustc-1.90.0|rustc/rustc-1.90.0) break ;;
         esac
     done <"$machine/root/recipe/sources" >"$work/list"
     if [[ $target == rust ]]; then
@@ -68,10 +79,11 @@ elif [[ -n $disk ]]; then
     attached=yes
     drives=(-drive "file=$image,format=raw,if=virtio" -drive "file=$inputs,format=raw,if=virtio,readonly=on")
 fi
-qemu-system-x86_64 -machine accel=kvm:tcg -nic none -no-reboot -nographic -smp 4 -m "$memory" \
+if [[ -n $check ]]; then exec </dev/null; fi
+"$emulator" -machine accel=kvm:tcg -nic none -no-reboot -nographic -smp 4 -m "$memory" \
     -kernel "$boot/vmlinuz" -initrd "$boot/initramfs.gz" "${drives[@]}" \
-    -append "console=ttyS0 quiet panic=-1 lithra.check lithra.stage=$target lithra.disks=$attached" \
-    </dev/null | tee "$work/serial"
+    -append "console=ttyS0 quiet panic=-1 $check lithra.stage=$target lithra.disks=$attached" \
+    | tee "$work/serial"
 tr -d '\r' <"$work/serial" >"$work/log"
 if [[ -n $reuse ]]; then
     grep -Fxq "LITHRA REUSE PASSED ($target)" "$work/log"

@@ -1,0 +1,21 @@
+#!/bin/bash
+# Test the published pair without any registry, inherited Cargo home or build cache.
+set -euo pipefail
+export PATH=/out/rust/bin:/out/modern/bin:/usr/bin
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+export CARGO_HOME=$work/home CARGO_NET_OFFLINE=true
+rustc --version | grep -F 'rustc 1.90.0'
+cargo --version | grep -F 'cargo 1.90.0'
+mkdir src
+cat >Cargo.toml <<'TOML'
+[package]
+name = "sum"
+version = "0.1.0"
+edition = "2024"
+TOML
+echo 'fn main() { println!("Lithra {}", (1..=7).sum::<i32>()); }' >src/main.rs
+cargo build --offline
+test "$(target/debug/sum)" = 'Lithra 28'
+target/debug/sum

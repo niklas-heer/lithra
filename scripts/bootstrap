@@ -14,7 +14,7 @@ while (( $# )); do
         --fetch-only) fetch_only=true ;;
         --forge) forge=true ;;
         --offline) offline=true ;;
-        --tinycc|--gcc4|--mrustc|--rust-std|--rust) target=${1#--} ;;
+        --tinycc|--gcc4|--mrustc|--rust-std|--rustc|--rust) target=${1#--} ;;
         --cache) shift; cache=$1 ;;
         -o|--output) shift; out=$1 ;;
         *) echo "Unknown option $1" >&2; exit 2 ;;
@@ -22,7 +22,7 @@ while (( $# )); do
     shift
 done
 if [[ $fetch_only == true && -n $out ]] || [[ $fetch_only == false && ( -z $out || -e $out || -L $out ) ]]; then
-    echo 'Usage: scripts/bootstrap [--offline] [--forge] [--cache DIR] [--tinycc|--gcc4|--mrustc|--rust-std|--rust] (--fetch-only | -o NEW_DIR)' >&2
+    echo 'Usage: scripts/bootstrap [--offline] [--forge] [--cache DIR] [--tinycc|--gcc4|--mrustc|--rust-std|--rustc|--rust] (--fetch-only | -o NEW_DIR)' >&2
     exit 2
 fi
 if "$forge" && [[ $target == tinycc || $target == gcc4 ]]; then
@@ -53,7 +53,7 @@ source "$here/hex"
 
 echo "Building $target in a clean filesystem"
 extra=()
-if [[ $target == rust ]]; then
+if [[ $target == rust || $target == rustc ]]; then
     extra+=(--ro-bind /usr/share/cmake /usr/share/cmake --ro-bind /usr/share/perl5 /usr/share/perl5)
 fi
 bash "$here/../../src/plan/forge/sandbox" "${extra[@]}" \

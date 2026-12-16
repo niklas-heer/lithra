@@ -6,7 +6,7 @@ umask 022
 export SEED_JOBS=4
 target=${1:-tinycc}
 case "$target" in
-    tinycc|gcc4|gcc|mrustc|rust-std|rust) ;;
+    tinycc|gcc4|gcc|mrustc|rust-std|rustc|rust) ;;
     *) echo "Unsupported compiler stage $target" >&2; exit 2 ;;
 esac
 here=/recipe
@@ -19,14 +19,18 @@ mkdir -p "$work/src" "$work/out"
 source "$here/fetch"
 cd /build
 if [[ ${2:-start} == resume ]]; then
-    test "$target" = rust
+    if [[ -d project ]]; then
+        test "$target" = rust
+    else
+        test "$target" = rustc
+    fi
     sha256sum /recipe/sources /recipe/project.tar | cmp - rust-inputs.sha256 || {
         echo 'The source list or project differs from this workspace' >&2
         exit 1
     }
     fetch_only=true
     source "$here/inputs"
-    command=(bash /recipe/rust rust)
+    command=(bash /recipe/rust "$target")
 else
     source "$here/inputs"
     source "$here/hex"

@@ -24,15 +24,15 @@ for package; do
         zlib) ;;
         bzip2)
             rm -f /usr/bin/{bzip2,bunzip2,bzcat,bzip2recover,bzgrep,bzfgrep,bzegrep,bzmore,bzless,bzdiff,bzcmp}
-            make -j"$jobs" PREFIX=/usr CC="$CC" bzip2
-            make PREFIX=/usr CC="$CC" install
+            make -j"$jobs" PREFIX=/usr CC="$CC" CFLAGS="-O2 -fPIC -D_FILE_OFFSET_BITS=64" bzip2
+            make PREFIX=/usr CC="$CC" CFLAGS="-O2 -fPIC -D_FILE_OFFSET_BITS=64" install
             continue ;;
         perl)
             sh Configure -des -Dprefix=/usr -Dcc="$CC" -Doptimize=-O1 -Dman1dir=none -Dman3dir=none ;;
         python) args+=(--without-ensurepip --disable-test-modules --without-static-libpython) ;;
         openssl) perl ./Configure linux-x86_64 --prefix=/usr --libdir=lib no-tests no-docs no-shared ;;
-        ssh2) args+=(--disable-shared --with-libssl-prefix=/usr) ;;
-        curl) args+=(--with-openssl --disable-shared --disable-docs --without-libpsl --without-libidn2 --without-zstd --without-brotli --without-nghttp2) ;;
+        ssh2) args+=(--disable-shared --with-pic --with-libssl-prefix=/usr) ;;
+        curl) args+=(--with-pic --with-openssl --disable-shared --disable-docs --without-libpsl --without-libidn2 --without-zstd --without-brotli --without-nghttp2) ;;
         pkgconf) args+=(--disable-shared --with-pkg-config-dir=/usr/lib/pkgconfig:/usr/share/pkgconfig) ;;
         ninja)
             python3 configure.py --bootstrap

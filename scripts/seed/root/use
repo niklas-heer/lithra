@@ -12,7 +12,7 @@ case "${1:?missing stage}" in
         chroot test /hello
         exit ;;
     gcc4) export PATH=/out/bin:/usr/bin ;;
-    gcc|mrustc|rust-std|rust) export PATH=/out/modern/bin:/usr/bin ;;
+    gcc|mrustc|rust-std|rustc|rust) export PATH=/out/modern/bin:/usr/bin ;;
     *) exit 2 ;;
 esac
 echo '#include <iostream>
@@ -28,6 +28,7 @@ case "$1" in
         mrustc sum.rs -L /out/rust/lib -o sum >compiler.log
         test "$(./sum)" = 'Lithra 28'
         ./sum ;;
+    rustc) bash /recipe/cargo-check ;;
     rust)
         rustc sum.rs -o sum
         test "$(./sum)" = 'Lithra 28'

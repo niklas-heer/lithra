@@ -19,3 +19,5 @@ if ! /bin/sh -e "$command_file"; then
     if [[ $output == *.rlib && -f $output && ! -s $output ]]; then rm -f -- "$output"; fi
     exit 1
 fi
+# The .rlib marker, .hir and .o are sufficient for later crates and retries.
+if [[ $output == *.rlib && -s $output.o ]]; then rm -f -- "$output.c"; fi

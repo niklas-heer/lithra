@@ -136,7 +136,7 @@ scripts/bootstrap --forge -o scratch/source
 scripts/check-bootstrap scratch/source
 ```
 
-The first build uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network. The complete Rust build remains experimental.
+The first build uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network. The builder can also compile rustc and Cargo 1.90 from source. The [longer build](docs/bootstrap.md#continue-through-rust) through Rust 1.97.1 remains experimental.
 
 ```sh
 scripts/toolroot --seed scratch/source -o scratch/builder

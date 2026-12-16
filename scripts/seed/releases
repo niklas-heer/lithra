@@ -1,7 +1,7 @@
 #!/bin/bash
 # Keep the last working compiler until its successor builds and runs a program.
 set -euo pipefail
-unset MRUSTC_TARGET_VER RUSTC_VERSION CXXFLAGS_EXTRA
+unset MRUSTC_TARGET_VER RUSTC_VERSION CXXFLAGS_EXTRA LIBSSH2_SYS_USE_PKG_CONFIG
 export CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true
 host=x86_64-unknown-linux-gnu
 mkdir -p /build/toolchains
@@ -46,6 +46,7 @@ rustc = "$previous/bin/rustc"
 cargo = "$previous/bin/cargo"
 docs = false
 extended = true
+cargo-native-static = true
 vendor = true
 tools = ["cargo"]
 [llvm]
@@ -65,12 +66,29 @@ CONFIG
     rm -rf pending
     mkdir pending
     cp -aL "$stage"/{bin,lib} pending/
+    if [[ $version == 1.90.0 ]]; then
+        # The generated launcher hardcodes the original build directory.
+        test -x pending/bin/rustc_binary
+        cat >pending/bin/rustc <<'LAUNCH'
+#!/bin/sh
+set -eu
+bin=$(dirname "$(realpath "$0")")
+lib=$bin/../lib
+export LD_LIBRARY_PATH="$lib:$lib/rustlib/x86_64-unknown-linux-gnu/lib"
+exec "$bin/rustc_binary" "$@"
+LAUNCH
+    fi
     cp -L "$cargo" pending/bin/cargo
     probe "$PWD/pending" "$version"
     mv pending "$prefix"
     previous=$prefix
     rm -rf "$tree"
 done
+if [[ ${1:-rust} == rustc ]]; then
+    test "$previous" = /build/toolchains/1.90.0
+    cp -a "$previous/." /out/rust/
+    exec bash /recipe/cargo-check
+fi
 test "$previous" = /build/toolchains/1.97.1
 cp -a "$previous/." /out/rust/
 export PATH=/out/rust/bin:$PATH

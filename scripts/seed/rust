@@ -4,8 +4,8 @@ export PATH=/out/modern/bin:/usr/bin
 export CC=/out/modern/bin/gcc CXX=/out/modern/bin/g++ CXXFLAGS_EXTRA='-O1 -g0'
 export MRUSTC_TARGET_VER=1.90 RUSTC_VERSION=1.90.0 LIBSSH2_SYS_USE_PKG_CONFIG=true
 export PARLEVEL=4 LLVM_TARGETS=X86 CARGO_NET_OFFLINE=true
-if [[ $1 == rust && -d /build/toolchains/1.90.0 ]]; then
-    exec bash /recipe/releases
+if [[ ( $1 == rust || $1 == rustc ) && -d /build/toolchains/1.90.0 ]]; then
+    exec bash /recipe/releases "$1"
 fi
 cd /build/mrustc
 # Use the pinned revision without invoking Git in the release archive.
@@ -43,9 +43,15 @@ echo 'Building rustc, Cargo and LLVM from Rust 1.90 sources'
 bash /recipe/llvm >&2
 for tool in cargo rustc; do
     # Ninja owns this directory. The upstream Makefile otherwise reconfigures LLVM for Make.
-    MRUSTC_PATH=/recipe/mrustc make -j2 -f minicargo.mk -o LIBS -o bin/mrustc -o bin/minicargo \
+    MRUSTC_PATH=/recipe/mrustc PARLEVEL=2 make -j2 -f minicargo.mk -o LIBS -o bin/mrustc -o bin/minicargo \
         -o "rustc-$RUSTC_VERSION-src/build/bin/llvm-config" \
         -o "rustc-$RUSTC_VERSION-src/build/Makefile" "output-$RUSTC_VERSION/$tool" >&2
 done
-make -j"$PARLEVEL" -C run_rustc >&2
-exec bash /recipe/releases
+# Use the native libraries vendored in the Rust archive. In particular, Cargo
+# 1.90 cannot compile against an installation of OpenSSL 4.
+unset LIBSSH2_SYS_USE_PKG_CONFIG
+sed '/--manifest-path $(RUST_SRC_CARGO)Cargo.toml$/s/$/ --features all-static/' \
+    run_rustc/Makefile >/build/rust-bootstrap.mk
+grep -q -- '--features all-static' /build/rust-bootstrap.mk
+make -j"$PARLEVEL" -C run_rustc -f /build/rust-bootstrap.mk >&2
+exec bash /recipe/releases "$1"

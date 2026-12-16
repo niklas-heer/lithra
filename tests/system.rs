@@ -739,6 +739,9 @@ printf '%s\n' "$SERIAL"
     assert!(boot(&reuse, warm));
     assert!(!boot(&reuse, cold));
     assert!(!boot(&reuse, "LITHRA REUSE PASSED (tinycc)"));
+    let rustc = ["--rustc", "--run", "saved.img"];
+    assert!(!boot(&rustc, warm));
+    assert!(boot(&rustc, "LITHRA REUSE PASSED (rustc)"));
 }
 
 #[test]

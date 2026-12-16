@@ -6,11 +6,11 @@ if [[ -e /compiler || -e /sdk/libexec/gcc || -e /sdk/bin/gcc ]]; then
     echo 'Temporary compiler still present in the machine' >&2
     exit 1
 fi
-if [[ $target == rust ]]; then
+if [[ $target == rust || $target == rustc ]]; then
     for name in as ld make patch pkg-config perl python3 ninja cmake; do
         command -v "$name" >/dev/null
     done
-    python3 -I -c 'import tomllib'
+    python3 -I -c 'import bz2, lzma, ssl, tomllib, zlib'
     perl -MFindBin -e 1
     pkg-config --exists openssl libssh2 libcurl zlib
     cmake --version

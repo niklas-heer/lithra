@@ -83,6 +83,24 @@ scripts/boot-builder scratch/builder --gcc4 --run scratch/gcc4.img
 
 The second boot uses only the saved work disk, mounted read-only. It compiles a fresh C++ program in RAM. Supply a trusted disk and the stage you want to test. With `--rust-std`, the guest also compiles a Rust program. Look for `Lithra 28` followed by `LITHRA REUSE PASSED (rust-std)`. A reuse check tests an existing toolchain. It cannot certify how the toolchain was built.
 
+### Build rustc and Cargo 1.90
+
+Use `--rustc` to stop at the first self-built Rust toolchain. This goes beyond the `--rust-std` check, which uses mrustc directly. The [Cargo check](../scripts/seed/cargo-check) creates a Rust 2024 project in a temporary directory, builds it offline with an empty Cargo home and checks its output.
+
+```sh
+scripts/bootstrap --rustc --fetch-only
+scripts/rebuild scratch/builder --rustc --work scratch/rust90-work -o scratch/rust90
+```
+
+For a VM, use the two commands below instead of the second command above. The first boot builds the tools and the second uses a read-only disk. The work disk can grow to 48 GiB. The first boot requests 12 GiB of RAM.
+
+```sh
+scripts/boot-builder scratch/builder --rustc --disk scratch/rust90.img
+scripts/boot-builder scratch/builder --rustc --run scratch/rust90.img
+```
+
+Add `--shell` to stay in the guest after the check. Try `vi sum.rs`, then `rustc sum.rs -o demo && ./demo`. Type `exit` to power off. The shell starts in RAM and leaves the work disk untouched. The launcher can use the local emulator from `mise run build-emulator` when QEMU is absent from your path.
+
 ### Continue through Rust
 
 The full build is experimental. Fetch the Rust releases and every crate from the lock file before disconnecting. Use the same checkout for the download and the machine. The machine contains a snapshot of Lithra from the time you ran `scripts/toolroot`.
@@ -92,7 +110,7 @@ scripts/bootstrap --rust --fetch-only
 scripts/rebuild scratch/builder --rust --work scratch/long-build -o scratch/from-source
 ```
 
-Use `--cache DIR` consistently if you change the default cache. An explicit workspace retains the intermediate files and `log` on failure. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
+Use `--cache DIR` consistently if you change the default cache. Both `--rustc` and `--rust` accept an explicit workspace. It retains the intermediate files and `log` on failure. Keep the same stage when resuming. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
 
 ```sh
 scripts/rebuild scratch/builder --rust --resume scratch/long-build -o scratch/from-source
@@ -140,9 +158,11 @@ The result should be `28`. The current Lithra CLI requires Rust 1.97.1. The expe
 
 ## Verification on December 16, 2026
 
-The disconnected guest built TinyCC both in memory and on a work disk. Its compiler matched the namespace build and the original Forge bootstrap. All three produced SHA-256 `5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117`. The namespace also built GCC 4.7.4 and ran the C++ check. These tests used a machine assembled in stages while developing the scripts.
+The disconnected guest built TinyCC both in memory and on a work disk. Its compiler matched the namespace build and the original Forge bootstrap. All three produced SHA-256 `5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117`. The namespace also built GCC 4.7.4 and ran the C++ check. A clean run of `scripts/toolroot` from the saved Forge seed also passed the diskless boot and the read-only Rust standard library check.
 
-The longer namespace build started at hex0 with neither temporary GCC installed. It built GCC 10.5, including its atomic library, then compiled mrustc and the Rust 1.90 standard library. The compiler ran the hello program. I copied that toolchain to a disk and booted a fresh guest. The guest compiled and ran the sum program without network access. The disk's SHA-256 stayed the same across the boot. The separate rustc and Cargo builds still need their own checks.
+The longer namespace build started at hex0 with neither temporary GCC installed. It built GCC 10.5, including its atomic library, then compiled mrustc and the Rust 1.90 standard library. The compiler ran the hello program. I copied that toolchain to a disk and booted a fresh guest. The guest compiled and ran the sum program without network access. The disk's SHA-256 stayed the same across the boot. The isolated build then compiled rustc and Cargo 1.90. Rustc compiled a program that printed `Hello, world!`.
+
+The compiler rebuilt itself, its standard library and Cargo. After a link failure, I resumed the build with Cargo's bundled native libraries. I exported the 1.90 checkpoint and booted a fresh guest with that toolchain on a read-only disk. Cargo built the Rust 2024 project offline and the program printed `Lithra 28`. I also compiled and ran it in the interactive shell. This test used the namespace build for compilation and QEMU for reuse. I have yet to test the entire 1.90 build inside one VM.
 
 The source-built GCC path produced the same two files as the earlier host-GCC Forge build. Both passed `cmp`. These SHA-256 values identify the files from that run.
 
