@@ -1,0 +1,149 @@
+#!/bin/bash
+# This entry point must work before either Cargo or Lithra exists.
+set -euo pipefail
+umask 022
+here=$(dirname "$(realpath "$0")")/seed
+offline=false
+target=gcc
+forge=false
+cache=scratch/compiler-sources
+out=
+while (( $# )); do
+    case "$1" in
+        --forge) forge=true ;;
+        --offline) offline=true ;;
+        --tinycc|--gcc4|--mrustc|--rust-std|--rust) target=${1#--} ;;
+        --cache) shift; cache=$1 ;;
+        -o|--output) shift; out=$1 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ -z $out || -e $out || -L $out ]]; then
+    echo 'Usage: scripts/bootstrap [--offline] [--forge] [--cache DIR] [--tinycc|--gcc4|--mrustc|--rust-std|--rust] -o NEW_DIR' >&2
+    exit 2
+fi
+if "$forge" && [[ $target == tinycc || $target == gcc4 ]]; then
+    echo '--forge needs the GCC 10 stage' >&2
+    exit 2
+fi
+mkdir -p "$cache"
+work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.bootstrap.XXXXXXXX")
+cleanup() {
+    local status=$? file log
+    if (( status != 0 )); then
+        for file in "$work"/{guest,forge,sdk,build,hex}.log; do
+            if [[ -s $file ]]; then
+                log=$(mktemp "$cache/failed.XXXXXXXX") && mv "$file" "$log" &&
+                    echo "Full log in $log" >&2
+                break
+            fi
+        done
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+mkdir "$work/out" "$work/src"
+fetch() {
+    local hash=$1 name=$2 url=$3
+    if [[ ! -f $cache/$name ]]; then
+        if "$offline"; then echo "Missing offline input $name" >&2; exit 1; fi
+        curl --silent --show-error --fail --location --retry 2 --proto '=https' -o "$work/download" "$url"
+        echo "$hash  $work/download" | sha256sum -c
+        mv -n -- "$work/download" "$cache/$name"
+    fi
+    echo "$hash  $cache/$name" | sha256sum -c
+}
+while read -r hash name url; do
+    case "$target/$name" in
+        tinycc/gcc|gcc4/gcc10|gcc/mrustc|mrustc/rustc-*|rust-std/rustc-1.91.1) break ;;
+    esac
+    fetch "$hash" "$name" "$url"
+    if [[ $name == rustc-* ]]; then
+        cp --reflink=auto "$cache/$name" "$work/src/$name-src.tar.gz"
+        continue
+    fi
+    mkdir "$work/src/$name"
+    tar xf "$cache/$name" --strip-components=1 --no-same-owner -C "$work/src/$name"
+done <"$here/sources"
+if "$forge"; then
+    source "$here/forge"
+    forge_inputs
+fi
+if [[ $target == rust ]]; then
+    echo 'Experimental Rust bootstrap. Each release rebuilds LLVM. See docs/bootstrap.md.' >&2
+    # Cargo does not exist yet. Materialize the exact registry sources from Cargo.lock.
+    project=$work/src/project
+    mkdir -p "$project"/{deps,.cargo}
+    repo=$(realpath "$here/../..")
+    git -C "$repo" ls-files -z -- Cargo.toml Cargo.lock LICENSE src benches 'examples/*.mr' |
+        tar -C "$repo" --null --no-recursion -T - -cf - | tar xf - -C "$project"
+    python3 -I - "$project/Cargo.lock" >"$work/crates" <<'PYTHON'
+import re, sys, tomllib
+with open(sys.argv[1], 'rb') as lock:
+    for crate in tomllib.load(lock)['package']:
+        if 'source' not in crate:
+            continue
+        if crate['source'] != 'registry+https://github.com/rust-lang/crates.io-index':
+            sys.exit('unsupported package source')
+        fields = [crate[key] for key in ('checksum', 'name', 'version')]
+        if not all(re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+-]*', f) for f in fields):
+            sys.exit('invalid package metadata')
+        print(*fields)
+PYTHON
+    while read -r hash name version; do
+        file=$name-$version.crate
+        fetch "$hash" "$file" "https://static.crates.io/crates/$name/$file"
+        tar xf "$cache/$file" --no-same-owner -C "$project/deps"
+        printf '{"files":{},"package":"%s"}\n' "$hash" >"$project/deps/$name-$version/.cargo-checksum.json"
+    done <"$work/crates"
+    cat >"$project/.cargo/config.toml" <<'CONFIG'
+[source.crates-io]
+replace-with = "sources"
+[source.sources]
+directory = "deps"
+CONFIG
+fi
+
+# Decode one annotated hex program. It can read its own source and write kaem.
+echo 'Building the first compiler from hexadecimal source'
+(
+    trap 'tail -20 "$work/hex.log" >&3' ERR
+    cd "$work/src/alt"
+    seed=x86/artifact/hex0-seed
+    while read -r byte || [[ -n $byte ]]; do printf '%b' "\\x$byte"; done < <(
+        sed 's/[;#].*//' x86/hex0_x86.hex0 | tr -d '[:space:]' | fold -b -w2
+    ) >"$seed"
+    echo "e650a1b5bdcfd79689569a3199a252a76622f7ea4fe036a5dddc2039fdad79c5  $seed" | sha256sum -c
+    chmod +x "$seed"
+    run=(bwrap --die-with-parent --new-session --unshare-all --clearenv --bind "$PWD" / --dev /dev --chdir /)
+    "${run[@]}" "/$seed" x86/kaem-minimal.hex0 x86/artifact/kaem-optional-seed
+    "${run[@]}" /x86/artifact/kaem-optional-seed
+    cmp "$seed" x86/artifact/hex0
+    echo '68339f674652b934929568b613a74f75668d3fee6664b4d528781d764f5e7750  artifacts/tcc_27_boot_static.exe' | sha256sum -c
+) 3>&2 >"$work/hex.log" 2>&1
+
+echo "Building $target in a clean filesystem"
+bash "$here/../../src/plan/forge/sandbox" --ro-bind /usr/share/cmake /usr/share/cmake \
+    --bind "$work/src" /build --bind "$work/out" /out \
+    --ro-bind "$here" /recipe --chdir /build \
+    /bin/bash /recipe/build "$target" 2>"$work/build.log" || {
+    tail -25 "$work/build.log" >&2
+    exit 1
+}
+# Compile and run in a second root with only our static toolchain.
+mkdir "$work/test"
+echo '#include <stdio.h>
+int main(void) { return puts("Lithra") < 0; }' >"$work/test/main.c"
+root=(bwrap --die-with-parent --unshare-all --clearenv --dev /dev --tmpfs /tmp
+    --ro-bind "$work/out/usr" /usr --bind "$work/test" /test --chdir /test)
+"${root[@]}" /usr/bin/tcc -static main.c -o hello
+test "$("${root[@]}" /test/hello)" = Lithra
+if "$forge"; then
+    forge_sdk
+    forge_image
+    if [[ $target == rust-std ]]; then forge_rust; fi
+fi
+mv -Tn -- "$work/out" "$out"
+test ! -e "$work/out"
+echo "Verified source toolchain in $out"

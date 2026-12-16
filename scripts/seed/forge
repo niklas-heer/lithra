@@ -1,0 +1,64 @@
+# The host has no Morrow evaluator yet. tests/system.rs checks this source
+# list against the evaluated Forge plan. Reuse the normal builders verbatim.
+forge_inputs() {
+    local recipe=$here/../../src/plan/forge hash name url file
+    mkdir "$work/inputs"
+    cp "$recipe"/{bootstrap,build,init,recompile,cc} "$work/inputs/"
+    echo lithra >"$work/inputs/hostname"
+    while read -r hash name url; do
+        file=forge-$name
+        if [[ $name == tinycc || $name == musl ]]; then file=$name; fi
+        fetch "$hash" "$file" "$url"
+        cp --reflink=auto "$cache/$file" "$work/inputs/$name.src"
+    done <"$here/forge-sources"
+}
+
+forge_sdk() {
+    echo 'Building the Forge SDK with the source-built GCC'
+    mkdir "$work"/{build,sdk,out/sdk}
+    bash "$here/../../src/plan/forge/sandbox" --compiler "$work/out/modern" \
+        --bind "$work/build" /build --bind "$work/sdk" /sdk \
+        --ro-bind "$work/inputs" /inputs --bind "$work/out/sdk" /out \
+        --chdir /build /bin/bash /inputs/bootstrap >"$work/sdk.log" 2>&1 || {
+        tail -35 "$work/sdk.log" >&2
+        exit 1
+    }
+}
+
+forge_image() {
+    echo 'Building the kernel and guest with only the Forge SDK'
+    mkdir -p "$work/root/bin" "$work/image"
+    cp "$work/out/sdk"/{sdk.tar.gz,busybox} "$work/inputs/"
+    bwrap --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+        --cap-add CAP_SYS_CHROOT --clearenv --bind "$work/root" / \
+        --ro-bind "$work/inputs" /inputs --ro-bind "$work/inputs/busybox" /bin/busybox \
+        --bind "$work/image" /output --proc /proc --dev /dev --chdir / \
+        /bin/busybox sh /inputs/build 2>"$work/forge.log" || {
+        tail -35 "$work/forge.log" >&2
+        exit 1
+    }
+    mv "$work/image/boot" "$work/out/boot"
+}
+
+forge_rust() {
+    echo 'Building a static Rust compiler and musl standard library for the guest'
+    mkdir "$work/kit"
+    bash "$here/../../src/plan/forge/sandbox" --bind "$work/src" /build \
+        --ro-bind "$work/out" /out --ro-bind "$work/inputs" /inputs \
+        --ro-bind "$work/sdk" /sdk --bind "$work/kit" /kit \
+        --ro-bind "$here" /recipe --chdir /build /bin/bash /recipe/guest-rust \
+        >"$work/guest.log" 2>&1 || { tail -25 "$work/guest.log" >&2; exit 1; }
+    pack_rust
+}
+
+pack_rust() {
+    cp "$work/out/sdk/sdk.tar.gz" "$work/kit/rust/"
+    install -m755 "$here/rust-init" "$work/kit/rust/init"
+    (
+        cd "$work/kit"
+        find rust -exec touch -d @1704067200 {} +
+        find rust -print0 | LC_ALL=C sort -z |
+            cpio --null --reproducible --owner=0:0 -o -H newc | gzip -n -1
+    ) >"$work/rust.gz"
+    cat "$work/out/boot/initramfs.gz" "$work/rust.gz" >"$work/out/boot/rust.gz"
+}

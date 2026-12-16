@@ -1,0 +1,38 @@
+#!/bin/busybox sh
+export PATH=/bin:/usr/bin HOME=/root TERM=linux
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+export MRUSTC_TARGET_VER=1.90 CC=/sdk/bin/gcc
+check() {
+    set -eu
+    cd /
+    tar xzf /rust/sdk.tar.gz
+    ln -sf /sdk/bin/bash /bin/bash
+    cat >/bin/mrustc <<'WRAPPER'
+#!/bin/busybox sh
+exec /rust/compiler --target x86_64-unknown-linux-musl -L /rust/lib "$@"
+WRAPPER
+    chmod +x /bin/mrustc
+    export PATH=/bin:/sdk/bin:/usr/bin
+    cd /root
+    echo 'fn main() { println!("Lithra from Rust: {}", (1..=7).sum::<i32>()); }' >sum.rs
+    mrustc --version
+    mrustc sum.rs -o sum >/tmp/compile.log 2>&1 || { tail -20 /tmp/compile.log; exit 1; }
+    ./sum | grep -Fx 'Lithra from Rust: 28'
+}
+(check)
+if [ "$?" = 0 ]; then
+    echo 'LITHRA RUST CHECK PASSED'
+    if ! grep -qw 'lithra.check' /proc/cmdline; then
+        export PATH=/bin:/sdk/bin:/usr/bin
+        cd /root
+        echo 'Edit sum.rs with vi, then run mrustc sum.rs -o sum && ./sum'
+        setsid cttyhack /bin/sh -i
+    fi
+else
+    echo 'LITHRA RUST CHECK FAILED'
+fi
+poweroff -f
+reboot -f

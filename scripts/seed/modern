@@ -1,0 +1,25 @@
+#!/bin/bash
+set -eu
+export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export PATH=/out/bin:/usr/bin
+export CC=/out/bin/gcc CXX=/out/bin/g++ CFLAGS=-O1 CXXFLAGS=-O1
+export CFLAGS_FOR_TARGET=-O2 CXXFLAGS_FOR_TARGET=-O2
+echo 'Building GCC 10.5 using the C++ compiler from GCC 4.7'
+mkdir /build/modern
+cd /build/modern
+../gcc10/configure --prefix=/out/modern --enable-languages=c,c++ --disable-bootstrap \
+    --with-pic --disable-libquadmath --disable-decimal-float --disable-fixed-point --disable-lto \
+    --disable-libgomp --disable-multilib --disable-multiarch --disable-libsanitizer \
+    --disable-libssp --disable-nls --disable-libitm --disable-werror --disable-shared \
+    --disable-plugin --without-zstd --disable-libcc1 --disable-libstdcxx-pch \
+    --build=x86_64-linux-gnu --host=x86_64-linux-gnu
+make -j8 MAKEINFO=true all-gcc all-target-libgcc all-target-libstdc++-v3
+make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3
+/out/modern/bin/g++ --version
+ln -s gcc /out/modern/bin/cc
+echo '#include <optional>
+int main() { return std::optional<int>(0).value(); }' >hello.cc
+/out/modern/bin/g++ -std=c++17 hello.cc -o hello
+./hello
+# The static GCC build keeps the unwinder in libgcc.a. Rust requests -lgcc_s.
+echo 'INPUT(-lgcc)' >/out/modern/lib64/libgcc_s.so

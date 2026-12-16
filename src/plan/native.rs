@@ -14,7 +14,8 @@ use std::{
 mod archive;
 mod build;
 pub mod os;
-use archive::{checksum, verify_entries};
+pub(in crate::plan) use archive::checksum;
+use archive::verify_entries;
 
 const FILE_HASH_BUF_LEN: usize = 64 * 1024;
 
@@ -162,7 +163,7 @@ impl Store {
                 }
             }
             if matches!(pkg.build, Build::Forge(_)) {
-                super::forge::hash_builder(&mut key);
+                super::forge::hash_builder(&mut key)?;
             }
             key.update(&plan_json);
             for dep in &pkg.dependencies {

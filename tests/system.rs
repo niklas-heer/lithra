@@ -520,3 +520,84 @@ echo 'LITHRA SELF-HOST PASSED'
     }
     assert!(!run("none").unwrap().status.success());
 }
+
+#[test]
+fn explicit_compiler_never_falls_back_to_the_host() {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let compiler = dir.path().join("bootstrap");
+    fs::create_dir_all(compiler.join("modern/bin")).unwrap();
+    for path in [Path::new(""), Path::new("missing"), &compiler] {
+        let output = cli(dir.path())
+            .env("LITHRA_SOURCE_CC", path)
+            .args(["install", "forge", "--offline"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("LITHRA_SOURCE_CC"),
+            "{output:?}"
+        );
+    }
+    assert!(!dir.path().join("result").is_symlink());
+}
+
+#[test]
+fn bootstrap_checks_pins_before_execution_and_preserves_destinations() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = || {
+        Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/bootstrap"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(dir.path())
+            .args(["--offline", "--tinycc", "--cache", "sources", "-o", "tools"])
+            .output()
+            .unwrap()
+    };
+    let missing = run();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Missing offline input alt"));
+    fs::write(dir.path().join("sources/alt"), "corrupt").unwrap();
+    let damaged = run();
+    assert!(!damaged.status.success());
+    assert!(String::from_utf8_lossy(&damaged.stdout).contains("FAILED"));
+    assert!(!dir.path().join("tools").exists());
+    fs::write(dir.path().join("tools"), "original").unwrap();
+    assert_eq!(run().status.code(), Some(2));
+    assert_eq!(fs::read(dir.path().join("tools")).unwrap(), b"original");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn compiler_free_bootstrap_matches_the_morrow_forge_recipe() {
+    use std::fmt::Write as _;
+    let dir = tempfile::tempdir().unwrap();
+    let plan = cli(dir.path()).args(["plan", "forge"]).output().unwrap();
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    let forge = &plan["packages"][0]["build"]["Forge"];
+    assert_eq!(forge["hostname"], "lithra");
+    let mut pins = String::new();
+    for field in ["sources", "bootstrap"] {
+        for pin in forge[field].as_array().unwrap() {
+            let hash = pin["sha256"]
+                .as_str()
+                .unwrap()
+                .strip_prefix("sha256-")
+                .unwrap();
+            let hash = STANDARD.decode(hash).unwrap();
+            for byte in hash {
+                write!(pins, "{byte:02x}").unwrap();
+            }
+            writeln!(
+                pins,
+                " {} {}",
+                pin["name"].as_str().unwrap(),
+                pin["url"].as_str().unwrap()
+            )
+            .unwrap();
+        }
+    }
+    assert_eq!(pins, include_str!("../scripts/seed/forge-sources"));
+}

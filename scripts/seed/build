@@ -1,0 +1,77 @@
+#!/bin/bash
+set -euo pipefail
+export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+umask 022
+for name in cc c++ gcc g++ clang rustc cargo tcc; do
+    if command -v "$name"; then echo "Unexpected compiler $name" >&2; exit 1; fi
+done
+echo 'Building the x86-64 cross compiler'
+cd /build/alt/tcc_27
+cp ../artifacts/tcc_27_boot_static.exe ../boot
+chmod +x ../boot
+# The bootstrap printf recognizes only a few formats. ELF64 uses RELA.
+sed 's/\.rel%s/.rela%s/g;s/"\.rel"/".rela"/g' libc_boot4.c >poly.c
+echo 'void abort(void){exit(1);} void __assert_fail(void){abort();}' >abort.c
+{
+    ../boot -I ../woody/usr/include/ -I include -DTCC_TARGET_X86_64 -DONE_SOURCE -c tcc.c -o cross.o
+    ../boot -c poly.c -o poly.o
+    ../boot -nostdlib -static libc_static.o poly.o libtcc1_new.o cross.o abort.c -o ../cross
+    chmod +x ../cross
+    ../cross -nostdinc -Iinclude -I/usr/include -DONE_SOURCE -DTCC_TARGET_X86_64 -c tcc.c -o native.o
+    ../cross -c lib/va_list.c -o va.o
+    ../cross -c -Iinclude -I/usr/include lib/libtcc1.c -o lib64.o
+} >&2
+
+link() {
+    ld -o "$1" -dynamic-linker /lib64/ld-linux-x86-64.so.2 /usr/lib/crt1.o /usr/lib/crti.o \
+        "$2" /build/alt/tcc_27/{va,lib64}.o -lc -lm /usr/lib/crtn.o
+}
+link ../native native.o
+echo 'Building native TinyCC'
+cd /build/tinycc
+cat >config.h <<'HEADER'
+#define CONFIG_TCCDIR "/usr/lib/tcc"
+#define TCC_VERSION "0.9.28rc"
+#define CONFIG_TCC_PREDEFS 0
+HEADER
+flags=(-DONE_SOURCE -DTCC_TARGET_X86_64)
+../alt/native -I../alt/tcc_27/include -I/usr/include "${flags[@]}" -c tcc.c -o current.o
+link ../initial current.o
+for f in lib/{libtcc1,stdatomic,builtin,va_list,dsohandle}.c lib/{alloca,atomic}.S; do
+    ../initial -B. -I. -c "$f" -o "${f##*/}.o"
+done
+../initial -ar cr libtcc1.a *.c.o *.S.o
+../initial -B. "${flags[@]}" tcc.c -o ../stage2 -lm -ldl
+../stage2 -B. "${flags[@]}" tcc.c -o ../stage3 -lm -ldl
+cmp ../stage2 ../stage3
+printf '#!/bin/sh\nexec /build/stage3 -B/build/tinycc "$@"\n' >/build/cc
+chmod +x /build/cc
+echo 'Building static musl and TinyCC'
+cd /build/musl
+# TinyCC lacks complex types and some assembly constraints. Use generic math.
+mv src/math/x86_64 ../optimized
+mv src/complex ../complex
+sed -i 's/@PLT//' src/signal/x86_64/sigsetjmp.s
+CC=/build/cc ./configure --target=x86_64-linux-musl --prefix=/usr --disable-shared --disable-wrapper >&2
+make -s -j8 CC=/build/cc AR='/build/stage3 -ar' RANLIB=true CROSS_COMPILE= lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o >&2
+make -s install-headers DESTDIR=/out >&2
+mkdir -p /out/usr/lib/tcc /out/usr/bin
+cp lib/{crt1.o,crti.o,crtn.o,libc.a} /out/usr/lib/
+cd ../tinycc
+cp -r include libtcc1.a /out/usr/lib/tcc/
+for cc in ../stage3 /out/usr/bin/tcc; do
+    "$cc" -B/out/usr/lib/tcc -static -nostdinc -nostdlib -Iinclude -I/out/usr/include \
+        "${flags[@]}" -DCONFIG_TCC_STATIC -DCONFIG_TCC_BCHECK=0 -DCONFIG_TCC_BACKTRACE=0 \
+        -DCONFIG_TCC_SEMLOCK=0 -o ../next /out/usr/lib/{crt1.o,crti.o} tcc.c \
+        /out/usr/lib/{tcc/libtcc1.a,libc.a,tcc/libtcc1.a,crtn.o}
+    if [[ $cc == ../stage3 ]]; then cp ../next /out/usr/bin/tcc; fi
+done
+cmp ../next /out/usr/bin/tcc
+sha256sum /out/usr/bin/tcc
+if [[ $1 == tinycc ]]; then exit; fi
+bash /recipe/gcc
+if [[ $1 == gcc4 ]]; then exit; fi
+bash /recipe/modern >&2
+/out/modern/bin/g++ -dumpfullversion
+if [[ $1 == gcc ]]; then exit; fi
+bash /recipe/rust "$1"

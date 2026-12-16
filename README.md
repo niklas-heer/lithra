@@ -127,6 +127,17 @@ mise run build-emulator
 export PATH="$PWD/target/emulator/bin:$PATH"
 ```
 
+## Start without an installed compiler
+
+On a compatible x86-64 Linux host, start with [annotated hexadecimal source](docs/bootstrap.md). You can build the first C and C++ compilers before installing Rust, Cargo or Lithra.
+
+```sh
+scripts/bootstrap --forge -o scratch/source
+scripts/check-bootstrap scratch/source
+```
+
+This path still uses host utilities, headers and runtime libraries. The [bootstrap guide](docs/bootstrap.md) covers the host layout, the separate Rust experiment and the checks you can repeat.
+
 ## Rebuild the kernel inside the guest
 
 ```sh
@@ -135,7 +146,7 @@ lithra boot forge --offline --rebuild
 
 This command gives the VM six CPUs and 6.5 GiB of RAM. It boots a seed containing the source archives, pinned build tools and expected image hashes. The guest verifies the inputs and runs the [same build script](src/plan/forge/build) in a fresh filesystem. It compares the new kernel and initial RAM filesystem with the host build using SHA-256. The CLI fails if either hash differs or the guest stops before confirming both checks.
 
-The **first compiler and its runtime libraries** come from the host. The seed contains the [tools Forge built](src/plan/forge/bootstrap), including GCC and binutils. The guest rebuilds Linux, musl, BusyBox, Make and TinyCC. This smaller seed reuses GCC. Use the development guest below to build Morrow and Lithra. See the [source build decision](decisions/2026-12-15_000010593_build-guests-from-upstream-source.md).
+By default the first compiler and its runtime libraries come from the host. Set `LITHRA_SOURCE_CC` to a [bootstrap directory](docs/bootstrap.md) to use the GCC you built from source. The seed contains the [tools Forge built](src/plan/forge/bootstrap), including GCC and binutils. The guest rebuilds Linux, musl, BusyBox, Make and TinyCC. This smaller seed reuses GCC. Use the development guest below to build Morrow and Lithra. See the [source build decision](decisions/2026-12-15_000010593_build-guests-from-upstream-source.md).
 
 ## Rebuild Lithra inside Lithra
 

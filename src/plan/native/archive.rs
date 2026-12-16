@@ -221,7 +221,7 @@ fn finish_tree_hash(
     ))
 }
 
-pub(super) fn checksum(out: &Path) -> io::Result<String> {
+pub(in crate::plan) fn checksum(out: &Path) -> io::Result<String> {
     let canonical = out.canonicalize()?;
     let mut entries = Vec::new();
     let mut files = Vec::new();

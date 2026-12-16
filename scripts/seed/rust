@@ -1,0 +1,84 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/out/modern/bin:/usr/bin
+export CC=/out/modern/bin/gcc CXX=/out/modern/bin/g++ CXXFLAGS_EXTRA='-O1 -g0'
+export MRUSTC_TARGET_VER=1.90 RUSTC_VERSION=1.90.0 LIBSSH2_SYS_USE_PKG_CONFIG=true
+export PARLEVEL=5 LLVM_TARGETS=X86
+cd /build/mrustc
+# The release archive has no Git checkout. Use the fixed epoch for the compiler banner.
+sed -i 's/date -u +/date -u -d @$(SOURCE_DATE_EPOCH) +/' Makefile
+echo 'Building the first Rust compiler with C++'
+make -j"$PARLEVEL" -f minicargo.mk bin/mrustc >&2
+mkdir -p /out/rust/bin
+cp bin/mrustc /out/rust/bin/
+bin/mrustc --version
+if [[ $1 == mrustc ]]; then exit; fi
+echo 'Compiling the Rust 1.90 standard library and running its first program'
+ln -s "../rustc-$RUSTC_VERSION-src.tar.gz" .
+for step in RUSTCSRC LIBS; do
+    make -j"$PARLEVEL" -f minicargo.mk "$step" >&2
+done
+bin/mrustc samples/hello.rs -L "output-$RUSTC_VERSION" -o /tmp/hello >&2
+test "$(/tmp/hello)" = 'Hello, world!'
+if [[ $1 == rust-std ]]; then
+    mkdir /out/rust/lib
+    cp output-"$RUSTC_VERSION"/*.rlib{,.o,.hir} /out/rust/lib
+    /out/rust/bin/mrustc samples/hello.rs -L /out/rust/lib -o /tmp/published >&2
+    test "$(/tmp/published)" = "Hello, world!"
+    exit
+fi
+echo 'Building rustc, Cargo and LLVM from Rust 1.90 sources'
+for tool in rustc cargo; do
+    make -j"$PARLEVEL" -f minicargo.mk "output-$RUSTC_VERSION/$tool" >&2
+done
+make -j"$PARLEVEL" -C run_rustc >&2
+previous=$PWD/run_rustc/output-$RUSTC_VERSION/prefix/bin
+cargo=$previous/cargo
+rustc=$previous/rustc
+"$rustc" --version
+"$cargo" --version
+unset MRUSTC_TARGET_VER RUSTC_VERSION CXXFLAGS_EXTRA
+export CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true
+host=x86_64-unknown-linux-gnu
+old=/build/mrustc
+for archive in /build/rustc-*-src.tar.gz; do
+    version=${archive#/build/rustc-}
+    version=${version%-src.tar.gz}
+    if [[ $version == 1.90.0 ]]; then continue; fi
+    echo "Building Rust $version from the preceding source-built release"
+    mkdir "/build/rust-$version"
+    cd "/build/rust-$version"
+    tar xf "$archive" --strip-components=1 --no-same-owner
+    cat >bootstrap.toml <<CONFIG
+[build]
+rustc = "$rustc"
+cargo = "$cargo"
+docs = false
+extended = true
+vendor = true
+tools = ["cargo"]
+[llvm]
+download-ci-llvm = false
+targets = "X86"
+[rust]
+download-rustc = false
+channel = "stable"
+deny-warnings = false
+CONFIG
+    python3 x.py build --stage 2 -j "$PARLEVEL" >&2
+    rustc=$PWD/build/$host/stage2/bin/rustc
+    cargo=$PWD/build/$host/stage2-tools-bin/cargo
+    "$rustc" --version | grep -F "rustc $version "
+    "$cargo" --version
+    rm -rf "$old"
+    old=$PWD
+done
+cp -a "build/$host/stage2/." /out/rust/
+cp "$cargo" /out/rust/bin/
+export PATH=/out/rust/bin:$PATH
+cd /build/project
+rustc --version | grep -F 'rustc 1.97.1 '
+cargo build --frozen --release --bin lithra >&2
+mkdir -p /out/lithra/bin
+cp target/release/lithra /out/lithra/bin/
+/out/lithra/bin/lithra plan forge >/dev/null

@@ -13,7 +13,7 @@ const DESKTOP: &[u8] = include_bytes!("terminal.c");
 
 pub(in crate::plan) fn key(roots: &[String]) -> io::Result<Vec<u8>> {
     let mut hash = Sha256::new();
-    forge::hash_builder(&mut hash);
+    forge::hash_builder(&mut hash)?;
     for part in [
         COMPILE,
         LANGUAGES,

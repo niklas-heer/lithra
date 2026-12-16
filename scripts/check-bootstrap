@@ -1,0 +1,22 @@
+#!/bin/bash
+# Check the published files without access to the build tree or host compilers.
+set -euo pipefail
+boot=${1:?supply a bootstrap output directory}/boot
+test -r "$boot/vmlinuz" && test -r "$boot/initramfs.gz" || {
+    echo 'Build an image with scripts/bootstrap --forge first' >&2
+    exit 2
+}
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+check() {
+    local image=$1 memory=$2 init=$3 marker=$4
+    timeout 300 qemu-system-x86_64 -machine accel=kvm:tcg -nic none -no-reboot \
+        -nographic -smp 2 -m "$memory" -kernel "$boot/vmlinuz" -initrd "$boot/$image" \
+        -append "console=ttyS0 quiet panic=-1 lithra.check $init" </dev/null |
+        tr -d '\r' | tee "$log"
+    grep -Fxq "$marker" "$log"
+}
+check initramfs.gz 384 '' 'LITHRA CHECK PASSED'
+if [[ -f $boot/rust.gz ]]; then
+    check rust.gz 2560 rdinit=/rust/init 'LITHRA RUST CHECK PASSED'
+fi

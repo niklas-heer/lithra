@@ -1,0 +1,38 @@
+#!/bin/bash
+# Keep the host's compiler drivers, private headers and back ends out of the build.
+set -euo pipefail
+box=(bwrap --die-with-parent --new-session --unshare-all --clearenv
+    --dev /dev --proc /proc --tmpfs /tmp --dir /usr/bin
+    --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64
+    --symlink lib /usr/lib64 --ro-bind /usr/include /usr/include
+    --ro-bind /usr/lib /usr/lib --tmpfs /usr/lib/gcc --tmpfs /usr/include/c++
+    --ro-bind /usr/share/file /usr/share/file
+    --ro-bind /usr/share/bison /usr/share/bison --setenv PATH /usr/bin)
+for tool in bash sh ld as nm ar ranlib strip objcopy objdump readelf strings size \
+    awk basename cat chmod cmp cp cut date diff dirname echo env expr false file find \
+    grep egrep fgrep head hostname install ln ls make mkdir mktemp mv od paste pwd \
+    rm rmdir sed sleep sort tail tee test touch tr true uname uniq wc xargs yes \
+    tar bison flex m4 perl gawk getconf id readlink realpath sha256sum nproc \
+    gzip bzip2 xz printf patch which du stat getopt split seq rsync \
+    python3 python cmake ninja pkg-config; do
+    box+=(--ro-bind "/usr/bin/$tool" "/usr/bin/$tool")
+done
+if [[ $1 == --compiler ]]; then
+    box+=(--ro-bind "$2" /compiler --uid 0 --gid 0)
+    # elfutils probes TLS with a shared library. Forge links only a static libelf.
+    exec 3<<'SITE'
+if test "$PWD" = /build/libelf; then
+    echo 'static __thread int x; int main(void) { return x; }' | /build/static -x c - -o /tmp/tls || exit 1
+    /tmp/tls || exit 1
+    ac_cv_tls=yes
+fi
+# stdbuf depends on LD_PRELOAD and cannot run in the static SDK.
+if test "$PWD" = /build/coreutils; then utils_cv_stdbuf_supported=no; fi
+SITE
+    box+=(--ro-bind-data 3 /config.site --setenv CONFIG_SITE /config.site)
+    for driver in gcc g++ cc c++ cpp; do
+        box+=(--symlink "/compiler/bin/$driver" "/usr/bin/$driver")
+    done
+    shift 2
+fi
+exec "${box[@]}" "$@"

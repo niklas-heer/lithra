@@ -1,0 +1,21 @@
+#!/bin/bash
+set -eu
+echo 'Building GCC 4.7.4 and its C++ standard library with TinyCC'
+cd /build
+sed -i 's/struct ucontext/ucontext_t/g' gcc/libgcc/config/i386/linux-unwind.h
+mkdir obj
+cd obj
+export CC=/build/cc CC_FOR_BUILD=/build/cc CXX=/build/cc CXX_FOR_BUILD=/build/cc
+export CPP='/build/cc -E' CXXCPP='/build/cc -E -x c' CFLAGS=-O2 CFLAGS_FOR_TARGET=-O2
+../gcc/configure --prefix=/out --enable-languages=c,c++ --disable-bootstrap \
+    --disable-libquadmath --disable-decimal-float --disable-fixed-point --disable-lto \
+    --disable-libgomp --disable-multilib --disable-multiarch --disable-libmudflap \
+    --disable-libssp --disable-nls --disable-libitm --disable-werror --disable-shared \
+    --disable-plugin --build=x86_64-linux-gnu --host=x86_64-linux-gnu >&2
+make -j10 MAKEINFO=true all-gcc all-target-libgcc all-target-libstdc++-v3 >&2
+make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3 >&2
+echo '#include <iostream>
+int main() { std::cout << "hello" << std::endl; }' >hello.cc
+/out/bin/g++ hello.cc -o hello
+test "$(./hello)" = hello
+/out/bin/g++ --version

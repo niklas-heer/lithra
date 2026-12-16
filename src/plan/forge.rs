@@ -25,11 +25,15 @@ const SCRIPTS: &[(&str, &[u8])] = &[
     ("cc", include_bytes!("forge/cc")),
 ];
 
-pub(super) fn hash_builder(key: &mut Sha256) {
+pub(super) fn hash_builder(key: &mut Sha256) -> io::Result<()> {
+    if let Some(cc) = sdk::Compiler::selected()? {
+        key.update(cc.identity);
+    }
     key.update(sdk::SCRIPT);
     for (_, bytes) in SCRIPTS {
         key.update(Sha256::digest(bytes));
     }
+    Ok(())
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]

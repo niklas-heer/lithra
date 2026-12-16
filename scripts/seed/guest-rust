@@ -1,0 +1,28 @@
+#!/bin/bash
+# Add Rust to the guest without shipping the build host's dynamic loader.
+set -euo pipefail
+export MRUSTC_TARGET_VER=1.90 HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export PATH=/out/modern/bin:/usr/bin CC=/out/modern/bin/gcc
+mkdir -p /build/zlib /build/atomic /kit/rust/lib
+cd /build/zlib
+tar xf /inputs/zlib.src --strip-components=1 --no-same-owner
+./configure --static
+make -j5 libz.a
+cd /build/mrustc
+g++ -static -o /kit/rust/compiler .obj/main.o -Wl,--whole-archive bin/mrustc.a \
+    -Wl,--no-whole-archive bin/common_lib.a ../zlib/libz.a
+/kit/rust/compiler --version
+# Build the atomic operations required by std against the same musl as Forge.
+export CC=/sdk/bin/x86_64-linux-musl-gcc PATH=/sdk/bin:/usr/bin
+cd /build/atomic
+../gcc10/libatomic/configure --build=x86_64-linux-gnu --host=x86_64-linux-musl \
+    --disable-shared --disable-multilib --disable-dependency-tracking --prefix=/sdk/usr CFLAGS='-Os -fPIC'
+make -j5
+cp .libs/libatomic.a /kit/rust/lib/
+cd /build/mrustc
+export STD_ENV_ARCH=x86_64
+bin/minicargo --target x86_64-unknown-linux-musl --vendor-dir rustc-1.90.0-src/vendor \
+    --script-overrides script-overrides/stable-1.90.0-linux/ --output-dir musl/ \
+    -j 4 --manifest-overrides rustc-1.90.0-overrides.toml rustc-1.90.0-src/mrustc-stdlib/
+cp musl/*.rlib{,.o,.hir} /kit/rust/lib/
+echo 'INPUT(-lgcc)' >/kit/rust/lib/libgcc_s.so
