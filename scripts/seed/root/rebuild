@@ -3,7 +3,8 @@
 set -euo pipefail
 export PATH=/usr/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 umask 022
-export SEED_JOBS=4
+export SEED_JOBS=${3:-4}
+[[ $SEED_JOBS =~ ^[1-9][0-9]*$ ]] || exit 2
 target=${1:-tinycc}
 case "$target" in
     tinycc|gcc4|gcc|mrustc|rust-std|rustc|rust) ;;

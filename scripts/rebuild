@@ -7,9 +7,14 @@ cache=scratch/compiler-sources
 out=
 target=tinycc
 workspace=
+jobs=4
 action=start
 while (( $# )); do
     case "$1" in
+        --jobs) shift; jobs=${1:-}; [[ $jobs =~ ^[1-9][0-9]*$ ]] || {
+            echo '--jobs requires a positive integer' >&2
+            exit 2
+        } ;;
         --work) shift; workspace=$1 ;;
         --resume) shift; workspace=$1; action=resume ;;
         --cache) shift; cache=$1 ;;
@@ -22,7 +27,7 @@ done
 if [[ ( $action == resume && ( ! -f $workspace/src/rust-inputs.sha256 || ! -x $workspace/out/modern/bin/gcc ) ) ||
       ( -n $workspace && $target != rust && $target != rustc ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
       ! -f $machine/root/recipe/root/rebuild || ! -d $cache ]]; then
-    echo 'Usage: scripts/rebuild MACHINE [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
+    echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
     exit 2
 fi
 if [[ -z $workspace ]]; then
@@ -37,6 +42,6 @@ fi
 bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
     --cap-add CAP_SYS_CHROOT --ro-bind "$machine/root" / --dev /dev --proc /proc --tmpfs /tmp \
     --ro-bind "$cache" /sources --bind "$work" /work \
-    --chdir /work /bin/bash /recipe/root/rebuild "$target" "$action"
+    --chdir /work /bin/bash /recipe/root/rebuild "$target" "$action" "$jobs"
 mv -Tn -- "$work/out" "$out"
 test ! -e "$work/out"

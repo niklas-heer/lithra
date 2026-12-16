@@ -113,8 +113,10 @@ scripts/rebuild scratch/builder --rust --work scratch/long-build -o scratch/from
 Use `--cache DIR` consistently if you change the default cache. Both `--rustc` and `--rust` accept an explicit workspace. It retains the intermediate files and `log` on failure. Keep the same stage when resuming. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
 
 ```sh
-scripts/rebuild scratch/builder --rust --resume scratch/long-build -o scratch/from-source
+scripts/rebuild scratch/builder --rust --resume scratch/long-build --jobs 2 -o scratch/from-source
 ```
+
+The retry uses two build jobs. The default is four. Lower the count when memory is tight. A single compiler process can still need several GiB.
 
 A retry checks the machine's source list, project archive and original downloads. It trusts the existing build products. Keep the workspace private. The [release script](../scripts/seed/releases) runs each new compiler and Cargo. It checks that a compiled program prints `Lithra 28` before deleting the build tree. The final step builds Lithra with frozen dependencies and evaluates the Forge plan.
 

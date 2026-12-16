@@ -53,7 +53,7 @@ mv src/math/x86_64 ../optimized
 mv src/complex ../complex
 sed -i 's/@PLT//' src/signal/x86_64/sigsetjmp.s
 CC=/build/cc ./configure --target=x86_64-linux-musl --prefix=/usr --disable-shared --disable-wrapper >&2
-make -s -j8 CC=/build/cc AR='/build/stage3 -ar' RANLIB=true CROSS_COMPILE= lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o >&2
+make -s -j"${SEED_JOBS:-8}" CC=/build/cc AR='/build/stage3 -ar' RANLIB=true CROSS_COMPILE= lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o >&2
 make -s install-headers DESTDIR=/out >&2
 mkdir -p /out/usr/lib/tcc /out/usr/bin
 cp lib/{crt1.o,crti.o,crtn.o,libc.a} /out/usr/lib/

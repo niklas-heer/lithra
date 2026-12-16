@@ -3,7 +3,7 @@ set -euo pipefail
 export PATH=/out/modern/bin:/usr/bin
 export CC=/out/modern/bin/gcc CXX=/out/modern/bin/g++ CXXFLAGS_EXTRA='-O1 -g0'
 export MRUSTC_TARGET_VER=1.90 RUSTC_VERSION=1.90.0 LIBSSH2_SYS_USE_PKG_CONFIG=true
-export PARLEVEL=4 LLVM_TARGETS=X86 CARGO_NET_OFFLINE=true
+export PARLEVEL=${SEED_JOBS:-4} LLVM_TARGETS=X86 CARGO_NET_OFFLINE=true
 if [[ ( $1 == rust || $1 == rustc ) && -d /build/toolchains/1.90.0 ]]; then
     exec bash /recipe/releases "$1"
 fi
@@ -41,9 +41,11 @@ if [[ $1 == rust-std ]]; then
 fi
 echo 'Building rustc, Cargo and LLVM from Rust 1.90 sources'
 bash /recipe/llvm >&2
+jobs=$PARLEVEL
+if (( jobs > 2 )); then jobs=2; fi
 for tool in cargo rustc; do
     # Ninja owns this directory. The upstream Makefile otherwise reconfigures LLVM for Make.
-    MRUSTC_PATH=/recipe/mrustc PARLEVEL=2 make -j2 -f minicargo.mk -o LIBS -o bin/mrustc -o bin/minicargo \
+    MRUSTC_PATH=/recipe/mrustc PARLEVEL="$jobs" make -j"$jobs" -f minicargo.mk -o LIBS -o bin/mrustc -o bin/minicargo \
         -o "rustc-$RUSTC_VERSION-src/build/bin/llvm-config" \
         -o "rustc-$RUSTC_VERSION-src/build/Makefile" "output-$RUSTC_VERSION/$tool" >&2
 done
