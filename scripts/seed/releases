@@ -1,0 +1,82 @@
+#!/bin/bash
+# Keep the last working compiler until its successor builds and runs a program.
+set -euo pipefail
+unset MRUSTC_TARGET_VER RUSTC_VERSION CXXFLAGS_EXTRA
+export CARGO_HOME=/build/cargo CARGO_NET_OFFLINE=true
+host=x86_64-unknown-linux-gnu
+mkdir -p /build/toolchains
+cd /build/toolchains
+echo 'fn main() { println!("Lithra {}", (1..=7).sum::<i32>()); }' >smoke.rs
+probe() {
+    local banner
+    banner=$("$1/bin/rustc" --version)
+    echo "$banner"
+    [[ $banner == "rustc $2" || $banner == "rustc $2 "* || $banner == "rustc $2-"* ]]
+    "$1/bin/cargo" --version
+    "$1/bin/rustc" smoke.rs -o smoke
+    test "$(./smoke)" = 'Lithra 28'
+}
+previous=
+for archive in /build/rustc-*-src.tar.gz; do
+    version=${archive#/build/rustc-}
+    version=${version%-src.tar.gz}
+    prefix=/build/toolchains/$version
+    if [[ -d $prefix ]]; then
+        probe "$prefix" "$version"
+        previous=$prefix
+        continue
+    fi
+    if [[ $version == 1.90.0 ]]; then
+        tree=/build/mrustc
+        stage=$tree/run_rustc/output-$version/prefix
+        cargo=$stage/bin/cargo
+    else
+        test -n "$previous"
+        echo "Building Rust $version with $previous"
+        tree=/build/rust-$version
+        if [[ ! -d $tree ]]; then
+            rm -rf /build/unpacking
+            mkdir /build/unpacking
+            tar xf "$archive" --strip-components=1 --no-same-owner -C /build/unpacking
+            mv /build/unpacking "$tree"
+        fi
+        cat >"$tree/bootstrap.toml" <<CONFIG
+[build]
+rustc = "$previous/bin/rustc"
+cargo = "$previous/bin/cargo"
+docs = false
+extended = true
+vendor = true
+tools = ["cargo"]
+[llvm]
+download-ci-llvm = false
+targets = "X86"
+link-jobs = 1
+[rust]
+download-rustc = false
+channel = "stable"
+deny-warnings = false
+rpath = true
+CONFIG
+        (cd "$tree" && python3 x.py build --stage 2 -j "$PARLEVEL") >&2
+        stage=$tree/build/$host/stage2
+        cargo=$tree/build/$host/stage2-tools-bin/cargo
+    fi
+    rm -rf pending
+    mkdir pending
+    cp -aL "$stage"/{bin,lib} pending/
+    cp -L "$cargo" pending/bin/cargo
+    probe "$PWD/pending" "$version"
+    mv pending "$prefix"
+    previous=$prefix
+    rm -rf "$tree"
+done
+test "$previous" = /build/toolchains/1.97.1
+cp -a "$previous/." /out/rust/
+export PATH=/out/rust/bin:$PATH
+probe /out/rust 1.97.1
+cd /build/project
+cargo build --frozen --release --jobs "$PARLEVEL" --bin lithra >&2
+mkdir -p /out/lithra/bin
+cp target/release/lithra /out/lithra/bin/
+/out/lithra/bin/lithra plan forge >/dev/null

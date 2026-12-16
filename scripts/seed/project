@@ -1,0 +1,5 @@
+#!/bin/bash
+set -euo pipefail
+repo=$(realpath "$(dirname "$0")/../..")
+git -C "$repo" ls-files -z -- Cargo.toml Cargo.lock LICENSE src benches 'examples/*.mr' |
+    tar -C "$repo" --numeric-owner --owner=0 --group=0 --mtime=@1704067200 --null --no-recursion -T - -cf -

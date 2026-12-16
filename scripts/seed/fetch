@@ -1,0 +1,11 @@
+# Shared by the initial download and disconnected rebuild.
+fetch() {
+    local hash=$1 name=$2 url=$3
+    if [[ ! -f $cache/$name ]]; then
+        if "$offline"; then echo "Missing offline input $name" >&2; exit 1; fi
+        curl --silent --show-error --fail --location --retry 2 --proto '=https' -o "$work/download" "$url"
+        echo "$hash  $work/download" | sha256sum -c
+        mv -n -- "$work/download" "$cache/$name"
+    fi
+    echo "$hash  $cache/$name" | sha256sum -c
+}

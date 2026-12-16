@@ -1,0 +1,36 @@
+#!/bin/bash
+# This is the one-time transition into a filesystem built from pinned sources.
+set -euo pipefail
+export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export CC=/rootfs/compiler/bin/gcc CXX=/rootfs/compiler/bin/g++ PATH=/rootfs/compiler/bin:/usr/bin
+export CFLAGS='-O2 -g0' CXXFLAGS='-O2 -g0'
+unpack() {
+    cd /build
+    mkdir "$1"
+    tar xf "/sources/$1" --no-same-owner --strip-components=1 -C "$1"
+    cd "$1"
+}
+unpack glibc
+mkdir /build/libc
+cd /build/libc
+echo 'slibdir=/usr/lib' >configparms
+../glibc/configure --prefix=/usr --disable-werror --disable-nscd --disable-profile \
+    --without-selinux --with-headers=/rootfs/usr/include --enable-kernel=4.19 libc_cv_slibdir=/usr/lib
+make -j5 CXX=
+make -j3 CXX= install DESTDIR=/rootfs
+export LD_LIBRARY_PATH=/build/mathlibs/lib
+for part in gmp mpfr mpc isl; do
+    unpack "$part"
+    opts=()
+    case $part in
+        gmp) opts=(--disable-assembly --build=x86_64-pc-linux-gnu) ;;
+        mpfr) opts=(--with-gmp=/build/mathlibs) ;;
+        mpc) opts=(--with-gmp=/build/mathlibs --with-mpfr=/build/mathlibs) ;;
+        isl) opts=(--with-gmp-prefix=/build/mathlibs --without-clang) ;;
+    esac
+    ./configure --prefix=/build/mathlibs --disable-static --disable-dependency-tracking "${opts[@]}"
+    make -j3 MAKEINFO=true
+    make install MAKEINFO=true
+done
+cp -a /build/mathlibs/lib/*.so* /rootfs/usr/lib/
+cp -a /build/mathlibs/include/. /rootfs/usr/include/

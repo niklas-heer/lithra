@@ -1,0 +1,42 @@
+#!/bin/bash
+# Bubblewrap creates namespaces. The kernel then runs only tools from the machine.
+set -euo pipefail
+machine=${1:?supply a build machine}
+shift
+cache=scratch/compiler-sources
+out=
+target=tinycc
+workspace=
+action=start
+while (( $# )); do
+    case "$1" in
+        --work) shift; workspace=$1 ;;
+        --resume) shift; workspace=$1; action=resume ;;
+        --cache) shift; cache=$1 ;;
+        -o|--output) shift; out=$1 ;;
+        --tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rust) target=${1#--} ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ ( $action == resume && ! -f $workspace/src/rust-inputs.sha256 ) ||
+      ( -n $workspace && $target != rust ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
+      ! -f $machine/root/recipe/root/rebuild || ! -d $cache ]]; then
+    echo 'Usage: scripts/rebuild MACHINE [--cache DIR] [--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rust] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
+    exit 2
+fi
+if [[ -z $workspace ]]; then
+    work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.rebuild.XXXXXXXX")
+    trap 'rm -rf "$work"' EXIT
+else
+    work=$workspace
+    if [[ $action == start ]]; then mkdir "$work"; fi
+    exec 9<"$work"
+    flock -n 9 || { echo 'Workspace is busy' >&2; exit 1; }
+fi
+bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+    --cap-add CAP_SYS_CHROOT --ro-bind "$machine/root" / --dev /dev --proc /proc --tmpfs /tmp \
+    --ro-bind "$cache" /sources --bind "$work" /work \
+    --chdir /work /bin/bash /recipe/root/rebuild "$target" "$action"
+mv -Tn -- "$work/out" "$out"
+test ! -e "$work/out"

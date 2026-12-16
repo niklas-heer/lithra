@@ -1,0 +1,24 @@
+#!/bin/busybox sh
+# Reuse Forge's configuration with IA32 support for the first 256-byte program.
+set -eu
+export PATH=/sdk/bin:/bin:/usr/bin HOME=/tmp LANG=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export KBUILD_BUILD_TIMESTAMP='Mon Jan  1 00:00:00 UTC 2024' KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KCONFIG_NOTIMESTAMP=1
+export M4=/sdk/bin/m4
+/bin/busybox --install -s /bin
+ln -sf /sdk/bin/bash /bin/bash
+ln -sf /sdk/bin/bash /bin/sh
+ln -sf /bin/busybox /usr/bin/env
+cd /work
+if ! test -f Makefile; then /bin/busybox tar xJf /linux.src --strip-components=1; fi
+cp /base.config .config
+scripts/config -e IA32_EMULATION -d IA32_EMULATION_DEFAULT_DISABLED -e BINFMT_ELF \
+    -e SYSVIPC -e POSIX_MQUEUE -e INOTIFY_USER -e MEMFD_CREATE -e TMPFS_POSIX_ACL \
+    -e NAMESPACES -e USER_NS -e PID_NS -e UTS_NS -e IPC_NS -e NET_NS -e RSEQ \
+    -e FUTEX -e FILE_LOCKING -e FHANDLE -e KERNEL_GZIP
+make -s ARCH=x86_64 olddefconfig
+for feature in IA32_EMULATION VIRTIO_BLK EXT4_FS; do
+    grep -qx "CONFIG_$feature=y" .config
+done
+make -s ARCH=x86_64 -j4 LIBELF_LIBS="-lelf -lz" bzImage
+cp arch/x86/boot/bzImage /out/vmlinuz
+cp .config /out/config

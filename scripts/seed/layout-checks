@@ -1,0 +1,3 @@
+# mrustc emits a typedef per layout check. GCC 10 repeatedly walks the shared
+# char[1] variant list at file scope. Keep every predicate as a C11 assertion.
+LC_ALL=C sed -E -i '/^typedef char (sizeof|alignof)_assert_/s/^typedef char (sizeof|alignof)_assert_[[:alnum:]_$]+ *\[ \((.*)\) \? 1 : -1 \];$/_Static_assert(\2, "Rust layout mismatch");/' "$1"

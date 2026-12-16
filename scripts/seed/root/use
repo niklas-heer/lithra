@@ -1,0 +1,42 @@
+#!/bin/bash
+# Test a previously built compiler with a read-only work disk and a fresh /tmp.
+set -euo pipefail
+export HOME=/tmp
+cd /tmp
+case "${1:?missing stage}" in
+    tinycc)
+        mkdir -p test/tmp
+        cp -a /out/usr test/
+        echo 'int main(void) { return 0; }' >test/main.c
+        chroot test /usr/bin/tcc -static /main.c -o /hello
+        chroot test /hello
+        exit ;;
+    gcc4) export PATH=/out/bin:/usr/bin ;;
+    gcc|mrustc|rust-std|rust) export PATH=/out/modern/bin:/usr/bin ;;
+    *) exit 2 ;;
+esac
+echo '#include <iostream>
+int main() { std::cout << "Lithra"; }' >check.cc
+g++ check.cc -o cpp
+test "$(./cpp)" = Lithra
+export PATH=/out/rust/bin:/out/lithra/bin:$PATH
+echo 'fn main() { println!("Lithra {}", (1..=7).sum::<i32>()); }' >sum.rs
+case "$1" in
+    mrustc) mrustc --version ;;
+    rust-std)
+        export CC=/out/modern/bin/gcc MRUSTC_TARGET_VER=1.90
+        mrustc sum.rs -L /out/rust/lib -o sum >compiler.log
+        test "$(./sum)" = 'Lithra 28'
+        ./sum ;;
+    rust)
+        rustc sum.rs -o sum
+        test "$(./sum)" = 'Lithra 28'
+        ./sum
+        cargo --version
+        export CARGO_HOME=/tmp/cargo CARGO_NET_OFFLINE=true
+        cd /build/project
+        cargo build --frozen --release --jobs 2 --bin lithra --target-dir /tmp/target
+        lithra plan forge >/tmp/original
+        /tmp/target/release/lithra plan forge >/tmp/rebuilt
+        cmp /tmp/original /tmp/rebuilt ;;
+esac

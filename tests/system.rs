@@ -601,3 +601,178 @@ fn compiler_free_bootstrap_matches_the_morrow_forge_recipe() {
     }
     assert_eq!(pins, include_str!("../scripts/seed/forge-sources"));
 }
+
+#[test]
+fn disconnected_builders_reject_incomplete_inputs_before_launch() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |program: &str, args: &[&str]| {
+        Command::new(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("scripts")
+                .join(program),
+        )
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(dir.path())
+        .args(args)
+        .output()
+        .unwrap()
+    };
+    fs::create_dir_all(dir.path().join("machine/boot")).unwrap();
+    for file in [
+        "machine/boot/vmlinuz",
+        "machine/boot/initramfs.gz",
+        "existing",
+    ] {
+        fs::write(dir.path().join(file), "original").unwrap();
+    }
+    for (script, args) in [
+        ("toolroot", &["--seed", "machine", "-o", "result"][..]),
+        (
+            "rebuild",
+            &["machine", "--rust", "--resume", "absent", "-o", "result"],
+        ),
+        ("boot-builder", &["machine", "--rust"]),
+        ("boot-builder", &["machine", "--run", "absent"]),
+        (
+            "boot-builder",
+            &["machine", "--run", "existing", "--disk", "result"],
+        ),
+        ("boot-builder", &["machine", "--disk", "existing"]),
+        ("bootstrap", &["--tinycc", "--fetch-only", "-o", "result"]),
+    ] {
+        let output = run(script, args);
+        assert_eq!(output.status.code(), Some(2), "{script} {output:?}");
+    }
+    let missing = run(
+        "bootstrap",
+        &["--offline", "--fetch-only", "--rust", "--cache", "sources"],
+    );
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Missing offline input alt"));
+    assert_eq!(fs::read(dir.path().join("existing")).unwrap(), b"original");
+    assert!(!dir.path().join("result").exists());
+    assert!(!dir.path().join("absent").exists());
+}
+
+#[test]
+fn toolroot_rejects_damaged_runtime_sources_before_unpacking_the_sdk() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    for folder in ["boot", "modern/bin", "sdk", "cache"] {
+        fs::create_dir_all(dir.path().join(folder)).unwrap();
+    }
+    for file in [
+        "boot/config",
+        "modern/bin/g++",
+        "sdk/sdk.tar.gz",
+        "cache/tool-glibc",
+    ] {
+        fs::write(dir.path().join(file), "bad").unwrap();
+    }
+    fs::set_permissions(
+        dir.path().join("modern/bin/g++"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let output = Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/toolroot"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(dir.path())
+        .args([
+            "--offline",
+            "--seed",
+            ".",
+            "--cache",
+            "cache",
+            "-o",
+            "machine",
+        ])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("tool-glibc: FAILED"));
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 4);
+}
+
+#[test]
+fn boot_checks_distinguish_reuse_from_a_cold_build() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("boot")).unwrap();
+    for file in ["boot/vmlinuz", "boot/initramfs.gz", "saved.img"] {
+        fs::write(dir.path().join(file), "fixture").unwrap();
+    }
+    let emulator = dir.path().join("qemu-system-x86_64");
+    fs::write(
+        &emulator,
+        r#"#!/bin/bash
+set -eu
+[[ " $* " == *' -nic none '* ]]
+if [[ $* == *'lithra.disks=readonly'* ]]; then
+    [[ $* == *'file=saved.img,format=raw,if=virtio,readonly=on'* ]]
+fi
+printf '%s\n' "$SERIAL"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&emulator, fs::Permissions::from_mode(0o755)).unwrap();
+    let boot = |args: &[&str], serial: &str| {
+        Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/boot-builder"))
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", dir.path().display()))
+            .env("SERIAL", serial)
+            .current_dir(dir.path())
+            .arg(".")
+            .args(args)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    let cold = "LITHRA BOOTSTRAP PASSED (tinycc)\r\nLITHRA SEED PASSED\r";
+    let warm = "LITHRA REUSE PASSED (rust-std)";
+    let reuse = ["--rust-std", "--run", "saved.img"];
+    assert!(boot(&[], cold));
+    assert!(!boot(&[], warm));
+    assert!(!boot(&[], "LITHRA SEED PASSED"));
+    assert!(boot(&reuse, warm));
+    assert!(!boot(&reuse, cold));
+    assert!(!boot(&reuse, "LITHRA REUSE PASSED (tinycc)"));
+}
+
+#[test]
+fn rust_layout_checks_keep_the_original_size_and_alignment_conditions() {
+    let dir = tempfile::tempdir().unwrap();
+    let unit = dir.path().join("unit.c");
+    fs::write(
+        &unit,
+        concat!(
+            "typedef char tBANG;\n",
+            "typedef char sizeof_assert_A$1[ (sizeof(struct S) == 8) ? 1 : -1 ];\n",
+            "typedef char alignof_assert_B [ (ALIGNOF(struct S) == 4) ? 1 : -1 ];\n",
+            "typedef char sizeof_assert_C[sizeof(int)];\n",
+        ),
+    )
+    .unwrap();
+    let output = Command::new("/bin/bash")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/seed/layout-checks"
+        ))
+        .arg(&unit)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        fs::read_to_string(unit).unwrap(),
+        concat!(
+            "typedef char tBANG;\n",
+            "_Static_assert(sizeof(struct S) == 8, \"Rust layout mismatch\");\n",
+            "_Static_assert(ALIGNOF(struct S) == 4, \"Rust layout mismatch\");\n",
+            "typedef char sizeof_assert_C[sizeof(int)];\n",
+        )
+    );
+}

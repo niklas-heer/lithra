@@ -1,0 +1,42 @@
+#!/bin/bash
+# This program runs with / as the tool filesystem, including when booted as a VM.
+set -euo pipefail
+export PATH=/usr/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+umask 022
+export SEED_JOBS=4
+target=${1:-tinycc}
+case "$target" in
+    tinycc|gcc4|gcc|mrustc|rust-std|rust) ;;
+    *) echo "Unsupported compiler stage $target" >&2; exit 2 ;;
+esac
+here=/recipe
+work=/work
+cache=/sources
+forge=false
+offline=true
+source "$here/root/check"
+mkdir -p "$work/src" "$work/out"
+source "$here/fetch"
+cd /build
+if [[ ${2:-start} == resume ]]; then
+    test "$target" = rust
+    sha256sum /recipe/sources /recipe/project.tar | cmp - rust-inputs.sha256 || {
+        echo 'The source list or project differs from this workspace' >&2
+        exit 1
+    }
+    fetch_only=true
+    source "$here/inputs"
+    command=(bash /recipe/rust rust)
+else
+    source "$here/inputs"
+    source "$here/hex"
+    command=(bash /recipe/build "$target")
+fi
+"${command[@]}" 2>>/work/log || { tail -30 /work/log >&2; exit 1; }
+mkdir -p /work/test/usr /work/test/tmp
+cp -a /out/usr/. /work/test/usr/
+echo '#include <stdio.h>
+int main(void) { return puts("Lithra") < 0; }' >/work/test/main.c
+chroot /work/test /usr/bin/tcc -static /main.c -o /hello
+test "$(chroot /work/test /hello)" = Lithra
+echo "LITHRA BOOTSTRAP PASSED ($target)"

@@ -1,0 +1,85 @@
+#!/bin/bash
+# Prepare the one-time build machine from a Forge bootstrap and pinned sources.
+set -euo pipefail
+umask 022
+here=$(dirname "$(realpath "$0")")/seed
+cache=scratch/compiler-sources
+offline=false
+out=
+seed=
+while (( $# )); do
+    case "$1" in
+        --offline) offline=true ;;
+        --cache) shift; cache=$1 ;;
+        --seed) shift; seed=$1 ;;
+        -o|--output) shift; out=$1 ;;
+        *) echo "Unknown option $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [[ -z $out || -e $out || -L $out || -z $seed || ! -f $seed/sdk/sdk.tar.gz ||
+      ! -x $seed/modern/bin/g++ || ! -f $seed/boot/config ]]; then
+    echo 'Usage: scripts/toolroot --seed FORGE_BOOTSTRAP [--offline] [--cache DIR] -o NEW_DIR' >&2
+    exit 2
+fi
+mkdir -p "$cache"
+work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.toolroot.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+source "$here/fetch"
+mkdir -p "$work"/{sources,build,workspace,output/root}
+while read -r hash name url; do
+    fetch "$hash" "tool-$name" "$url"
+    cp --reflink=auto "$cache/tool-$name" "$work/sources/$name"
+done <"$here/root/sources"
+while read -r hash name url; do
+    case "$name" in gmp|mpfr|mpc|zlib|linux) ;; *) continue ;; esac
+    fetch "$hash" "forge-$name" "$url"
+    cp --reflink=auto "$cache/forge-$name" "$work/sources/$name"
+done <"$here/forge-sources"
+root=$work/output/root
+tar xf "$seed/sdk/sdk.tar.gz" --no-same-owner -C "$root"
+cp -a "$seed/modern" "$root/compiler"
+mkdir -p "$root"/usr/{include,lib,bin}
+cp -a "$root"/sdk/usr/include/{linux,asm,asm-generic} "$root/usr/include/"
+echo 'Building a kernel that can run the original x86 seed'
+mkdir -p "$work/kernel"/{bin,usr/bin,dev,tmp,proc,sys,work,out}
+cp "$root/sdk/bin/busybox" "$work/kernel/bin/"
+bwrap --unshare-all --new-session --die-with-parent --clearenv --uid 0 --gid 0 \
+    --bind "$work/kernel" / --ro-bind "$root/sdk" /sdk --ro-bind "$work/sources/linux" /linux.src \
+    --ro-bind "$seed/boot/config" /base.config --ro-bind "$here/root/kernel" /run \
+    --dev /dev --proc /proc --chdir / /bin/busybox sh /run
+mv "$work/kernel/out" "$work/output/boot"
+rm -rf "$work/kernel"
+bash "$here/root/layout" "$root"
+echo 'Building the C runtime and arithmetic libraries'
+bash "$here/../../src/plan/forge/sandbox" --ro-bind "$work/sources" /sources \
+    --bind "$work/build" /build --bind "$root" /rootfs --ro-bind "$here" /recipe \
+    --chdir /build /bin/bash /recipe/root/foundation
+rm -rf "$work/build"
+# GCC fixed headers are for the initial build host, not this glibc.
+find "$root"/compiler/lib/gcc/*/*/include-fixed -mindepth 1 ! -name limits.h ! -name syslimits.h -delete
+echo 'Building the remaining tools inside the new filesystem'
+bwrap --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
+    --bind "$root" / --dev /dev --proc /proc --tmpfs /tmp \
+    --bind "$work/workspace" /work --ro-bind "$work/sources" /sources \
+    --ro-bind "$here" /recipe --chdir /work /bin/bash /recipe/root/tools \
+    zlib xz gzip tar diffutils patch bzip2 pkgconf perl openssl ssh2 curl python ninja cmake
+rm -rf "$root/compiler"
+mkdir -p "$root/recipe"
+cp -a "$here/." "$root/recipe/"
+bash "$here/project" >"$root/recipe/project.tar"
+bwrap --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
+    --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --chdir /tmp \
+    --setenv PATH /usr/bin --setenv HOME /tmp --setenv target rust \
+    /bin/bash -eu -o pipefail -c '
+        source /recipe/root/check >&2
+        tar -xOf /recipe/project.tar Cargo.lock | python3 -I /recipe/crates.py
+    ' >"$root/recipe/project.crates"
+mkdir -p "$root"/{out,build}
+while read -r hash name url; do
+    case $name in alt|tinycc|musl) fetch "$hash" "$name" "$url" ;; esac
+done <"$here/sources"
+bash "$here/root/pack" "$work/output" "$cache"
+mv -Tn -- "$work/output" "$out"
+test ! -e "$work/output"
+echo "Prepared the build machine in $out"

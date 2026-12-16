@@ -1,0 +1,59 @@
+#!/bin/bash
+# Run only inside the new filesystem. No host paths are available here.
+set -euo pipefail
+export PATH=/compiler/bin:/usr/bin HOME=/root LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export CC=/compiler/bin/gcc CXX=/compiler/bin/g++ CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
+export FORCE_UNSAFE_CONFIGURE=1 MAKEINFO=true
+umask 022
+jobs=${JOBS:-5}
+for package; do
+    echo "Building $package"
+    cd /work
+    if ! test -d "$package"; then
+        mkdir "$package"
+        # BusyBox tar does not autodetect every archive format on stdin.
+        case "$package" in
+            xz|gzip|tar|diffutils|perl|python|patch|curl|pkgconf) codec=J ;;
+            *) codec=z ;;
+        esac
+        tar --no-same-owner -x"$codec"f "/sources/$package" --strip-components=1 -C "$package"
+    fi
+    cd "$package"
+    args=(--prefix=/usr)
+    case "$package" in
+        zlib) ;;
+        bzip2)
+            rm -f /usr/bin/{bzip2,bunzip2,bzcat,bzip2recover,bzgrep,bzfgrep,bzegrep,bzmore,bzless,bzdiff,bzcmp}
+            make -j"$jobs" PREFIX=/usr CC="$CC" bzip2
+            make PREFIX=/usr CC="$CC" install
+            continue ;;
+        perl)
+            sh Configure -des -Dprefix=/usr -Dcc="$CC" -Doptimize=-O1 -Dman1dir=none -Dman3dir=none ;;
+        python) args+=(--without-ensurepip --disable-test-modules --without-static-libpython) ;;
+        openssl) perl ./Configure linux-x86_64 --prefix=/usr --libdir=lib no-tests no-docs no-shared ;;
+        ssh2) args+=(--disable-shared --with-libssl-prefix=/usr) ;;
+        curl) args+=(--with-openssl --disable-shared --disable-docs --without-libpsl --without-libidn2 --without-zstd --without-brotli --without-nghttp2) ;;
+        pkgconf) args+=(--disable-shared --with-pkg-config-dir=/usr/lib/pkgconfig:/usr/share/pkgconfig) ;;
+        ninja)
+            python3 configure.py --bootstrap
+            install -m755 ninja /usr/bin/ninja
+            continue ;;
+        cmake)
+            ./bootstrap --prefix=/usr --parallel="$jobs" -- -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_CXX_FLAGS_RELEASE='-O1 -DNDEBUG' -DCMAKE_C_FLAGS_RELEASE='-O1 -DNDEBUG' \
+                -DBUILD_TESTING=OFF -DCMAKE_USE_OPENSSL=OFF -DCMAKE_USE_SYSTEM_ZLIB=ON ;;
+        gzip|tar|xz|patch|diffutils) args+=(--disable-nls) ;;
+        *) echo "Unknown tool $package" >&2; exit 2 ;;
+    esac
+    case "$package" in
+        perl|openssl|cmake) ;;
+        *) ./configure "${args[@]}" ;;
+    esac
+    make -j"$jobs" MAKEINFO=true
+    if [[ $package == openssl ]]; then
+        make install_sw
+    else
+        make install MAKEINFO=true
+    fi
+    if [[ $package == pkgconf ]]; then ln -sf pkgconf /usr/bin/pkg-config; fi
+done

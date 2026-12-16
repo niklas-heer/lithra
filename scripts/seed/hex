@@ -1,0 +1,22 @@
+# Decode one annotated hex program. It can read its own source and write kaem.
+echo 'Building the first compiler from hexadecimal source'
+(
+    trap 'tail -20 "$work/hex.log" >&3' ERR
+    cd "$work/src/alt"
+    seed=x86/artifact/hex0-seed
+    while read -r byte || [[ -n $byte ]]; do printf '%b' "\\x$byte"; done < <(
+        sed 's/[;#].*//' x86/hex0_x86.hex0 | tr -d '[:space:]' | fold -b -w2
+    ) >"$seed"
+    echo "e650a1b5bdcfd79689569a3199a252a76622f7ea4fe036a5dddc2039fdad79c5  $seed" | sha256sum -c
+    chmod +x "$seed"
+    if [[ $here == /recipe ]]; then
+        mkdir -p dev
+        run=(chroot "$PWD")
+    else
+        run=(bwrap --die-with-parent --new-session --unshare-all --clearenv --bind "$PWD" / --dev /dev --chdir /)
+    fi
+    "${run[@]}" "/$seed" x86/kaem-minimal.hex0 x86/artifact/kaem-optional-seed
+    "${run[@]}" /x86/artifact/kaem-optional-seed
+    cmp "$seed" x86/artifact/hex0
+    echo '68339f674652b934929568b613a74f75668d3fee6664b4d528781d764f5e7750  artifacts/tcc_27_boot_static.exe' | sha256sum -c
+) 3>&2 >"$work/hex.log" 2>&1

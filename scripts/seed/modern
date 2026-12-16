@@ -3,7 +3,7 @@ set -eu
 export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 export PATH=/out/bin:/usr/bin
 export CC=/out/bin/gcc CXX=/out/bin/g++ CFLAGS=-O1 CXXFLAGS=-O1
-export CFLAGS_FOR_TARGET=-O2 CXXFLAGS_FOR_TARGET=-O2
+export CFLAGS_FOR_TARGET='-O2 -fPIC' CXXFLAGS_FOR_TARGET='-O2 -fPIC'
 echo 'Building GCC 10.5 using the C++ compiler from GCC 4.7'
 mkdir /build/modern
 cd /build/modern
@@ -13,9 +13,10 @@ cd /build/modern
     --disable-libssp --disable-nls --disable-libitm --disable-werror --disable-shared \
     --disable-plugin --without-zstd --disable-libcc1 --disable-libstdcxx-pch \
     --build=x86_64-linux-gnu --host=x86_64-linux-gnu
-make -j8 MAKEINFO=true all-gcc all-target-libgcc all-target-libstdc++-v3
-make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3
+make -j${SEED_JOBS:-8} MAKEINFO=true all-gcc all-target-libgcc all-target-libstdc++-v3 all-target-libatomic
+make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3 install-target-libatomic
 /out/modern/bin/g++ --version
+test -s /out/modern/lib64/libatomic.a
 ln -s gcc /out/modern/bin/cc
 echo '#include <optional>
 int main() { return std::optional<int>(0).value(); }' >hello.cc

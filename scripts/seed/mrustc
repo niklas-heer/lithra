@@ -1,0 +1,21 @@
+#!/bin/bash
+# Keep the basename mrustc so minicargo selects its mrustc command line.
+# Let mrustc release the crate's syntax trees before GCC reads the generated C.
+set -euo pipefail
+command_file=$(mktemp)
+trap 'rm -f "$command_file"' EXIT
+/build/mrustc/bin/mrustc "$@" -C "emit-build-command=$command_file"
+if [[ ! -s $command_file ]]; then exit 0; fi
+output=
+while (( $# > 1 )); do
+    if [[ $1 == -o ]]; then output=$2; break; fi
+    shift
+done
+if [[ -n $output && -f $output.c ]]; then
+    source /recipe/layout-checks "$output.c"
+fi
+if ! /bin/sh -e "$command_file"; then
+    # mrustc creates an empty .rlib marker before returning. Don't reuse it on retry.
+    if [[ $output == *.rlib && -f $output && ! -s $output ]]; then rm -f -- "$output"; fi
+    exit 1
+fi

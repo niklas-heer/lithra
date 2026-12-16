@@ -45,6 +45,65 @@ LITHRA_SOURCE_CC="$PWD/scratch/compilers" lithra install forge -o live
 
 The store keys include the contents of `modern` and the sandbox script. The CLI fails if you select an incomplete toolchain. It trusts the directory you supply. Leave the variable unset to use the usual host compiler.
 
+## Start again without the host filesystem
+
+Prepare the machine once. The first command builds the Forge seed. Skip it if you already have that directory. The second needs Git and GNU cpio. It builds a kernel with 32-bit execution enabled, a C library, arithmetic libraries and the [tools for the Rust build](../scripts/seed/root/sources). It removes the temporary GCC compilers before packing the image.
+
+```sh
+scripts/bootstrap --forge -o scratch/source
+scripts/toolroot --seed scratch/source -o scratch/builder
+scripts/boot-builder scratch/builder
+```
+
+[The launcher](../scripts/boot-builder) runs QEMU with four CPUs, 2.5 GiB of RAM, no disks and no network adapter. The guest carries three source archives. It decodes hex0, rebuilds TinyCC, runs a C program and powers off. Look for `LITHRA SEED PASSED`. The process also checks which stage passed. To inspect the running system, omit `lithra.check` from the kernel command line.
+
+```sh
+qemu-system-x86_64 -machine accel=kvm:tcg -m 2560 -smp 4 -nic none -nographic -no-reboot \
+  -kernel scratch/builder/boot/vmlinuz -initrd scratch/builder/boot/initramfs.gz \
+  -append 'console=ttyS0 quiet panic=-1'
+```
+
+The guest uses its own kernel, shell, headers, libraries, assembler and linker. The host still prepares the first machine and launches QEMU. This test cannot establish that the original build tools were trustworthy. See the [decision](../decisions/2026-12-16_030342361_rebuild-compilers-inside-a-disconnected-machine.md).
+
+### Keep the compiler
+
+Run [the same recipe](../scripts/seed/root/rebuild) under Bubblewrap to publish the result directly to a directory. This shares the host kernel, so it requires 32-bit execution. The build can see its own processes, the prepared filesystem, offline cache, working directory, temporary files and device nodes. It refuses to start if a compiler is on its path.
+
+```sh
+scripts/rebuild scratch/builder --gcc4 -o scratch/closed
+cmp scratch/source/usr/bin/tcc scratch/closed/usr/bin/tcc
+```
+
+For a VM with persistent output, supply a new disk image name. The launcher creates an empty filesystem in a private file and attaches the sources as a second, read-only disk. The guest leaves the compiler in `out/` and the build log in `log` on the work disk. The launcher refuses an existing destination.
+
+```sh
+scripts/boot-builder scratch/builder --gcc4 --disk scratch/gcc4.img
+scripts/boot-builder scratch/builder --gcc4 --run scratch/gcc4.img
+```
+
+The second boot uses only the saved work disk, mounted read-only. It compiles a fresh C++ program in RAM. Supply a trusted disk and the stage you want to test. With `--rust-std`, the guest also compiles a Rust program. Look for `Lithra 28` followed by `LITHRA REUSE PASSED (rust-std)`. A reuse check tests an existing toolchain. It cannot certify how the toolchain was built.
+
+### Continue through Rust
+
+The full build is experimental. Fetch the Rust releases and every crate from the lock file before disconnecting. Use the same checkout for the download and the machine. The machine contains a snapshot of Lithra from the time you ran `scripts/toolroot`.
+
+```sh
+scripts/bootstrap --rust --fetch-only
+scripts/rebuild scratch/builder --rust --work scratch/long-build -o scratch/from-source
+```
+
+Use `--cache DIR` consistently if you change the default cache. An explicit workspace retains the intermediate files and `log` on failure. After the C++17 check passes and the Rust build starts, you can retry in that trusted workspace.
+
+```sh
+scripts/rebuild scratch/builder --rust --resume scratch/long-build -o scratch/from-source
+```
+
+A retry checks the machine's source list, project archive and original downloads. It trusts the existing build products. Keep the workspace private. The [release script](../scripts/seed/releases) runs each new compiler and Cargo. It checks that a compiled program prints `Lithra 28` before deleting the build tree. The final step builds Lithra with frozen dependencies and evaluates the Forge plan.
+
+For the VM path, use `scripts/boot-builder scratch/builder --rust --disk scratch/rust.img`. It requests 12 GiB of RAM and a 96 GiB sparse work disk. Those are allocations for the experiment. Peak space and memory requirements remain unverified. The `--disk` option always starts a fresh build.
+
+Once that build succeeds, `scripts/boot-builder scratch/builder --rust --run scratch/rust.img` requests 6 GiB of RAM. This experimental check compiles Lithra again in RAM from the locked sources on the read-only disk. It compares the Forge plans from both executables. The [older musl guest](../scripts/self-host) has a separate boot process and a different compiler.
+
 ## Boot a Rust compiler with no network
 
 Combine `--forge` and `--rust-std` to build a second guest. This requires GNU cpio. It builds a static mrustc, cross-compiles the Rust standard library for musl and packages them with the new SDK. The static compiler links the build host’s C runtime. The Rust programs it creates use musl. The second boot uses 2.5 GiB of RAM.
@@ -75,11 +134,15 @@ scratch/first-rust/rust/bin/mrustc scratch/sum.rs -L scratch/first-rust/rust/lib
 scratch/sum
 ```
 
-The result should be `28`. The current Lithra CLI requires Rust 1.97.1. The experimental `--rust` path attempts to build rustc and Cargo from 1.90 through 1.97.1, then compile Lithra from its locked sources. It follows the release sequence documented by [dtolnay/bootstrap](https://github.com/dtolnay/bootstrap). It builds LLVM locally, disables compiler downloads and removes intermediate trees after their successors build. Reserve substantial disk space and time. The upstream project reports 310 GB through Rust 1.93 with its layout.
+The result should be `28`. The current Lithra CLI requires Rust 1.97.1. The experimental `--rust` path attempts to build rustc and Cargo from 1.90 through 1.97.1, then compile Lithra from its locked sources. It follows the release sequence documented by [dtolnay/bootstrap](https://github.com/dtolnay/bootstrap). It builds LLVM locally, disables compiler downloads and checks each compiler before deleting its build tree. Reserve substantial disk space and time. The upstream project reports 310 GB through Rust 1.93 with its layout.
 
 **The full Rust chain remains unverified.** The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. The host Rust experiment does not replace them. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
 
 ## Verification on December 16, 2026
+
+The disconnected guest built TinyCC both in memory and on a work disk. Its compiler matched the namespace build and the original Forge bootstrap. All three produced SHA-256 `5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117`. The namespace also built GCC 4.7.4 and ran the C++ check. These tests used a machine assembled in stages while developing the scripts.
+
+The longer namespace build started at hex0 with neither temporary GCC installed. It built GCC 10.5, including its atomic library, then compiled mrustc and the Rust 1.90 standard library. The compiler ran the hello program. I copied that toolchain to a disk and booted a fresh guest. The guest compiled and ran the sum program without network access. The disk's SHA-256 stayed the same across the boot. The separate rustc and Cargo builds still need their own checks.
 
 The source-built GCC path produced the same two files as the earlier host-GCC Forge build. Both passed `cmp`. These SHA-256 values identify the files from that run.
 

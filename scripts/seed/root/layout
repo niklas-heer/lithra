@@ -1,0 +1,27 @@
+#!/bin/bash
+set -eu
+cd "$1"
+ln -sfT usr/lib lib
+ln -sfT usr/lib lib64
+ln -sfT lib usr/lib64
+ln -sfT usr/bin bin
+ln -sfT usr/bin sbin
+mkdir -p tmp dev proc sys work sources home root run etc usr/bin usr/lib usr/share
+printf 'root:x:0:0:root:/root:/bin/bash\n' >etc/passwd
+printf 'root:x:0:\n' >etc/group
+printf '127.0.0.1 localhost\n' >etc/hosts
+# Keep only assembler, linker and build utilities. The new compiler starts at hex0.
+rm -rf sdk/lib/gcc sdk/libexec/gcc sdk/include sdk/usr sdk/x86_64-linux-musl
+rm -f sdk/bin/{cc,gcc,*-cpp,*-gcc*,*-gcov*}
+for name in $(sdk/bin/busybox --list); do
+    case "$name" in */*|.|..) continue ;; esac
+    ln -sf /sdk/bin/busybox "usr/bin/$name"
+done
+for tool in sdk/bin/*; do
+    case "$tool" in */cc|*/gcc|*/x86_64-linux-musl-*) continue ;; esac
+    ln -sf "/$tool" "usr/bin/${tool##*/}"
+done
+ln -sf /sdk/bin/bash usr/bin/sh
+rm -f usr/bin/ld
+printf '#!/bin/sh\nexec /sdk/bin/ld --sysroot=/ -L/usr/lib "$@"\n' >usr/bin/ld
+chmod 755 usr/bin/ld

@@ -1,0 +1,57 @@
+#!/bin/bash
+export PATH=/usr/bin HOME=/root TERM=linux LC_ALL=C TZ=UTC
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+ln -sf /proc/self/fd /dev/fd
+mount -t sysfs sysfs /sys
+echo 'Lithra source builder'
+target=tinycc
+disks=no
+for option in $(cat /proc/cmdline); do
+    case "$option" in
+        lithra.stage=*) target=${option#*=} ;;
+        lithra.disks=*) disks=${option#*=} ;;
+    esac
+done
+build() {
+    set -eu
+    if [[ $disks == readonly ]]; then
+        blkid /dev/vda | grep -Fq 'LABEL="lithra-build"'
+        mount -t ext4 -o ro,noload,nodev,nosuid /dev/vda /work
+        /bin/bash /recipe/root/use "$target"
+        return
+    elif [[ $disks == yes ]]; then
+        # Never partition or format a guest disk. The launcher supplies an empty
+        # work filesystem and a separate read-only tar stream of source archives.
+        blkid /dev/vda | grep -Fq 'LABEL="lithra-build"'
+        mount -t ext4 -o nodev,nosuid /dev/vda /work
+        test ! -e /work/src
+        mkdir /work/cache
+        tar --no-same-owner -xf /dev/vdb -C /work/cache
+        mount --bind /work/cache /sources
+    elif [[ $target != tinycc ]]; then
+        echo "This stage requires a build disk" >&2
+        return 1
+    fi
+    /bin/bash /recipe/root/rebuild "$target"
+}
+(build)
+if [[ $? == 0 ]]; then
+    if [[ $disks == readonly ]]; then
+        echo "LITHRA REUSE PASSED ($target)"
+    else
+        echo 'LITHRA SEED PASSED'
+    fi
+    if ! grep -qw lithra.check /proc/cmdline; then
+        cd /tmp
+        echo 'Inspect /out or compile in /tmp. Exit to power off.'
+        export CC=/out/modern/bin/gcc MRUSTC_TARGET_VER=1.90
+        export PATH=/out/lithra/bin:/out/rust/bin:/out/modern/bin:/out/bin:$PATH
+        setsid cttyhack /bin/bash -i
+    fi
+else
+    echo 'LITHRA SEED FAILED'
+fi
+sync
+poweroff -f
+reboot -f

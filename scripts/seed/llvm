@@ -1,0 +1,13 @@
+#!/bin/bash
+# mrustc needs the libraries and llvm-config. Omit clang, lld and LLVM's test suite.
+set -euo pipefail
+cd "/build/mrustc/rustc-$RUSTC_VERSION-src"
+cmake -G Ninja -B build -S src/llvm-project/llvm \
+    -DLLVM_TARGETS_TO_BUILD=X86 -DLLVM_DEFAULT_TARGET_TRIPLE=x86_64-unknown-linux-gnu \
+    -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_TESTS=OFF \
+    -DLLVM_INCLUDE_DOCS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_ENABLE_ZLIB=OFF \
+    -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+    -DLLVM_ENABLE_LIBPFM=OFF -DCMAKE_BUILD_TYPE=Release -DLLVM_PARALLEL_LINK_JOBS=1 \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG" -DCMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG"
+ninja -C build -j"$PARLEVEL" llvm-config llvm-libraries
+build/bin/llvm-config --version
