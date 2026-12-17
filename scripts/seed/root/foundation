@@ -2,6 +2,8 @@
 # This is the one-time transition into a filesystem built from pinned sources.
 set -euo pipefail
 export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+# Older builders recorded a temporary SDK path in Bison and Flex.
+export M4=/usr/bin/m4
 export CC=/rootfs/compiler/bin/gcc CXX=/rootfs/compiler/bin/g++ PATH=/rootfs/compiler/bin:/usr/bin
 export CFLAGS='-O2 -g0' CXXFLAGS='-O2 -g0'
 unpack() {
@@ -26,7 +28,7 @@ for part in gmp mpfr mpc isl; do
         gmp) opts=(--disable-assembly --build=x86_64-pc-linux-gnu) ;;
         mpfr) opts=(--with-gmp=/build/mathlibs) ;;
         mpc) opts=(--with-gmp=/build/mathlibs --with-mpfr=/build/mathlibs) ;;
-        isl) opts=(--with-gmp-prefix=/build/mathlibs --without-clang) ;;
+        isl) opts=(--with-gmp-prefix=/build/mathlibs --without-clang --with-gcc-arch=x86-64) ;;
     esac
     ./configure --prefix=/build/mathlibs --disable-static --disable-dependency-tracking "${opts[@]}"
     make -j3 MAKEINFO=true

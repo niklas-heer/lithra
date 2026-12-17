@@ -3,8 +3,13 @@ export PATH=/usr/bin HOME=/root TERM=linux LC_ALL=C TZ=UTC
 mount -t devtmpfs devtmpfs /dev
 # TinyCC unlinks output paths, including /dev/null in musl configure probes.
 mount --bind /dev/null /dev/null || { echo "Cannot protect /dev/null"; poweroff -f; exit 1; }
+mkdir -p /dev/shm
+chmod 1777 /dev/shm
 mount -t proc proc /proc
 ln -sf /proc/self/fd /dev/fd
+ln -sf /proc/self/fd/0 /dev/stdin
+ln -sf /proc/self/fd/1 /dev/stdout
+ln -sf /proc/self/fd/2 /dev/stderr
 mount -t sysfs sysfs /sys
 echo 'Lithra source builder'
 target=tinycc

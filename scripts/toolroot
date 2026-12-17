@@ -74,7 +74,7 @@ bwrap --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
     --setenv PATH /usr/bin --setenv HOME /tmp --setenv target rust \
     /bin/bash -eu -o pipefail -c '
         source /recipe/root/check >&2
-        tar -xOf /recipe/project.tar Cargo.lock | python3 -I /recipe/crates.py
+        tar -xOf /recipe/project.tar Cargo.lock | python3 -IB /recipe/crates.py
     ' >"$root/recipe/project.crates"
 mkdir -p "$root"/{out,build}
 while read -r hash name url; do

@@ -97,6 +97,18 @@ bash scripts/seed/root/archive scratch/retrieved/next/root | cmp - scratch/retri
 scripts/boot-builder scratch/retrieved/next
 ```
 
+Compare the machine you booted with the one it built.
+
+```sh
+for file in boot/config boot/vmlinuz boot/initramfs.gz boot/renew.cpio EFI/BOOT/BOOTX64.EFI; do
+    cmp "scratch/next/$file" "scratch/retrieved/next/$file" || exit 1
+done
+```
+
+On December 17, 2026, all five files matched byte for byte. I made the first machine in a namespace with a saved GCC 10.5.0 compiler. That machine booted in QEMU and rebuilt everything from hex0, including GCC. The rebuilt machine booted and reproduced the TinyCC hash. Its standalone EFI file had SHA-256 `747240a1c34cbf6387b5cf503120aca6acf0bd5098706c429842984ce8027e92`.
+
+This comparison used a fixed snapshot of the builder before the Rust run. Replacing the recipes or project snapshot changes the initramfs and EFI file. The two generations used the same target architecture, Perl configuration and archive timestamps. Bison and Flex could find M4 after the temporary SDK was gone.
+
 To rebuild elsewhere, copy just the two boot files and omit `--disk`. The launcher requests 24 GiB of RAM. You can also boot them directly.
 
 ```sh

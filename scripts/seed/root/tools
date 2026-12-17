@@ -3,6 +3,7 @@
 set -euo pipefail
 export PATH=/compiler/bin:/usr/bin HOME=/root LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 export CC=/compiler/bin/gcc CXX=/compiler/bin/g++ CFLAGS='-O1 -g0' CXXFLAGS='-O1 -g0'
+export M4=/usr/bin/m4
 export FORCE_UNSAFE_CONFIGURE=1 MAKEINFO=true
 umask 022
 jobs=${JOBS:-5}
@@ -28,7 +29,13 @@ for package; do
             make PREFIX=/usr CC="$CC" CFLAGS="-O2 -fPIC -D_FILE_OFFSET_BITS=64" install
             continue ;;
         perl)
-            sh Configure -des -Dprefix=/usr -Dcc="$CC" -Doptimize=-O1 -Dman1dir=none -Dman3dir=none ;;
+            # Perl records the build host and wall clock in its installed configuration.
+            release=$(awk '/^#define LINUX_VERSION_(MAJOR|PATCHLEVEL|SUBLEVEL) / {print $3}' \
+                /usr/include/linux/version.h | paste -sd .)-lithra
+            [[ $release =~ ^[0-9]+\.[0-9]+\.[0-9]+-lithra$ ]]
+            sed -i 's|^cf_time=.*\$date.*|cf_time=$(date -u -d "@$SOURCE_DATE_EPOCH")|' Configure
+            sh Configure -des -Dprefix=/usr -Dcc="$CC" -Doptimize=-O1 -Dman1dir=none -Dman3dir=none \
+                -Dmyhostname=lithra -Dosvers="$release" "-Dmyuname=linux lithra $release x86_64" ;;
         python) args+=(--without-ensurepip --disable-test-modules --without-static-libpython) ;;
         openssl) perl ./Configure linux-x86_64 --prefix=/usr --libdir=lib no-tests no-docs no-shared ;;
         ssh2) args+=(--disable-shared --with-pic --with-libssl-prefix=/usr) ;;
@@ -57,3 +64,16 @@ for package; do
     fi
     if [[ $package == pkgconf ]]; then ln -sf pkgconf /usr/bin/pkg-config; fi
 done
+
+# ranlib normally stamps the symbol index with the current time. Exclude linker
+# scripts such as libm.a, and restore the installed mode on read-only archives.
+while IFS= read -r -d '' library; do
+    if head -c8 "$library" | grep -Fxq '!<arch>'; then
+        mode=$(stat -c %a "$library")
+        chmod u+w "$library"
+        ranlib -D "$library"
+        chmod "$mode" "$library"
+    fi
+done < <(find /sdk /usr -type f -name '*.a' -print0)
+# Bytecode caches are regenerated on demand and vary with the build process.
+find /usr/lib -type d -name __pycache__ -prune -exec rm -rf {} +
