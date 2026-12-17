@@ -5,7 +5,11 @@ while read -r hash name url; do
     fetch "$hash" "$name" "$url"
     if "${fetch_only:-false}"; then continue; fi
     if [[ $name == rustc-* ]]; then
-        cp --reflink=auto "$cache/$name" "$work/src/$name-src.tar.gz"
+        if [[ $cache == /work/cache && ${LITHRA_RUST_VM:-} == 1 ]]; then
+            mv "$cache/$name" "$work/src/$name-src.tar.gz"
+        else
+            cp --reflink=auto "$cache/$name" "$work/src/$name-src.tar.gz"
+        fi
         continue
     fi
     mkdir "$work/src/$name"

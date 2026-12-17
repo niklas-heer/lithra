@@ -908,3 +908,52 @@ fn rust_layout_checks_keep_the_original_size_and_alignment_conditions() {
         )
     );
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
+    let serial = include_str!("../docs/rust-boot.log");
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("serial");
+    let project = dir.path().join("project.tar");
+    fs::write(&project, b"different project").unwrap();
+    let check = |text: &str, archive: Option<&Path>| {
+        fs::write(&log, text).unwrap();
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/check-rust-boot"
+        ))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .arg(&log)
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/seed/sources"))
+        .args(archive)
+        .output()
+        .unwrap()
+        .status
+        .success()
+    };
+    assert!(!check(serial, Some(&project)));
+    let check = |text: &str| check(text, None);
+    assert!(check(&serial.replace('\n', "\r\n")));
+    let mut lines = serial.lines();
+    let boot = lines.next().unwrap();
+    let sources = lines.next().unwrap();
+    let other_boot = "LITHRA RUST START ffffffff-ffff-ffff-ffff-ffffffffffff";
+    assert!(!check(&serial.replace(boot, other_boot)));
+    let source_hash = sources.strip_suffix("  /recipe/sources").unwrap();
+    assert!(!check(&serial.replace(source_hash, &"0".repeat(64))));
+    assert!(!check(&serial.replace("10.5.0\n", "10.5.1\n")));
+    assert!(!check(&serial.replace("LITHRA SEED PASSED", "")));
+    assert!(!check(&format!("{serial}LITHRA REUSE PASSED (rust)\n")));
+    assert!(!check(&serial.repeat(2)));
+    assert!(!check(&serial.replace("cargo 1.94.1", "cargo 1.94.0")));
+    assert!(!check(&serial.replace(
+        "with /build/toolchains/1.95.0",
+        "with /build/toolchains/1.90.0"
+    )));
+    assert!(!check(
+        &serial.replace("/out/lithra/bin/lithra", "/tmp/lithra")
+    ));
+    assert!(!check(&format!("{serial}LITHRA SEED FAILED\n")));
+}

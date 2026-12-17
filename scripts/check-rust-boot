@@ -1,0 +1,58 @@
+#!/bin/bash
+# Check the sequence in one cold VM's serial log. Only the guest can test the binaries.
+set -euo pipefail
+log=${1:?supply a Rust boot log}
+pins=${2:-$(dirname "$0")/seed/sources}
+fail() { echo "Invalid Rust boot log: $*" >&2; exit 1; }
+source_hash=$(sha256sum <"$pins")
+source_hash=${source_hash%% *}
+project_hash='[0-9a-f]{64}'
+if [[ -n ${3:-} ]]; then
+    project_hash=$(sha256sum <"$3")
+    project_hash=${project_hash%% *}
+fi
+versions=()
+while read -r hash name url; do
+    if [[ $name == rustc-* ]]; then versions+=("${name#rustc-}"); fi
+done <"$pins"
+[[ ${versions[0]:-} == 1.90.0 && ${versions[-1]} == 1.97.1 ]] || fail 'incomplete Rust source list'
+
+# Reject concatenated boots, even if a later boot completed the missing stages.
+[[ $(grep -c '^LITHRA RUST START ' "$log") == 1 ]] || fail 'expected one start'
+[[ $(grep -c '^LITHRA RUST FINISH ' "$log") == 1 ]] || fail 'expected one finish'
+if grep -Eq '^LITHRA (SEED FAILED|REUSE PASSED)' "$log"; then fail 'failed or reused boot'; fi
+expect() {
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        if [[ $line =~ $1 ]]; then return; fi
+    done
+    fail "missing or out of order: $1"
+}
+{
+    expect '^LITHRA RUST START ([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$'
+    boot=${BASH_REMATCH[1]}
+    expect "^$source_hash  /recipe/sources$"
+    expect "^$project_hash  /recipe/project[.]tar$"
+    expect '^Building the first compiler from hexadecimal source$'
+    expect '^[0-9a-f]{64}  /out/usr/bin/tcc$'
+    expect '^g\+\+ \(GCC\) 4\.7\.4$'
+    expect '^10\.5\.0$'
+    expect '^rustc 1\.90\.100 \(mrustc '
+    previous=
+    for version in "${versions[@]}"; do
+        number=${version//./[.]}
+        if [[ -n $previous ]]; then
+            expect "^Building Rust $number with /build/toolchains/${previous//./[.]}$"
+        fi
+        expect "^rustc $number( |-|$)"
+        expect "^cargo $number( |-|$)"
+        previous=$version
+    done
+    expect '^LITHRA BOOTSTRAP PASSED \(rust\)$'
+    for tool in rust/bin/rustc rust/bin/cargo lithra/bin/lithra; do
+        expect "^[0-9a-f]{64}  /out/$tool$"
+    done
+    expect "^LITHRA RUST FINISH $boot$"
+    expect '^LITHRA SEED PASSED$'
+} <"$log"
+echo "Verified one boot $boot through Rust and Cargo $previous and Lithra"

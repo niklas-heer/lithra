@@ -269,9 +269,42 @@ The retry uses two build jobs. The default is four. Lower the count when memory 
 
 A retry checks the machine's source list, project archive and original downloads. It trusts the existing build products. Keep the workspace private. The [release script](../scripts/seed/releases) runs each new compiler and Cargo. It checks that a compiled program prints `Lithra 28` before deleting the build tree. The final step builds Lithra with frozen dependencies and evaluates the Forge plan.
 
-For the VM path, use `scripts/boot-builder scratch/builder --rust --disk scratch/rust.img`. It requests 12 GiB of RAM and a 96 GiB sparse work disk. Those are allocations for the experiment. Peak space and memory requirements remain unverified. The `--disk` option always starts a fresh build.
+### Run the whole compiler chain in one boot
 
-Once that build succeeds, `scripts/boot-builder scratch/builder --rust --run scratch/rust.img` requests 6 GiB of RAM. This experimental check compiles Lithra again in RAM from the locked sources on the read-only disk. It compares the Forge plans from both executables. The [older musl guest](../scripts/self-host) has a separate boot process and a different compiler.
+Prepare the [compiler-free builder](#start-again-without-the-host-filesystem) and fetch the sources above. Use a new disk path. Keep the log for the boot you want to check.
+
+```sh
+set -eo pipefail
+scripts/boot-builder scratch/builder --rust --disk scratch/rust.img | tee scratch/rust.log
+scripts/check-rust-boot scratch/rust.log scratch/builder/root/recipe/{sources,project.tar}
+```
+
+QEMU gives the guest four CPUs, 8 GiB of RAM, a read-only source disk and a blank 96 GiB sparse work disk. Allow extra space for the source disk beside the work disk and leave memory for QEMU and the host. The guest has no network adapter or shared directories. It creates a temporary 6 GiB swap file on the work disk. It deletes each previous Rust toolchain after its successor compiles and runs a program. An interrupted VM run needs a fresh disk.
+
+The guest prints its kernel boot ID at the start and checks it again after building Lithra. The [log checker](../scripts/check-rust-boot) checks the source list and project hashes, the compiler sequence and the matching boot IDs. It requires a SHA-256 line for each output and rejects logs that combine attempts. The log records what a trusted guest reported. Anyone who can edit it can forge the record.
+
+To test the result in a new guest, mount the completed work disk read-only.
+
+```sh
+scripts/boot-builder scratch/builder --rust --run scratch/rust.img
+```
+
+This separate check uses 6 GiB of RAM. It compiles Lithra again in memory from the locked sources and compares the Forge plans from both executables.
+
+To [pack a diskless guest](#take-the-build-to-another-machine) from this run, extract the output after shutdown. The following commands use the host's `debugfs` on your own trusted disk. By default it opens the image read-only. Run as your normal user. Linux may refuse to restore root ownership. Check the four executable hashes before packing.
+
+```sh
+mkdir scratch/export
+debugfs -R 'rdump /out scratch/export' scratch/rust.img
+(
+    cd scratch/export
+    tr -d '\r' <../rust.log | sed -nE 's|^([0-9a-f]{64})  /out/|\1  out/|p' | sha256sum -c -
+)
+scripts/pack-rust scratch/builder --from-rustc scratch/export/out -o scratch/portable
+scripts/boot-builder scratch/portable --lithra
+```
+
+The [older musl guest](../scripts/self-host) has a separate boot process and a different compiler.
 
 ## Boot a Rust compiler with no network
 
@@ -305,13 +338,27 @@ scratch/sum
 
 The result should be `28`. Lithra targets Rust 1.97.1. The `--rust` path builds rustc and Cargo from 1.90 through 1.97.1, then compiles Lithra from its locked sources. It follows the release sequence documented by [dtolnay/bootstrap](https://github.com/dtolnay/bootstrap). It builds LLVM locally, disables compiler downloads and checks each compiler before deleting its build tree. Reserve substantial disk space and time. The upstream project reports 310 GB through Rust 1.93 with its layout.
 
-I verified the full Rust chain in the [disconnected namespace](#continue-through-rust). The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. Its build process is separate. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
+The [self-hosting development guest](../scripts/self-host) still uses upstream Rust binaries for musl. Its build process is separate. The [bootstrap decision](../decisions/2026-12-16_021117320_bootstrap-the-first-compiler-from-hexadecimal-source.md) records this boundary.
 
-## Verification on December 16, 2026
+## One boot from hex0 to Lithra on December 16 and 17, 2026
+
+The [serial log](rust-boot.log) records one uninterrupted run from hex0 to Rust and Cargo 1.97.1 and the release build of Lithra. The launcher ran from 20:33 to 05:24 CET, about 8 hours and 51 minutes. QEMU used KVM, four virtual CPUs and 8 GiB of RAM. The guest had no network or access to host directories.
+
+I used the kernel and compiler-free filesystem from a [rebuilt builder](#rebuild-the-builder), updated the recipes and project snapshot, then repacked its initramfs. The guest started with an empty work disk. Its read-only input disk held pinned sources, including all 149 locked crates. The build used the shell, linker and other tools already in the builder. Those tools and the kernel remain part of the trusted starting point.
+
+The guest built TinyCC, GCC 4.7.4 and 10.5.0, mrustc and the Rust 1.90 standard library. It then built rustc and Cargo for eight releases. Each compiler built and ran a test program. The last toolchain built Lithra with `cargo build --frozen --release` and evaluated the Forge recipe.
+
+Two earlier attempts stopped. The host ran out of memory with two VMs running. In the next attempt, two Minicargo jobs wrote the same Rust standard library archive and rustc received SIGBUS. The successful run used a fresh disk, guest swap and one Minicargo worker for that first rustc sysroot.
+
+To check the recorded sequence from the repository root, run `scripts/check-rust-boot docs/rust-boot.log`. The file contains the guest output from the start marker through the final success marker with Unix line endings. I extracted TinyCC, rustc, Cargo and Lithra from the disk and matched all four hashes. The CLI matched the reference build on all ten bundled plans, a changed option and a local recipe. Both rejected the same three invalid recipes.
+
+A second guest booted with the completed disk mounted read-only. It compiled and ran C++ and Rust programs, rebuilt Lithra in RAM and compared the two Forge plans. The disk’s SHA-256 stayed unchanged. I also packed the new toolchain with the locked sources and booted just the kernel and initramfs. That diskless guest built Lithra in RAM and produced the same Forge plan as the reference CLI.
+
+## Earlier verification on December 16, 2026
 
 I ran `--renew --disk` in a single QEMU boot with four virtual CPUs, 8 GiB of RAM, no network and no shared directories. The guest built GCC 4.7.4 and 10.5.0 from hex0. It rebuilt the SDK, glibc, Linux and the build tools, then packed the next machine. The new standalone file booted without an external initramfs or disk and reproduced the TinyCC digest below. A separate boot rejected a one-byte change in the source archive before compiling.
 
-The kernel and 594 MiB source archive matched their inputs byte for byte. Repacking the extracted filesystem reproduced the guest’s initramfs. I also ran the stages separately in a Linux namespace using a GCC 10.5.0 checkpoint. The two builds differed in some tools, including Bash, so their complete EFI files differed too.
+The kernel and 594 MiB source archive matched their inputs byte for byte. Repacking the extracted filesystem reproduced the guest’s initramfs. I also ran the stages separately in a Linux namespace using a GCC 10.5.0 checkpoint. The earlier builds differed in some tools, including Bash. The [later comparison](#rebuild-the-builder) matched after the fixes.
 
 I tested both filesystems with the same project snapshot and source-built Rust and Cargo 1.97.1. Both produced a release executable identical to the earlier build. It passed all ten plan comparisons and rejected the same three invalid recipes. A diskless boot of the Rust image rebuilt the CLI in RAM and printed the same Forge plan as the reference executable.
 
@@ -319,7 +366,7 @@ The disconnected guest built TinyCC both in memory and on a work disk. Its compi
 
 The longer namespace build started at hex0 with neither temporary GCC installed. It built GCC 10.5, including its atomic library, then compiled mrustc and the Rust 1.90 standard library. The compiler ran the hello program. I copied that toolchain to a disk and booted a fresh guest. The guest compiled and ran the sum program without network access. The disk's SHA-256 stayed the same across the boot. The isolated build then compiled rustc and Cargo 1.90. Rustc compiled a program that printed `Hello, world!`.
 
-The compiler rebuilt itself, its standard library and Cargo. After a link failure, I resumed the build with Cargo's bundled native libraries. I exported the 1.90 checkpoint and booted a fresh guest with that toolchain on a read-only disk. Cargo built the Rust 2024 project offline and the program printed `Lithra 28`. I also compiled and ran it in the interactive shell. This test used the namespace build for compilation and QEMU for reuse. I have yet to test the entire 1.90 build inside one VM.
+The compiler rebuilt itself, its standard library and Cargo. After a link failure, I resumed the build with Cargo's bundled native libraries. I exported the 1.90 checkpoint and booted a fresh guest with that toolchain on a read-only disk. Cargo built the Rust 2024 project offline and the program printed `Lithra 28`. I also compiled and ran it in the interactive shell. This test used the namespace build for compilation and QEMU for reuse.
 
 The isolated Rust 1.90 toolchain built rustc and Cargo 1.91.1. The installer initially followed two links back to the Rust checkout and tried to copy its own build directory. I resumed the build after changing the installer to omit those source links. Once the build directory was gone, I mounted the 707 MiB toolchain read-only at a different path in a fresh namespace. Cargo built a Rust 2024 project offline with an empty Cargo home. The program printed `Lithra 28`.
 
@@ -333,13 +380,11 @@ The original and updated CLIs matched the reference release on all ten bundled p
 
 I packed the source-built Rust and Cargo 1.97.1 toolchain with the updated checkout. The kernel and initramfs totaled 478 MiB. A diskless VM with 6 GiB of RAM and no network adapter verified all 149 crate archives. It built the release CLI in RAM without a version override. Its Forge plan matched the reference plan byte for byte.
 
-The full compiler build started at hex0 in a prepared namespace and resumed from saved work after interruptions. I have yet to run the entire chain from hex0 through Rust 1.97.1 in a single VM boot.
-
 The Rust 1.90 compiler built Lithra with its locked Morrow dependencies in a fresh namespace. The resulting CLI matched the Rust 1.97.1 release build on all ten bundled plans, the option change and the local recipe. Both reported identical errors for the cycle, missing dependency and impure recipe. A fresh VM compiled Lithra from the read-only compiler disk and locked crates. Its Forge plan matched the release build and the disk checksum stayed unchanged.
 
 The two-file guest booted with 6 GiB of RAM, no disks and no network adapter. It verified all 149 locked crate archives and compiled Lithra in RAM with Rust 1.90. Its Forge plan matched the namespace build, the read-only disk run and the release build. All four plans had SHA-256 `6968cc134bbe644ca2ba12f20d5e994816d9c04a59e6abc940321b8ea56d3cd5`. This comparison covers the JSON plans. The builds use different compiler versions and profiles.
 
-I tested the combined `--lithra` command with a test workspace assembled from the Rust 1.90 checkpoint and the updated project. The command finished the build and passed the CLI comparison. Both a fresh namespace and the VM rejected a corrupted crate before compiling. I have yet to run the combined command from hex0 through Lithra in a single boot.
+I tested the combined `--lithra` command with a test workspace assembled from the Rust 1.90 checkpoint and the updated project. The command finished the build and passed the CLI comparison. Both a fresh namespace and the VM rejected a corrupted crate before compiling. The single-boot test above used `--rust`. The shorter `--lithra` command with Rust 1.90 still needs its own end-to-end boot.
 
 The source-built GCC path produced the same two files as the earlier host-GCC Forge build. Both passed `cmp`. These SHA-256 values identify the files from that run.
 

@@ -15,6 +15,8 @@ esac
 here=/recipe
 work=/work
 cache=/sources
+# Only a new VM disk owns a disposable copy of the input cache.
+if [[ $target == rust && ${LITHRA_RUST_VM:-} == 1 ]]; then cache=/work/cache; fi
 forge=false
 offline=true
 source "$here/root/check"

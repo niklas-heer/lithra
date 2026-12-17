@@ -75,6 +75,10 @@ if [[ $1 == gcc4 ]]; then exit; fi
 bash /recipe/modern >&2
 /out/modern/bin/g++ -dumpfullversion
 if [[ $1 == gcc ]]; then exit; fi
+if [[ $1 == rust && ${LITHRA_RUST_VM:-} == 1 ]]; then
+    # The installed compilers have passed their C++ checks.
+    rm -rf /build/{obj,modern,gcc,gcc10}
+fi
 if [[ ( $1 == rust || $1 == rustc ) && -f /recipe/project.tar ]]; then
     sha256sum /recipe/sources /recipe/project.tar >/build/rust-inputs.sha256
 fi

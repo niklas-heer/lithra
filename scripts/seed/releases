@@ -12,7 +12,9 @@ probe() {
     banner=$("$1/bin/rustc" --version)
     echo "$banner"
     [[ $banner == "rustc $2" || $banner == "rustc $2 "* || $banner == "rustc $2-"* ]]
-    "$1/bin/cargo" --version
+    banner=$("$1/bin/cargo" --version)
+    echo "$banner"
+    [[ $banner == "cargo $2" || $banner == "cargo $2 "* || $banner == "cargo $2-"* ]]
     "$1/bin/rustc" smoke.rs -o smoke
     test "$(./smoke)" = 'Lithra 28'
 }
@@ -86,6 +88,12 @@ LAUNCH
     cp -L "$cargo" pending/bin/cargo
     probe "$PWD/pending" "$version"
     mv pending "$prefix"
+    if [[ ${LITHRA_RUST_VM:-} == 1 ]]; then
+        # A cold VM never resumes. Keep the last working pair through the probe.
+        rm -f "$archive"
+        if [[ -n $previous ]]; then rm -rf "$previous"; fi
+        df -h /work
+    fi
     previous=$prefix
     rm -rf "$tree"
 done

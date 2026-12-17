@@ -52,8 +52,12 @@ done
 # Use the native libraries vendored in the Rust archive. In particular, Cargo
 # 1.90 cannot compile against an installation of OpenSSL 4.
 unset LIBSSH2_SYS_USE_PKG_CONFIG
-sed '/--manifest-path $(RUST_SRC_CARGO)Cargo.toml$/s/$/ --features all-static/' \
+# Minicargo schedules rustc-std-workspace-core twice for the same .rlib.
+# A concurrent truncate can SIGBUS the other rustc. Serialize just this sysroot.
+sed -e '/$(MINICARGO) --vendor-dir/s/ --vendor-dir/ -j 1 --vendor-dir/' \
+    -e '/--manifest-path $(RUST_SRC_CARGO)Cargo.toml$/s/$/ --features all-static/' \
     run_rustc/Makefile >/build/rust-bootstrap.mk
+grep -Fq '$(MINICARGO) -j 1 --vendor-dir' /build/rust-bootstrap.mk
 grep -q -- '--features all-static' /build/rust-bootstrap.mk
 make -j"$PARLEVEL" -C run_rustc -f /build/rust-bootstrap.mk >&2
 exec bash /recipe/releases "$1"

@@ -73,7 +73,7 @@ elif [[ -n $disk ]]; then
         rust-std) size=24G; memory=8192 ;;
         rustc|lithra) size=48G; memory=12288 ;;
         renew) size=24G; memory=8192 ;;
-        rust) size=96G; memory=12288 ;;
+        rust) size=96G; memory=8192 ;;
     esac
     inputs=
     if [[ $target != renew ]]; then
@@ -99,7 +99,7 @@ elif [[ -n $disk ]]; then
     "$machine/root/sdk/bin/busybox" mkfs.ext2 -F -L lithra-build -b 4096 "$image"
     ln -T "$image" "$disk"
     attached=yes
-    drives=(-drive "file=$image,format=raw,if=virtio")
+    drives=(-drive "file=$image,format=raw,if=virtio,discard=unmap")
     if [[ -n $inputs ]]; then drives+=(-drive "file=$inputs,format=raw,if=virtio,readonly=on"); fi
 fi
 if [[ -n $check ]]; then exec </dev/null; fi
@@ -116,4 +116,9 @@ elif [[ -n $reuse ]]; then
 else
     grep -Fxq "LITHRA BOOTSTRAP PASSED ($target)" "$work/log"
     grep -Fxq 'LITHRA SEED PASSED' "$work/log"
+fi
+# Older images predate the boot ID. Validate the trace whenever the machine
+# advertises it or the guest emits it.
+if [[ $target == rust && -z $reuse ]] && grep -Fq 'LITHRA RUST START ' "$work/log" "$machine/root/recipe/root/init"; then
+    bash "$(dirname "$(realpath "$0")")/check-rust-boot" "$work/log" "$machine/root/recipe/sources" "$machine/root/recipe/project.tar"
 fi

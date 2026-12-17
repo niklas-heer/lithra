@@ -54,8 +54,21 @@ build() {
         # Never partition or format a guest disk. The launcher supplies an empty
         # work filesystem and a separate read-only tar stream of source archives.
         blkid /dev/vda | grep -Fq 'LABEL="lithra-build"'
-        mount -t ext4 -o nodev,nosuid /dev/vda /work
+        mount -t ext4 -o nodev,nosuid,discard /dev/vda /work
         test ! -e /work/src
+        test ! -e /work/out
+        if [[ $target == rust ]]; then
+            export LITHRA_RUST_VM=1
+            boot=$(cat /proc/sys/kernel/random/boot_id)
+            echo "LITHRA RUST START $boot"
+            sha256sum /recipe/sources /recipe/project.tar
+            # Keep link-time memory peaks inside the VM. Never format a device.
+            swap=$(mktemp /work/.swap.XXXXXXXX)
+            dd if=/dev/zero of="$swap" bs=1M count=6144 status=none
+            mkswap "$swap"
+            swapon "$swap"
+            cat /proc/swaps
+        fi
         mkdir /work/cache
         tar --no-same-owner -xf /dev/vdb -C /work/cache
         mount --bind /work/cache /sources
@@ -64,6 +77,13 @@ build() {
         return 1
     fi
     /bin/bash /recipe/root/rebuild "$target"
+    if [[ $target == rust ]]; then
+        swapoff "$swap"
+        rm "$swap"
+        test "$boot" = "$(cat /proc/sys/kernel/random/boot_id)"
+        sha256sum /out/rust/bin/{rustc,cargo} /out/lithra/bin/lithra
+        echo "LITHRA RUST FINISH $boot"
+    fi
 }
 (build)
 if [[ $? == 0 ]]; then
