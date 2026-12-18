@@ -306,6 +306,33 @@ scripts/boot-builder scratch/portable --lithra
 
 The [older musl guest](../scripts/self-host) has a separate boot process and a different compiler.
 
+### Compare two full Rust builds
+
+Two x86-64 QEMU guests built identical Rust 1.97.1 installations from hex0. I compared all 79 regular files under `/out/rust` directly, including the 218 MiB compiler driver, standard libraries, rustdoc, LLVM tools, Cargo and mrustc. The release Lithra executable and TinyCC also matched. The comparison used the original bytes and checked file permissions.
+
+The [first boot](../tests/fixtures/boots/first.log) ran on December 16 and 17, 2026. The [second boot](../tests/fixtures/boots/second.log) ran on December 17 and 18. Each used a fresh work disk, its own kernel boot ID and no network or shared directories. Neither guest had a compiler checkpoint. Both built and tested eight Rust releases before building Lithra.
+
+I ran both guests on the same physical host. For the second boot, I used the [successor builder](#rebuild-the-builder) with the same recipes and project snapshot. The [builder hashes](../tests/fixtures/boots/builder.sha256) matched, including the kernel and initramfs. Both runs trust those starting tools. This test covers the final Rust installation on that machine. It does not establish reproducibility across different CPUs or independently sourced builders.
+
+I also found 27 differences among the intermediate GCC files. For example, GCC 4.7 packed the same C++ objects in a different order. That changed the layout of the GCC 10 executable. The [81-file manifest](../tests/fixtures/boots/outputs.sha256) covers Rust, Lithra and TinyCC. It excludes GCC and the work disks.
+
+To repeat the comparison, prepare the same builder and pinned cache as for [one boot](#run-the-whole-compiler-chain-in-one-boot). Start with two unused disk paths. Allow time for both builds to finish. Run the following in Bash with GNU core utilities and `debugfs`.
+
+```sh
+set -eo pipefail
+for run in first second; do
+    mkdir "scratch/$run"
+    scripts/boot-builder scratch/builder --rust --disk "scratch/$run.img" | tee "scratch/$run.log"
+    debugfs -R "rdump /out scratch/$run" "scratch/$run.img"
+done
+scripts/compare-rust-boots scratch/first.log scratch/first/out \
+    scratch/second.log scratch/second/out >scratch/outputs.sha256
+```
+
+The [comparison script](../scripts/compare-rust-boots) checks both logs, rejects repeated boot IDs and compares the project hashes. It checks the hashes printed by each guest against its extracted files. It also checks file lists and compares each pair with `cmp`. A successful run writes a sorted SHA-256 manifest. The logs alone cannot verify the bytes of every library.
+
+For the recorded snapshot, compare the result with `cmp scratch/outputs.sha256 tests/fixtures/boots/outputs.sha256`. A different checkout can change the project archive and Lithra executable. To check a single extracted tree, run `(cd scratch/first/out && sha256sum -c ../../../tests/fixtures/boots/outputs.sha256)`.
+
 ## Boot a Rust compiler with no network
 
 Combine `--forge` and `--rust-std` to build a second guest. This requires GNU cpio. It builds a static mrustc, cross-compiles the Rust standard library for musl and packages them with the new SDK. The static compiler links the build host’s C runtime. The Rust programs it creates use musl. The second boot uses 2.5 GiB of RAM.
@@ -342,7 +369,7 @@ The [self-hosting development guest](../scripts/self-host) still uses upstream R
 
 ## One boot from hex0 to Lithra on December 16 and 17, 2026
 
-The [serial log](rust-boot.log) records one uninterrupted run from hex0 to Rust and Cargo 1.97.1 and the release build of Lithra. The launcher ran from 20:33 to 05:24 CET, about 8 hours and 51 minutes. QEMU used KVM, four virtual CPUs and 8 GiB of RAM. The guest had no network or access to host directories.
+The [serial log](../tests/fixtures/boots/first.log) records one uninterrupted run from hex0 to Rust and Cargo 1.97.1 and the release build of Lithra. The launcher ran from 20:33 to 05:24 CET, about 8 hours and 51 minutes. QEMU used KVM, four virtual CPUs and 8 GiB of RAM. The guest had no network or access to host directories.
 
 I used the kernel and compiler-free filesystem from a [rebuilt builder](#rebuild-the-builder), updated the recipes and project snapshot, then repacked its initramfs. The guest started with an empty work disk. Its read-only input disk held pinned sources, including all 149 locked crates. The build used the shell, linker and other tools already in the builder. Those tools and the kernel remain part of the trusted starting point.
 
@@ -350,7 +377,7 @@ The guest built TinyCC, GCC 4.7.4 and 10.5.0, mrustc and the Rust 1.90 standard 
 
 Two earlier attempts stopped. The host ran out of memory with two VMs running. In the next attempt, two Minicargo jobs wrote the same Rust standard library archive and rustc received SIGBUS. The successful run used a fresh disk, guest swap and one Minicargo worker for that first rustc sysroot.
 
-To check the recorded sequence from the repository root, run `scripts/check-rust-boot docs/rust-boot.log`. The file contains the guest output from the start marker through the final success marker with Unix line endings. I extracted TinyCC, rustc, Cargo and Lithra from the disk and matched all four hashes. The CLI matched the reference build on all ten bundled plans, a changed option and a local recipe. Both rejected the same three invalid recipes.
+To check the recorded sequence from the repository root, run `scripts/check-rust-boot tests/fixtures/boots/first.log`. The file contains the guest output from the start marker through the final success marker with Unix line endings. I extracted TinyCC, rustc, Cargo and Lithra from the disk and matched all four hashes. The CLI matched the reference build on all ten bundled plans, a changed option and a local recipe. Both rejected the same three invalid recipes.
 
 A second guest booted with the completed disk mounted read-only. It compiled and ran C++ and Rust programs, rebuilt Lithra in RAM and compared the two Forge plans. The disk’s SHA-256 stayed unchanged. I also packed the new toolchain with the locked sources and booted just the kernel and initramfs. That diskless guest built Lithra in RAM and produced the same Forge plan as the reference CLI.
 

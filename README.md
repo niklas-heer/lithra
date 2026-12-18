@@ -147,7 +147,7 @@ scripts/boot-builder scratch/builder
 
 The [builder can also rebuild itself](docs/bootstrap.md#rebuild-the-builder). Run `scripts/renew scratch/builder -o scratch/next` with the original source cache. The new machine includes a standalone kernel with its own filesystem and a separate archive of pinned sources. Boot them together to rebuild the SDK, kernel and tools from hex0 in a disconnected guest.
 
-The [full bootstrap](docs/bootstrap.md#run-the-whole-compiler-chain-in-one-boot) went from the 256-byte hex0 program to Rust and Cargo 1.97.1 in one offline VM boot. The guest built Lithra from its locked dependencies and evaluated Forge. The [serial log](docs/rust-boot.log) records all eight compiler releases and the final hashes.
+Two [independent offline boots](docs/bootstrap.md#compare-two-full-rust-builds) started with the 256-byte hex0 program and built Rust and Cargo 1.97.1 from source. All 79 files in the Rust installation matched byte for byte, including the compiler driver and standard library. The two Lithra executables also matched. Both guests evaluated Forge.
 
 You can [pack the resulting compiler and sources into two boot files](docs/bootstrap.md#take-the-build-to-another-machine) to rebuild Lithra in a diskless guest. A [shorter experiment](docs/bootstrap.md#build-lithra-with-the-first-compiler) stops at Rust 1.90 and overrides the minimum Rust version.
 

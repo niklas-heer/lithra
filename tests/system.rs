@@ -912,7 +912,7 @@ fn rust_layout_checks_keep_the_original_size_and_alignment_conditions() {
 #[test]
 #[cfg(target_os = "linux")]
 fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
-    let serial = include_str!("../docs/rust-boot.log");
+    let serial = include_str!("fixtures/boots/first.log");
     let dir = tempfile::tempdir().unwrap();
     let log = dir.path().join("serial");
     let project = dir.path().join("project.tar");
@@ -956,4 +956,87 @@ fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
         &serial.replace("/out/lithra/bin/lithra", "/tmp/lithra")
     ));
     assert!(!check(&format!("{serial}LITHRA SEED FAILED\n")));
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn compares_complete_rust_boot_outputs_and_rejects_reuse() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = "rust/lib/librustc_driver-test.so";
+    let files = [
+        "usr/bin/tcc",
+        "rust/bin/rustc",
+        "rust/bin/mrustc",
+        "rust/bin/rustdoc",
+        "rust/bin/cargo",
+        "lithra/bin/lithra",
+        driver,
+        "rust/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcore-test.rlib",
+        "rust/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-test.rlib",
+    ];
+    for (name, boot) in [
+        ("a", include_str!("fixtures/boots/first.log")),
+        ("b", include_str!("fixtures/boots/second.log")),
+    ] {
+        // Keep both real boot traces, replacing only the output hashes with SHA-256("abc").
+        let mut serial = boot.to_string();
+        for line in boot.lines() {
+            if let Some((hash, _)) = line.split_once("  /out/") {
+                serial = serial.replace(
+                    hash,
+                    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+                );
+            }
+        }
+        fs::write(root.join(format!("{name}.log")), serial).unwrap();
+        for file in files {
+            let path = root.join(name).join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "abc").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let compare = |log: &str, out: &str| {
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-rust-boots"
+        ))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(root)
+        .args(["a.log", "a", log, out])
+        .output()
+        .unwrap()
+    };
+    let matched = compare("b.log", "b");
+    assert!(
+        matched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&matched.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(matched.stdout).unwrap().lines().count(),
+        files.len()
+    );
+    assert!(!compare("a.log", "b").status.success());
+    assert!(!compare("b.log", "a").status.success());
+    let cargo = root.join("b/rust/bin/cargo");
+    fs::write(&cargo, "bad").unwrap();
+    fs::write(root.join("a/rust/bin/cargo"), "bad").unwrap();
+    assert!(!compare("b.log", "b").status.success());
+    fs::write(&cargo, "abc").unwrap();
+    fs::write(root.join("a/rust/bin/cargo"), "abc").unwrap();
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(!compare("b.log", "b").status.success());
+    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755)).unwrap();
+    let candidate = root.join("b").join(driver);
+    fs::write(&candidate, "abd").unwrap();
+    let changed = compare("b.log", "b");
+    assert!(!changed.status.success() && changed.stdout.is_empty());
+    fs::remove_file(&candidate).unwrap();
+    assert!(!compare("b.log", "b").status.success());
+    symlink(root.join("a").join(driver), candidate).unwrap();
+    assert!(!compare("b.log", "b").status.success());
 }

@@ -1,0 +1,59 @@
+#!/bin/bash
+# Compare two trusted, extracted /out trees. Print a sha256sum manifest only on success.
+set -euo pipefail
+export LC_ALL=C
+here=$(dirname "$(realpath "$0")")
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 4 ]] || fail 'Usage: scripts/compare-rust-boots LOG_A OUT_A LOG_B OUT_B'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+inventory() (
+    cd -- "$1"
+    for dir in rust lithra usr usr/bin; do
+        [[ -d $dir && ! -L $dir ]] || fail "Expected directory: $dir"
+    done
+    for tool in usr/bin/tcc lithra/bin/lithra rust/bin/{mrustc,rustc,rustdoc,cargo}; do
+        [[ -f $tool && ! -L $tool && -s $tool && -x $tool ]] || fail "Missing executable: $tool"
+    done
+    lib=rust/lib/rustlib/x86_64-unknown-linux-gnu/lib
+    for file in rust/lib/librustc_driver-*.so "$lib"/lib{core,std}-*.rlib; do
+        [[ -s $file ]] || fail "Missing compiler library: $file"
+    done
+    find rust lithra usr/bin/tcc ! -type d -print0 | sort -z
+)
+
+inspect() {
+    local log=$1 root=$2 label=$3 file
+    tr -d '\r' <"$log" >"$work/$label.log"
+    log=$work/$label.log
+    "$here/check-rust-boot" "$log" >&2
+    grep '^LITHRA RUST START ' "$log" >"$work/$label.boot"
+    grep -E '^[0-9a-f]{64}  /recipe/project[.]tar$' "$log" >"$work/$label.project"
+    [[ $(wc -l <"$work/$label.project") == 1 ]] || fail 'Ambiguous project hash'
+    inventory "$root" >"$work/$label.list"
+    # Check every hash printed at boot against the corresponding extracted file.
+    for file in usr/bin/tcc rust/bin/{rustc,cargo} lithra/bin/lithra; do
+        [[ $(grep -c "  /out/$file$" "$log") == 1 ]] || fail "Ambiguous hash: $file"
+        local hash
+        hash=$(sha256sum <"$root/$file")
+        grep -Fxq "${hash%% *}  /out/$file" "$log" || fail "$label: log disagrees with $file"
+    done
+}
+
+inspect "$1" "$2" first
+inspect "$3" "$4" second
+[[ $(<"$work/first.boot") != "$(<"$work/second.boot")" ]] || fail 'Expected two distinct boot IDs'
+cmp -s "$work/first.project" "$work/second.project" || fail 'Project snapshots differ'
+cmp -s "$work/first.list" "$work/second.list" || fail 'Installed file lists differ'
+while IFS= read -r -d '' file; do
+    a=$2/$file
+    b=$4/$file
+    [[ -f $a && ! -L $a && -f $b && ! -L $b ]] || fail "Unexpected file type: $file"
+    [[ ! $a -ef $b ]] || fail "Shared file: $file"
+    [[ $(stat -c %a -- "$a") == "$(stat -c %a -- "$b")" ]] || fail "Modes differ: $file"
+    cmp -- "$a" "$b" >&2
+done <"$work/first.list"
+(cd -- "$2"; xargs -0 sha256sum -- <"$work/first.list") >"$work/manifest"
+echo "Matched $(wc -l <"$work/manifest") files byte for byte" >&2
+cat "$work/manifest"
