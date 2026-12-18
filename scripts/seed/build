@@ -74,6 +74,11 @@ bash /recipe/gcc
 if [[ $1 == gcc4 ]]; then exit; fi
 bash /recipe/modern >&2
 /out/modern/bin/g++ -dumpfullversion
+if [[ -n ${LITHRA_GCC_MANIFEST:-} ]]; then
+    # Capture both installed compilers before Rust adds files to /out.
+    (cd /out && find . -type f -print0 | sort -z | xargs -0 sha256sum) >"$LITHRA_GCC_MANIFEST"
+    sha256sum "$LITHRA_GCC_MANIFEST"
+fi
 if [[ $1 == gcc ]]; then exit; fi
 if [[ $1 == rust && ${LITHRA_RUST_VM:-} == 1 ]]; then
     # The installed compilers have passed their C++ checks.

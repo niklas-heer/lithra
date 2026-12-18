@@ -119,6 +119,12 @@ else
 fi
 # Older images predate the boot ID. Validate the trace whenever the machine
 # advertises it or the guest emits it.
+if [[ ( $target == gcc || $target == rust ) && -z $reuse ]] &&
+    grep -Fq 'LITHRA_GCC_MANIFEST=' "$machine/root/recipe/root/init"; then
+    grep -Eq '^[0-9a-f]{64}  /work/gcc[.]sha256$' "$work/log"
+    id=$(grep -E "^LITHRA ${target^^} START [0-9a-f-]{36}$" "$work/log")
+    grep -Fxq "LITHRA ${target^^} FINISH ${id##* }" "$work/log"
+fi
 if [[ $target == rust && -z $reuse ]] && grep -Fq 'LITHRA RUST START ' "$work/log" "$machine/root/recipe/root/init"; then
     bash "$(dirname "$(realpath "$0")")/check-rust-boot" "$work/log" "$machine/root/recipe/sources" "$machine/root/recipe/project.tar"
 fi

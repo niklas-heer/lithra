@@ -1040,3 +1040,87 @@ fn compares_complete_rust_boot_outputs_and_rejects_reuse() {
     symlink(root.join("a").join(driver), candidate).unwrap();
     assert!(!compare("b.log", "b").status.success());
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
+    use std::fmt::Write as _;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    fn sha(bytes: &[u8]) -> String {
+        let mut text = String::new();
+        for byte in Sha256::digest(bytes) {
+            write!(text, "{byte:02x}").unwrap();
+        }
+        text
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let mut manifest = String::new();
+    for file in [
+        "bin/g++",
+        "bin/gcc",
+        "lib64/libstdc++.a",
+        "libexec/gcc/x86_64-linux-gnu/4.7.4/cc1",
+        "libexec/gcc/x86_64-linux-gnu/4.7.4/cc1plus",
+        "modern/bin/g++",
+        "modern/bin/gcc",
+        "modern/lib64/libstdc++.a",
+        "modern/libexec/gcc/x86_64-linux-gnu/10.5.0/cc1",
+        "modern/libexec/gcc/x86_64-linux-gnu/10.5.0/cc1plus",
+        "usr/bin/tcc",
+    ] {
+        writeln!(manifest, "{}  ./{file}", sha(file.as_bytes())).unwrap();
+        for tree in ["a", "b"] {
+            let path = root.join(tree).join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, file).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    for (tree, log) in [
+        ("a", include_str!("fixtures/boots/gcc-a.log")),
+        ("b", include_str!("fixtures/boots/gcc-b.log")),
+    ] {
+        symlink("gcc", root.join(tree).join("modern/bin/cc")).unwrap();
+        let digest = log
+            .lines()
+            .find_map(|line| line.strip_suffix("  /work/gcc.sha256"))
+            .unwrap();
+        let trace = log
+            .replace(digest, &sha(manifest.as_bytes()))
+            .replace('\n', "\r\n");
+        fs::write(root.join(format!("{tree}.log")), trace).unwrap();
+    }
+    let compare = |log: &str, out: &str| {
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-gcc-boots"
+        ))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(root)
+        .args(["a.log", "a", log, out])
+        .output()
+        .unwrap()
+    };
+    let result = compare("b.log", "b");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(result.stdout, manifest.as_bytes());
+    assert!(!compare("a.log", "b").status.success());
+    assert!(!compare("b.log", "a").status.success());
+    let link = root.join("b/modern/bin/cc");
+    fs::remove_file(&link).unwrap();
+    symlink("g++", &link).unwrap();
+    assert!(!compare("b.log", "b").status.success());
+    fs::remove_file(&link).unwrap();
+    symlink("gcc", &link).unwrap();
+    for tree in ["a", "b"] {
+        fs::write(root.join(tree).join("lib64/libstdc++.a"), "changed").unwrap();
+        let result = compare("b.log", "b");
+        assert!(!result.status.success() && result.stdout.is_empty());
+    }
+}

@@ -196,6 +196,28 @@ scripts/boot-builder scratch/builder --gcc4 --run scratch/gcc4.img
 
 The second boot uses only the saved work disk, mounted read-only. It compiles a fresh C++ program in RAM. Supply a trusted disk and the stage you want to test. With `--rust-std`, the guest also compiles a Rust program. Look for `Lithra 28` followed by `LITHRA REUSE PASSED (rust-std)`. A reuse check tests an existing toolchain. It cannot certify how the toolchain was built.
 
+### Compare two GCC builds
+
+Two offline x86-64 VMs started at hex0 and built GCC 4.7.4 and 10.5.0 on December 18, 2026. All 1,899 regular files matched byte for byte. The comparison covered both GCC installations, TinyCC and musl. The paths, permissions and symlink targets matched too. The [first log](../tests/fixtures/boots/gcc-a.log) and [second log](../tests/fixtures/boots/gcc-b.log) show different boot IDs. Both guests printed the same SHA-256 for the file manifest.
+
+To repeat the check without building Rust, use a [compiler-free builder](#start-again-without-the-host-filesystem) with the current recipes. The two guests need separate blank work disks. Use Bash, GNU core utilities, GNU find and `debugfs`. Extract only your own trusted images after shutdown. The extraction can report that it could not restore root ownership.
+
+```sh
+set -eo pipefail
+for run in gcc-a gcc-b; do
+    mkdir "scratch/$run"
+    scripts/boot-builder scratch/builder --gcc --disk "scratch/$run.img" | tee "scratch/$run.log"
+    debugfs -R "rdump /out scratch/$run" "scratch/$run.img"
+done
+scripts/compare-gcc-boots scratch/gcc-a.log scratch/gcc-a/out \
+    scratch/gcc-b.log scratch/gcc-b/out >scratch/gcc.sha256
+sha256sum scratch/gcc.sha256
+```
+
+The [comparison tool](../scripts/compare-gcc-boots) checks each extracted tree against the manifest hash printed by its guest. It then compares each pair of regular files with `cmp`. For the [recorded builder](../tests/fixtures/boots/gcc-builder.sha256), the manifest hash was `07c63f3f5bdad931a0391f9b5df6bc23fae49f4f0073b3edd4670af1d12deda0`. The two VMs ran on the same physical host.
+
+Earlier builds differed in 27 GCC files. Libtool collected objects for GCC 4.7's C++ library in filesystem order. The [GCC recipe](../scripts/seed/gcc) now sorts each group of objects before archiving it. Both builds also use deterministic mode in `ar` and `ranlib`. This matters before linking because GCC includes a checksum of its build libraries in its compiler front ends.
+
 ### Run from hex0 through Lithra
 
 Start with the compiler-free machine above. Fetch the Rust 1.90 sources and locked crates, then disconnect. The last command builds the compiler and the CLI in the same workspace. It checks the crate archives before starting the compiler. This path uses the [Rust 1.90 compatibility build](#build-lithra-with-the-first-compiler).
@@ -350,7 +372,7 @@ The [first boot](../tests/fixtures/boots/first.log) ran on December 16 and 17, 2
 
 I ran both guests on the same physical host. For the second boot, I used the [successor builder](#rebuild-the-builder) with the same recipes and project snapshot. The [builder hashes](../tests/fixtures/boots/builder.sha256) matched, including the kernel and initramfs. Both runs trust those starting tools. This test covers the final Rust installation on that machine. It does not establish reproducibility across different CPUs or independently sourced builders.
 
-I also found 27 differences among the intermediate GCC files. For example, GCC 4.7 packed the same C++ objects in a different order. That changed the layout of the GCC 10 executable. The [81-file manifest](../tests/fixtures/boots/outputs.sha256) covers Rust, Lithra and TinyCC. It excludes GCC and the work disks.
+Those earlier runs preceded the [GCC fixes](#compare-two-gcc-builds). I found 27 differences among their intermediate GCC files. For example, GCC 4.7 packed the same C++ objects in a different order. That changed the layout of the GCC 10 executable. The [81-file manifest](../tests/fixtures/boots/outputs.sha256) covers Rust, Lithra and TinyCC. It excludes GCC and the work disks.
 
 To repeat the comparison, prepare the same builder and pinned cache as for [one boot](#run-the-whole-compiler-chain-in-one-boot). Start with two unused disk paths. Allow time for both builds to finish. Run the following in Bash with GNU core utilities and `debugfs`.
 

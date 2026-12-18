@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
-export PATH=/out/bin:/usr/bin
+export PATH=/out/bin:/build/archive-tools:/usr/bin
 export CC=/out/bin/gcc CXX=/out/bin/g++ CFLAGS=-O1 CXXFLAGS=-O1
 export CFLAGS_FOR_TARGET='-O2 -fPIC' CXXFLAGS_FOR_TARGET='-O2 -fPIC'
 echo 'Building GCC 10.5 using the C++ compiler from GCC 4.7'

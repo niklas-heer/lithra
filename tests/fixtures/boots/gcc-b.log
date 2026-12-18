@@ -1,0 +1,22 @@
+LITHRA GCC START e6885b3d-6f50-4ffa-851e-2f1df7694953
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+/sources/gcc: OK
+/sources/gcc10: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+Building GCC 4.7.4 and its C++ standard library with TinyCC
+g++ (GCC) 4.7.4
+Copyright (C) 2012 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+10.5.0
+07c63f3f5bdad931a0391f9b5df6bc23fae49f4f0073b3edd4670af1d12deda0  /work/gcc.sha256
+LITHRA BOOTSTRAP PASSED (gcc)
+LITHRA GCC FINISH e6885b3d-6f50-4ffa-851e-2f1df7694953
+LITHRA SEED PASSED

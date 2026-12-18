@@ -57,10 +57,13 @@ build() {
         mount -t ext4 -o nodev,nosuid,discard /dev/vda /work
         test ! -e /work/src
         test ! -e /work/out
+        if [[ $target == gcc || $target == rust ]]; then
+            boot=$(cat /proc/sys/kernel/random/boot_id)
+            echo "LITHRA ${target^^} START $boot"
+            export LITHRA_GCC_MANIFEST=/work/gcc.sha256
+        fi
         if [[ $target == rust ]]; then
             export LITHRA_RUST_VM=1
-            boot=$(cat /proc/sys/kernel/random/boot_id)
-            echo "LITHRA RUST START $boot"
             sha256sum /recipe/sources /recipe/project.tar
             # Keep link-time memory peaks inside the VM. Never format a device.
             swap=$(mktemp /work/.swap.XXXXXXXX)
@@ -80,9 +83,11 @@ build() {
     if [[ $target == rust ]]; then
         swapoff "$swap"
         rm "$swap"
-        test "$boot" = "$(cat /proc/sys/kernel/random/boot_id)"
         sha256sum /out/rust/bin/{rustc,cargo} /out/lithra/bin/lithra
-        echo "LITHRA RUST FINISH $boot"
+    fi
+    if [[ $target == gcc || $target == rust ]]; then
+        test "$boot" = "$(cat /proc/sys/kernel/random/boot_id)"
+        echo "LITHRA ${target^^} FINISH $boot"
     fi
 }
 (build)

@@ -3,6 +3,27 @@ set -eu
 echo 'Building GCC 4.7.4 and its C++ standard library with TinyCC'
 cd /build
 sed -i 's/struct ucontext/ucontext_t/g' gcc/libgcc/config/i386/linux-unwind.h
+# Libtool collects extracted C++ objects in filesystem order. Keep the
+# original archive groups, sorting only the members within each group.
+sed -i '/my_oldobjs=.*find .*my_xdir/s/| \$NL2SP/| LC_ALL=C sort | $NL2SP/' gcc/ltmain.sh
+grep -Fq 'LC_ALL=C sort | $NL2SP' gcc/ltmain.sh
+
+# genchecksum hashes static libraries into cc1 and cc1plus. Use deterministic
+# archive headers and indexes during the build as well as at install time.
+mkdir /build/archive-tools
+cat >/build/archive-tools/ar <<'AR'
+#!/bin/sh
+case "$1" in
+    --*) exec /usr/bin/ar "$@" ;;
+    *) exec /usr/bin/ar -D "$@" ;;
+esac
+AR
+cat >/build/archive-tools/ranlib <<'RANLIB'
+#!/bin/sh
+exec /usr/bin/ranlib -D "$@"
+RANLIB
+chmod +x /build/archive-tools/{ar,ranlib}
+export PATH=/build/archive-tools:$PATH
 mkdir obj
 cd obj
 export CC=/build/cc CC_FOR_BUILD=/build/cc CXX=/build/cc CXX_FOR_BUILD=/build/cc

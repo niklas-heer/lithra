@@ -1,0 +1,58 @@
+#!/bin/bash
+# Compare the installed files from two trusted --gcc or --rust work disks.
+set -euo pipefail
+export LC_ALL=C
+here=$(dirname "$(realpath "$0")")
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 4 ]] || fail 'Usage: scripts/compare-gcc-boots LOG_A OUT_A LOG_B OUT_B'
+work=$(realpath "$(mktemp -d)")
+trap 'rm -rf "$work"' EXIT
+
+inspect() (
+    local label=$1 log=$work/$1.log
+    tr -d '\r' <"$2" >"$log"
+    start=$(grep -E '^LITHRA (GCC|RUST) START ' "$log") || fail "$label: missing boot ID"
+    [[ $start =~ ^LITHRA\ (GCC|RUST)\ START\ ([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$ ]] ||
+        fail "$label: expected one cold boot"
+    stage=${BASH_REMATCH[1]}
+    boot=${BASH_REMATCH[2]}
+    echo "$boot" >"$work/$label.id"
+    [[ $(grep -Ec '^LITHRA (GCC|RUST) FINISH ' "$log") == 1 ]] || fail "$label: expected one finish"
+    if grep -Eq '^LITHRA (SEED FAILED|REUSE PASSED)' "$log"; then fail "$label: failed or reused boot"; fi
+    if [[ $stage == RUST ]]; then "$here/check-rust-boot" "$log" >&2; fi
+
+    cd -- "$3"
+    for path in bin/{gcc,g++} modern/bin/{gcc,g++} usr/bin/tcc \
+        libexec/gcc/x86_64-linux-gnu/4.7.4/{cc1,cc1plus} \
+        modern/libexec/gcc/x86_64-linux-gnu/10.5.0/{cc1,cc1plus}; do
+        [[ -f $path && ! -L $path && -s $path && -x $path ]] || fail "$label: missing $path"
+    done
+    for path in lib64/libstdc++.a modern/lib64/libstdc++.a; do
+        [[ -f $path && ! -L $path && -s $path ]] || fail "$label: missing $path"
+    done
+    # The guest writes this manifest just before the first Rust stage.
+    exclude=()
+    if [[ $stage == RUST ]]; then exclude=('(' -path ./rust -o -path ./lithra ')' -prune -o); fi
+    find . "${exclude[@]}" -type f -print0 | sort -z >"$work/$label.files"
+    find . "${exclude[@]}" -printf '%y %m %p %l\0' | sort -z >"$work/$label.tree"
+    xargs -0 sha256sum -- <"$work/$label.files" >"$work/$label.sha256"
+    digest=$(sha256sum <"$work/$label.sha256")
+    [[ $(grep -c '  /work/gcc[.]sha256$' "$log") == 1 ]] || fail "$label: expected one GCC manifest"
+    for marker in "$start" 'Building the first compiler from hexadecimal source' \
+        'g++ (GCC) 4.7.4' '10.5.0' "${digest%% *}  /work/gcc.sha256" \
+        "LITHRA BOOTSTRAP PASSED (${stage,,})" "LITHRA $stage FINISH $boot" 'LITHRA SEED PASSED'; do
+        while IFS= read -r line && [[ $line != "$marker" ]]; do :; done
+        [[ $line == "$marker" ]] || fail "$label: missing or out of order: $marker"
+    done <"$log"
+)
+
+inspect first "$1" "$2"
+inspect second "$3" "$4"
+[[ $(<"$work/first.id") != "$(<"$work/second.id")" ]] || fail 'Expected different boot IDs'
+cmp -s "$work/first.tree" "$work/second.tree" || fail 'Paths, modes or symlink targets differ'
+while IFS= read -r -d '' file; do
+    [[ ! "$2/$file" -ef "$4/$file" ]] || fail "Shared file: $file"
+    cmp -- "$2/$file" "$4/$file" >&2
+done <"$work/first.files"
+echo "Matched $(wc -l <"$work/first.sha256") files byte for byte" >&2
+cat "$work/first.sha256"
