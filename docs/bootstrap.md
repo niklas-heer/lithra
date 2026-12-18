@@ -140,7 +140,43 @@ qemu-system-x86_64 -machine accel=kvm -smp 3 -m 2560 -nic none -no-reboot \
   -drive format=raw,if=virtio,readonly=on,file=scratch/lithra.img
 ```
 
-The firmware found the application on the read-only disk. The guest printed `LITHRA BOOTSTRAP PASSED (tinycc)` and `LITHRA SEED PASSED`, then opened a shell. Type `exit` to power off. The EFI application is unsigned. Physical hardware and Secure Boot remain untested.
+The firmware found the application on the read-only disk. The guest printed `LITHRA BOOTSTRAP PASSED (tinycc)` and `LITHRA SEED PASSED`, then opened a shell. Type `exit` to power off. The default application is unsigned.
+
+### Test Secure Boot in a VM
+
+On December 18, 2026, EDK II rejected the unsigned volume with `Access Denied`. The same firmware accepted a volume signed with the test certificate. That guest rebuilt TinyCC and reproduced its hash. This test covered the standalone builder in QEMU. I have yet to test physical hardware. The two full Rust builds used direct kernel boot.
+
+Use `--sign KEY CERT` to sign a private copy of the EFI application before packing. This option needs `sbsign` and `sbverify` on the host. A failed signature check stops publication. The signing key stays outside the guest. The original EFI file stays unchanged.
+
+For a disposable test, extract `edk2-x86_64-secure-code.fd` from the same QEMU archive as above. Use OpenSSL and `virt-fw-vars` from virt-firmware 26.4. The following commands create a test key and enroll its certificate in a private copy of the VM variables. They leave the host firmware alone.
+
+```sh
+(
+    set -eu
+    umask 077
+    keys=$(mktemp -d)
+    trap 'rm -rf "$keys"' EXIT
+    openssl req -new -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Lithra test/' \
+        -keyout "$keys/key" -out "$keys/cert"
+    guid=520edec6-5073-4f20-ab67-1dedeb3d6201
+    virt-fw-vars -i scratch/edk2-i386-vars.fd -o scratch/enrolled.fd --sb \
+        --set-pk "$guid" "$keys/cert" --add-kek "$guid" "$keys/cert" --add-db "$guid" "$keys/cert"
+    scripts/pack-efi scratch/next -o scratch/signed.img --sign "$keys/key" "$keys/cert"
+)
+```
+
+Boot each volume with a fresh copy of the enrolled variables. Stop QEMU after firmware rejects the unsigned image. Use `exit` at the shell prompt after the signed guest passes.
+
+```sh
+for volume in lithra signed; do
+    cp scratch/enrolled.fd "scratch/$volume-vars.fd"
+    qemu-system-x86_64 -machine q35,accel=kvm,smm=on -global driver=cfi.pflash01,property=secure,value=on \
+        -smp 3 -m 2560 -nic none -no-reboot -nodefaults -serial stdio -display none \
+        -drive if=pflash,unit=0,format=raw,readonly=on,file=scratch/edk2-x86_64-secure-code.fd \
+        -drive "if=pflash,unit=1,format=raw,file=scratch/$volume-vars.fd" \
+        -drive "format=raw,if=virtio,readonly=on,file=scratch/$volume.img"
+done
+```
 
 ## Keep the compiler
 
