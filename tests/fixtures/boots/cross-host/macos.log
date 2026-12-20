@@ -1,0 +1,4 @@
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  usr/bin/tcc
+f6e2fab04bdec96b6e8a99dd637e9ff0b7e87c096e26ee82b78dd72b7657817d  usr/lib/libc.a
+51735898ca5f87d6303cd23d9c206610c4b2e87a90f21448f982df4d4a86d4c5  usr.sha256
+Matched 234 files from the full bootstrap on Darwin arm64

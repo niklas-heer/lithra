@@ -1125,7 +1125,6 @@ fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn sha256_hex(bytes: &[u8]) -> Result<String, std::fmt::Error> {
     use std::fmt::Write as _;
     let mut text = String::new();
@@ -1166,5 +1165,42 @@ fn full_boot_manifest_matches_both_guest_reports() {
                 .unwrap();
             assert!(log.contains(&format!("{digest}  /out/{file}\n")));
         }
+    }
+}
+
+#[test]
+fn cross_host_reports_match_the_full_boot_toolchain() {
+    let manifest: String = include_str!("fixtures/boots/full/outputs.sha256")
+        .split_inclusive('\n')
+        .filter(|line| line.contains("  ./usr/"))
+        .collect();
+    let digest = sha256_hex(manifest.as_bytes()).unwrap();
+    let files = manifest.lines().count();
+    assert_eq!(files, 234);
+    for (host, report) in [
+        (
+            "Linux x86_64",
+            include_str!("fixtures/boots/cross-host/linux.log"),
+        ),
+        (
+            "Darwin arm64",
+            include_str!("fixtures/boots/cross-host/macos.log"),
+        ),
+    ] {
+        let mut lines = report.lines();
+        for path in ["usr/bin/tcc", "usr/lib/libc.a"] {
+            let suffix = format!("  ./{path}");
+            let hash = manifest
+                .lines()
+                .find_map(|line| line.strip_suffix(&suffix))
+                .unwrap();
+            assert_eq!(lines.next().unwrap(), format!("{hash}  {path}"));
+        }
+        assert_eq!(lines.next().unwrap(), format!("{digest}  usr.sha256"));
+        assert_eq!(
+            lines.next().unwrap(),
+            format!("Matched {files} files from the full bootstrap on {host}")
+        );
+        assert_eq!(lines.next(), None);
     }
 }

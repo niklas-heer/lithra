@@ -10,6 +10,24 @@ cmp scratch/first/usr/bin/tcc scratch/second/usr/bin/tcc
 
 Each run starts in an empty directory. The script downloads [pinned sources](../scripts/seed/sources) into `scratch/compiler-sources`. Change the location with `--cache DIR`. Offline mode verifies each archive again and fails if any input is missing or damaged. Choose a new output directory for each run. The script publishes it after all requested stages pass. If compilation fails, look for the path to the saved log in the error output.
 
+## Reproduce TinyCC and musl on another machine
+
+On December 20, 2026, a Linux ThinkPad and an Apple M4 MacBook Air independently built the same x86-64 Linux toolchain. All 234 files (3,664,840 bytes) matched the `./usr/` entries in the [full bootstrap manifest](../tests/fixtures/boots/full/outputs.sha256). The [Linux](../tests/fixtures/boots/cross-host/linux.log) and [macOS](../tests/fixtures/boots/cross-host/macos.log) reports show three SHA-256 hashes. They cover TinyCC, musl’s static library and the manifest of all 234 files.
+
+Run this from a trusted checkout on each host. You need Bash, a C compiler, GNU Make, tar, curl and either sha256sum or shasum. On Apple Silicon, install the Xcode command line tools and Rosetta first.
+
+```sh
+scripts/check-cross-host
+```
+
+The [check](../scripts/check-cross-host) downloads only the [pinned TinyCC and musl sources](../scripts/seed/sources) and verifies both archives. For an offline run, use `scripts/check-cross-host scratch/compiler-sources` with both archives already in that directory.
+
+Each host builds a temporary compiler. The ThinkPad used GCC 16.2.1 on an AMD Ryzen 7 PRO 7840U. The Mac used Apple Clang 21.0.0 on macOS 27.0. Rosetta ran the Mac’s x86-64 helper so TinyCC could evaluate `long double` constants with x86 precision. The Mac run used `shasum -a 256` because its `sha256sum -c` rejected input from a pipe. The script now selects shasum on macOS.
+
+The helper builds the runtime libraries, headers and static TinyCC. The check compares sorted paths and file contents, prints a diff on mismatch and removes the temporary tree. On x86-64 Linux it also uses the new toolchain to compile and run a C program.
+
+This check starts with the host compiler and stops at TinyCC and musl. Both [full builds from hex0 through Rust](#compare-two-full-rust-builds) ran on the same Linux machine. Reproducing GCC, Rust and Lithra across physical machines remains open.
+
 ## Host requirements for the first machine
 
 I tested on x86-64 Linux with 32-bit x86 execution enabled, unprivileged user namespaces and Bubblewrap. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.

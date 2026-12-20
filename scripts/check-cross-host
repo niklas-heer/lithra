@@ -12,8 +12,11 @@ mkdir "$work/cache"
 cache=${1:-$work/cache}
 offline=false
 if [[ $# == 1 ]]; then offline=true; fi
-if ! command -v sha256sum >/dev/null; then
-    sha256sum() { shasum -a 256 "$@"; }
+# macOS ships a sha256sum whose -c option rejects the stdin used by fetch.
+digest=(sha256sum)
+if [[ $(uname -s) == Darwin ]] || ! command -v sha256sum >/dev/null; then
+    digest=(shasum -a 256)
+    sha256sum() { "${digest[@]}" "$@"; }
 fi
 source "$here/seed/fetch"
 while read -r hash name url; do
@@ -73,7 +76,7 @@ cp -R include libtcc1.a ../out/usr/lib/tcc/
 cd ../out
 find ./usr ! -type d ! -type f -print >../unexpected
 if [[ -s ../unexpected ]]; then cat ../unexpected >&2; exit 1; fi
-find ./usr -type f | sort | xargs sha256sum >../usr.sha256
+find ./usr -type f | sort | xargs "${digest[@]}" >../usr.sha256
 grep '  \./usr/' "$here/../tests/fixtures/boots/full/outputs.sha256" >../expected
 diff -u ../expected ../usr.sha256
 if [[ $(uname -sm) == 'Linux x86_64' ]]; then
