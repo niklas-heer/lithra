@@ -1,0 +1,145 @@
+#!/bin/sh
+# Runs inside the new root. Only BusyBox, TinyCC and musl are present.
+set -eu
+umask 022
+export LC_ALL=C HOME=/tmp TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export SHELL=/bin/sh CONFIG_SHELL=/bin/sh CC=cc CFLAGS=-O2 AR=ar RANLIB=true
+# TinyCC's ar replaces an archive, so libtool must write each in a single call.
+export lt_cv_sys_max_cmd_len=65536
+phase() {
+    echo "Building $1"
+    shift
+    "$@" >/build/log 2>&1
+}
+trap 'if test "$?" != 0 && test -f /build/log; then tail -30 /build/log >&2; fi' EXIT
+unpack() {
+    cd /build
+    mkdir "$1"
+    tar xf "/sources/${2:-forge-$1}" --strip-components=1 -C "$1"
+    cd "$1"
+}
+first_make() {
+    printf '#!/bin/sh\nexec tcc -static "$@"\n' >/usr/bin/cc
+    printf '#!/bin/sh\nexec tcc -ar "$@"\n' >/usr/bin/ar
+    chmod +x /usr/bin/ar /usr/bin/cc
+    ln -s cc /usr/bin/ld
+    ln -s /bin/true /usr/bin/ranlib
+    unpack make
+    ./configure --prefix=/usr --disable-dependency-tracking --disable-nls \
+        --without-guile --disable-load --build=x86_64-linux-musl
+    sh build.sh
+    cp make /usr/bin/
+}
+binutils() {
+    unpack binutils
+    mkdir ../bino
+    cd ../bino
+    # The initial static BFD misreads relocations with mmap enabled.
+    ../binutils/configure --prefix=/usr --build=x86_64-linux-musl --without-mmap --enable-deterministic-archives \
+        --disable-nls --disable-shared --disable-werror --disable-gprofng --disable-gdb \
+        --disable-sim --without-zstd --disable-gold --disable-plugins --disable-libctf \
+        --disable-gprof --disable-libdecnumber --disable-dependency-tracking --disable-lto \
+        --without-debuginfod --disable-readline --without-makeinfo
+    make -j5 MAKEINFO=true all-binutils all-gas all-ld
+    rm -f /usr/bin/ar /usr/bin/ld /usr/bin/ranlib
+    cp binutils/ar binutils/ranlib binutils/objcopy binutils/objdump binutils/readelf \
+        binutils/size binutils/strings /usr/bin/
+    cp binutils/nm-new /usr/bin/nm
+    cp binutils/strip-new /usr/bin/strip
+    cp gas/as-new /usr/bin/as
+    cp ld/ld-new /usr/bin/ld
+    export RANLIB=ranlib
+    # musl normally installs empty compatibility archives for these names.
+    for n in m rt pthread dl util resolv crypt xnet; do ar rc "/usr/lib/lib$n.a"; done
+}
+package() {
+    unpack "$1"
+    opts=
+    case "$1" in
+        bash) opts='--without-bash-malloc --disable-readline --disable-history --disable-progcomp' ;;
+        m4) sed -i 's/(OBSTACK_CPTR)/(_OBSTACK_CPTR)/g' lib/obstack.in.h ;;
+        gmp) opts='--disable-assembly --disable-cxx' ;;
+        mpfr) opts='--with-gmp=/usr' ;;
+        mpc) opts='--with-gmp=/usr --with-mpfr=/usr' ;;
+    esac
+    ./configure --prefix=/usr --disable-nls --build=x86_64-linux-musl \
+        --disable-dependency-tracking --disable-shared --enable-static $opts
+    make -j5 MAKEINFO=true
+    case "$1" in
+        bash) cp bash /usr/bin/ ;;
+        m4) cp src/m4 /usr/bin/ ;;
+        *) make MAKEINFO=true install ;;
+    esac
+}
+phase Make first_make
+phase binutils binutils
+for p in bash m4 gmp mpfr mpc gawk; do phase "$p" package "$p"; done
+cd /build
+make --version | head -1
+bash --version | head -1
+as --version | head -1
+ld --version | head -1
+test "$1" = tools && exit 0
+
+gcc4() {
+    unpack gcc gcc
+    sed -i 's/struct ucontext/ucontext_t/g' libgcc/config/i386/linux-unwind.h
+    sed -i 's@os_include_dir="os/gnu-linux"@os_include_dir="os/generic"@' libstdc++-v3/configure.host
+    export SHELL=/usr/bin/bash CONFIG_SHELL=/usr/bin/bash
+    export CC_FOR_BUILD=cc CXX=cc CXX_FOR_BUILD=cc CPP='cc -E' CXXCPP='cc -E -x c'
+    export LDFLAGS_FOR_TARGET=-static CFLAGS_FOR_TARGET='-O2 -static' CXXFLAGS_FOR_TARGET='-O2 -static'
+    mkdir /build/obj
+    cd /build/obj
+    ../gcc/configure --prefix=/g4 --enable-languages=c,c++ --disable-bootstrap \
+        --disable-libstdcxx-pch --enable-clocale=generic --disable-libquadmath \
+        --disable-decimal-float --disable-fixed-point --disable-lto --disable-libgomp \
+        --disable-multilib --disable-multiarch --disable-libmudflap --disable-libssp \
+        --disable-nls --disable-libitm --disable-werror --disable-shared --disable-plugin \
+        --build=x86_64-linux-gnu --host=x86_64-linux-gnu --with-gmp=/usr --with-mpfr=/usr --with-mpc=/usr
+    make -j5 MAKEINFO=true all-gcc all-target-libgcc
+    # The TinyCC runtime calls its own varargs helpers. Replace it with
+    # complete GCC-built musl before linking the C++ standard library.
+    unpack musl musl
+    CC='/build/obj/gcc/xgcc -B/build/obj/gcc/' CFLAGS='-O1 -fno-asynchronous-unwind-tables' \
+        ./configure --prefix=/usr --disable-shared --disable-wrapper --target=x86_64-linux-musl
+    make -j5 lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o
+    cp lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o /usr/lib/
+    cd /build/obj
+    make -j5 MAKEINFO=true all-target-libstdc++-v3
+    make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3
+    unset CC_FOR_BUILD CXX_FOR_BUILD CPP CXXCPP
+    cd /build
+    echo '#include <iostream>
+int main() { std::cout << 42 << std::endl; }' >hello.cc
+    /g4/bin/g++ -static hello.cc -o hi
+    test "$(./hi)" = 42
+}
+phase 'GCC 4.7.4 and musl' gcc4
+/g4/bin/g++ --version | head -1
+test "$1" = gcc4 && exit 0
+
+modern() {
+    unpack gcc10 gcc10
+    # The static math libraries were compiled by TinyCC. Its support
+    # archive supplies the extra conversions GCC needs when linking cc1.
+    mv /usr/lib/libgmp.a /usr/lib/libgmp-tcc.a
+    echo 'GROUP (/usr/lib/libgmp-tcc.a /usr/lib/tcc/libtcc1.a)' >/usr/lib/libgmp.a
+    export PATH=/g4/bin:/usr/bin:/bin
+    export CC='gcc -static' CXX='g++ -static' CFLAGS=-O1 CXXFLAGS='-O1 -std=gnu++11' LDFLAGS=-static
+    mkdir /build/modern
+    cd /build/modern
+    ../gcc10/configure --prefix=/compiler --enable-languages=c,c++ --disable-bootstrap \
+        --disable-libstdcxx-pch --disable-libquadmath --disable-decimal-float --disable-fixed-point \
+        --disable-lto --disable-libgomp --disable-multilib --disable-multiarch --disable-libsanitizer \
+        --disable-libssp --disable-nls --disable-libitm --disable-werror --disable-shared \
+        --disable-plugin --without-zstd --disable-libcc1 --build=x86_64-linux-musl --host=x86_64-linux-musl
+    make -j6 MAKEINFO=true all-gcc all-target-libgcc all-target-libstdc++-v3 all-target-libatomic
+    make MAKEINFO=true install-gcc install-target-libgcc install-target-libstdc++-v3 install-target-libatomic
+    echo '#include <optional>
+int main() { return std::optional<int>(0).value(); }' >hello.cc
+    /compiler/bin/g++ -static -std=c++17 hello.cc -o hi
+    ./hi
+}
+phase 'GCC 10.5.0' modern
+/compiler/bin/g++ --version | head -1
+test "$1" = gcc || test "$1" = builder

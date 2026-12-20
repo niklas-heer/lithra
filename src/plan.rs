@@ -356,6 +356,8 @@ impl Package {
 mod dev;
 pub use dev::Dev;
 mod native;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use native::BootstrapSource;
 pub use native::os;
 pub use native::{Receipt, Store};
 

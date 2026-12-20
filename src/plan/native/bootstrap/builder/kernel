@@ -1,0 +1,101 @@
+#!/bin/bash
+# Run in the static GCC checkpoint. Only this root's tools are on PATH.
+set -euo pipefail
+export PATH=/g4/bin:/usr/bin:/bin LC_ALL=C HOME=/tmp TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export CC='gcc -static' CXX=no CFLAGS="-O1 -std=gnu99" LDFLAGS=-static RANLIB=ranlib
+export CONFIG_SHELL=/usr/bin/bash SHELL=/usr/bin/bash FORCE_UNSAFE_CONFIGURE=1 MAKEINFO=true
+trap 'tail -30 /build/log >&2' ERR
+unpack() {
+    cd /build
+    mkdir "$1"
+    tar xf "/sources/${2:-forge-$1}" --strip-components=1 -C "$1"
+    cd "$1"
+}
+for p in bison flex sed grep; do
+    echo "Building $p"
+    {
+        unpack "$p"
+        ./configure --prefix=/usr --disable-dependency-tracking --disable-shared --disable-nls \
+            --build=x86_64-linux-musl
+        make -j4
+        make install
+    } >/build/log 2>&1
+done
+echo 'Building zlib and libelf for the kernel tools'
+{
+    unpack zlib
+    ./configure --static --prefix=/usr
+    make -j4 install
+    unpack libelf
+    CFLAGS="$CFLAGS -Wno-error" ac_cv_search_argp_parse=yes ac_cv_search_fts_close=yes \
+        ac_cv_search__obstack_free=yes ac_cv_tls=yes ./configure --prefix=/usr \
+        --disable-demangler --disable-nls --disable-debuginfod --disable-libdebuginfod \
+        --disable-werror --without-bzlib --without-lzma --without-zstd
+    make -C libelf -j4 libelf.a
+    make -C lib eu-search.o
+    ar rcs libelf/libelf.a lib/eu-search.o
+    cp libelf/libelf.a /usr/lib/
+    cp libelf/{libelf,gelf,nlist,elf}.h /usr/include/
+} >/build/log 2>&1
+# The kernel's ABI and initramfs checks need diff -I and find -printf.
+echo 'Building GNU find and diff'
+(
+    export PATH=/compiler/bin:/usr/bin:/bin CFLAGS='-O1 -std=gnu11'
+    for archive in forge-findutils tool-diffutils; do
+        name=${archive#*-}
+        unpack "$name" "$archive"
+        ./configure --prefix=/usr --disable-dependency-tracking --disable-shared --disable-nls \
+            --build=x86_64-linux-musl
+        make -j3
+        case "$name" in
+            findutils) cp find/find /usr/bin/ ;;
+            diffutils) cp src/diff /usr/bin/ ;;
+        esac
+    done
+) >/build/log 2>&1
+trap - ERR
+
+echo 'Compiling the Linux kernel with GCC 10.5'
+unpack linux
+ln -sf /usr/bin/bash /bin/bash
+ln -sf /usr/bin/bash /bin/sh
+ln -sf /bin/busybox /usr/bin/env
+mkdir /build/kcc /build/boot
+printf '#!/bin/sh\nexec /compiler/bin/gcc -static "$@"\n' >/build/kcc/gcc
+chmod +x /build/kcc/gcc
+ln -s gcc /build/kcc/cc
+export PATH=/build/kcc:/usr/bin:/bin
+unset CFLAGS CC LDFLAGS CXXFLAGS CXX CONFIG_SHELL
+gcc -Wall -Wextra -Werror /build/init.c -o /init
+export SOURCE_DATE_EPOCH=1704067200 KCONFIG_NOTIMESTAMP=1
+export KBUILD_BUILD_TIMESTAMP='2024-01-01 00:00:00'
+export KBUILD_BUILD_USER=lithra KBUILD_BUILD_HOST=builder KBUILD_BUILD_VERSION=1
+cd /build/linux
+make -s ARCH=x86_64 tinyconfig >/tmp/config
+for option in 64BIT SMP PRINTK BUG MULTIUSER POSIX_TIMERS HIGH_RES_TIMERS FUTEX \
+    EPOLL SIGNALFD TIMERFD EVENTFD SHMEM AIO ELF_CORE BINFMT_ELF BINFMT_SCRIPT \
+    BLK_DEV_INITRD RD_GZIP TTY SERIAL_8250 SERIAL_8250_CONSOLE UNIX98_PTYS \
+    PROC_FS SYSFS TMPFS DEVTMPFS FILE_LOCKING KERNEL_GZIP KALLSYMS RANDOMIZE_BASE \
+    STACKPROTECTOR_STRONG STACKPROTECTOR RELOCATABLE UNWINDER_FRAME_POINTER \
+    PARAVIRT HYPERVISOR_GUEST KVM_GUEST PCI ACPI NET UNIX INET SYSVIPC \
+    BLOCK BLK_DEV VIRTIO_MENU VIRTIO_PCI VIRTIO_BLK EXT4_FS NETDEVICES VIRTIO_NET \
+    PACKET EFI EFI_STUB EFI_PARTITION SCSI BLK_DEV_SD ATA SATA_AHCI NVME_CORE BLK_DEV_NVME; do
+    scripts/config -e "$option"
+done
+scripts/config --set-str LOCALVERSION -lithra --set-val NR_CPUS 8 \
+    -d LOCALVERSION_AUTO -d KERNEL_XZ -d KERNEL_ZSTD -d UNWINDER_GUESS \
+    -d UNWINDER_ORC -d DEBUG_INFO -d X86_X32_ABI -d SYSTEM_TRUSTED_KEYRING \
+    -d MODULES -d X86_MCE -d WERROR -d X86_KERNEL_IBT -d RANDSTRUCT -d BUILD_SALT
+scripts/config -e IA32_EMULATION -d IA32_EMULATION_DEFAULT_DISABLED -e BINFMT_ELF \
+    -e SYSVIPC -e POSIX_MQUEUE -e INOTIFY_USER -e MEMFD_CREATE -e TMPFS_POSIX_ACL \
+    -e NAMESPACES -e USER_NS -e PID_NS -e UTS_NS -e IPC_NS -e NET_NS -e RSEQ \
+    -e FUTEX -e FILE_LOCKING -e FHANDLE -e KERNEL_GZIP
+make -s ARCH=x86_64 olddefconfig
+for feature in IA32_EMULATION VIRTIO_BLK EXT4_FS; do grep -qx "CONFIG_$feature=y" .config; done
+make -s ARCH=x86_64 -j5 headers
+cp -a usr/include/. /usr/include/
+make -s ARCH=x86_64 -j6 LIBELF_LIBS="-lelf -lz" bzImage
+cp arch/x86/boot/bzImage /build/boot/vmlinuz
+cp .config /build/boot/config
+# Keep only the utilities needed to restart from source.
+rm /usr/bin/cc /usr/bin/tcc

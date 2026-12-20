@@ -5,6 +5,11 @@ export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 machine=${1:?supply a build machine}
 shift
 cache=scratch/compiler-sources
+shell=$machine/root/sdk/bin/bash
+if [[ -f $machine/root/recipe/archives ]]; then
+    cache=$machine/root/sources
+    shell=$machine/root/usr/bin/bash
+fi
 out=
 target=
 compiler=
@@ -27,9 +32,13 @@ while (( $# )); do
     esac
     shift
 done
+if [[ -f $machine/root/recipe/archives && ( ${target:-tinycc} != tinycc || -n $compiler ) ]]; then
+    echo 'Use lithra bootstrap --machine with this seed machine for later C stages.' >&2
+    exit 2
+fi
 if [[ ( -n $compiler && ( -n $target || -n $workspace || ! -x $compiler/rust/bin/rustc || ! -f $machine/root/recipe/root/lithra ) ) ||
       ( $action == resume && ( ! -f $workspace/src/rust-inputs.sha256 || ! -x $workspace/out/modern/bin/gcc ) ) ||
-      ( -n $workspace && $target != rust && $target != rustc && $target != lithra ) || -z $out || -e $out || -L $out || ! -x $machine/root/sdk/bin/bash ||
+      ( -n $workspace && $target != rust && $target != rustc && $target != lithra ) || -z $out || -e $out || -L $out || ! -x $shell ||
       ! -f $machine/root/recipe/root/rebuild || ! -d $cache ]]; then
     echo 'Usage: scripts/rebuild MACHINE [--jobs N] [--cache DIR] [--from-rustc DIR|--tinycc|--gcc4|--gcc|--mrustc|--rust-std|--rustc|--rust|--lithra] [--work NEW_DIR|--resume DIR] -o NEW_DIR' >&2
     exit 2
@@ -44,6 +53,7 @@ else
     flock -n 9 || { echo 'Workspace is busy' >&2; exit 1; }
 fi
 mounts=()
+if [[ -f $machine/root/recipe/archives ]]; then mounts=(--setenv SEED_JOBS "$jobs"); fi
 output=$work/out
 command=(/recipe/root/rebuild "${target:-tinycc}" "$action" "$jobs")
 if [[ -n $compiler ]]; then

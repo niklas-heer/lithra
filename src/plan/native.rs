@@ -14,6 +14,8 @@ use std::{
 mod archive;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod bootstrap;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use bootstrap::BootstrapSource;
 mod build;
 mod history;
 pub mod os;

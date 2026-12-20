@@ -43,7 +43,7 @@ enum Action {
         #[arg(short, long)]
         output: PathBuf,
     },
-    /// Build static `TinyCC` and musl from hexadecimal source without a host toolchain.
+    /// Build a toolchain or bootable Linux builder from hex0 without host tools.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     Bootstrap(Bootstrap),
     /// Prepare a native SDK from the saved build machine and source-built compilers.
@@ -164,17 +164,22 @@ struct Bootstrap {
     /// Use a saved build machine's offline recipe instead of the standalone seed.
     #[arg(long, conflicts_with = "fetch_only")]
     machine: Option<PathBuf>,
-    /// Last stage to rebuild from hex0 inside the saved machine (default tinycc).
+    /// Start from an existing, verified `TinyCC` and musl installation.
+    #[arg(long, conflicts_with = "machine", requires = "through")]
+    from_tinycc: Option<PathBuf>,
+    /// Resume the builder stage from a trusted --through gcc output.
+    #[arg(long, conflicts_with_all = ["machine", "from_tinycc"], requires = "through")]
+    from_gcc: Option<PathBuf>,
+    /// Last stage to build. Defaults to tinycc. Rust stages need --machine.
     #[arg(
         long,
-        requires = "machine",
-        value_parser = ["tinycc", "gcc4", "gcc", "mrustc", "rust-std", "rustc", "rust", "lithra"]
+        value_parser = ["tinycc", "tools", "gcc4", "gcc", "builder", "mrustc", "rust-std", "rustc", "rust", "lithra"]
     )]
     through: Option<String>,
-    /// Only fetch and verify the three pinned archives.
+    /// Only fetch and verify sources for the selected stages.
     #[arg(long, conflicts_with = "output")]
     fetch_only: bool,
-    /// New directory for the resulting toolchain.
+    /// New directory for the toolchain or machine.
     #[arg(short, long, required_unless_present = "fetch_only")]
     output: Option<PathBuf>,
 }
@@ -182,11 +187,21 @@ struct Bootstrap {
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 impl Bootstrap {
     fn run(&self) -> std::io::Result<()> {
-        let machine = self
+        use lithra::BootstrapSource;
+        let source = self
             .machine
             .as_deref()
-            .map(|dir| (dir, self.through.as_deref().unwrap_or("tinycc")));
-        Store::bootstrap(&self.cache, self.offline, self.output.as_deref(), machine)
+            .map(BootstrapSource::Machine)
+            .or_else(|| self.from_tinycc.as_deref().map(BootstrapSource::TinyCc))
+            .or_else(|| self.from_gcc.as_deref().map(BootstrapSource::Gcc))
+            .unwrap_or(BootstrapSource::Hex0);
+        Store::bootstrap_from(
+            &self.cache,
+            self.offline,
+            self.output.as_deref(),
+            source,
+            self.through.as_deref().unwrap_or("tinycc"),
+        )
     }
 }
 

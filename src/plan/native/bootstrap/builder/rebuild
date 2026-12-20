@@ -1,0 +1,99 @@
+#!/bin/bash
+# The diskless machine starts without a compiler. Its shell, linker and C
+# library were all built by the first TinyCC. Reconstruct the compiler here.
+set -euo pipefail
+umask 022
+export PATH=/usr/bin:/bin LC_ALL=C HOME=/tmp TZ=UTC SOURCE_DATE_EPOCH=1704067200
+[[ ${1:-tinycc} == tinycc ]] || { echo "This machine supports the tinycc boot test" >&2; exit 2; }
+for name in cc c++ gcc g++ tcc clang rustc cargo; do
+    if command -v "$name"; then echo "Unexpected compiler $name" >&2; exit 1; fi
+done
+mkdir /work/src /work/out
+cd /sources
+sha256sum -c /recipe/archives
+for p in alt tinycc musl; do
+    mkdir "/work/src/$p"
+    tar xf "$p" --strip-components=1 -C "/work/src/$p"
+done
+compile() {
+    cd /work/src/alt
+    seed=x86/artifact/hex0-seed
+    while read -r byte || [[ -n $byte ]]; do printf '%b' "\\x$byte"; done < <(
+        sed 's/[;#].*//' x86/hex0_x86.hex0 | tr -d '[:space:]' | fold -b -w2
+    ) >"$seed"
+    echo "e650a1b5bdcfd79689569a3199a252a76622f7ea4fe036a5dddc2039fdad79c5  $seed" | sha256sum -c
+    chmod +x "$seed"
+    mkdir -p dev
+    chroot . "/$seed" x86/kaem-minimal.hex0 x86/artifact/kaem-optional-seed
+    chroot . /x86/artifact/kaem-optional-seed
+    cmp "$seed" x86/artifact/hex0
+    echo '68339f674652b934929568b613a74f75668d3fee6664b4d528781d764f5e7750  artifacts/tcc_27_boot_static.exe' | sha256sum -c
+    cp artifacts/tcc_27_boot_static.exe boot
+    chmod +x boot
+    cd tcc_27
+    sed 's/\.rel%s/.rela%s/g;s/"\.rel"/".rela"/g' libc_boot4.c >poly.c
+    echo 'void abort(void){exit(1);} void __assert_fail(void){abort();}' >abort.c
+    ../boot -I ../woody/usr/include/ -I include -DTCC_TARGET_X86_64 -DONE_SOURCE -c tcc.c -o cross.o
+    ../boot -c poly.c -o poly.o
+    ../boot -nostdlib -static libc_static.o poly.o libtcc1_new.o cross.o abort.c -o ../cross
+    chmod +x ../cross
+    flags=(-nostdinc -Iinclude -I/usr/include -include stdarg.h -D__builtin_va_list=va_list -D__DEFINED_va_list -DONE_SOURCE -DTCC_TARGET_X86_64 -DCONFIG_TCC_STATIC)
+    ../cross "${flags[@]}" -c tcc.c -o native.o
+    ../cross -c lib/va_list.c -o /work/va.o
+    link() {
+     ld -o "$1" -static /usr/lib/crt1.o /usr/lib/crti.o "$2" /work/va.o --start-group /usr/lib/tcc/libtcc1.a /usr/lib/libc.a --end-group /usr/lib/crtn.o
+    }
+    link ../native native.o
+    cd ../../tinycc
+    cat >config.h <<'HEADER'
+#define CONFIG_TCCDIR "/usr/lib/tcc"
+#define TCC_VERSION "0.9.28rc"
+#define CONFIG_TCC_PREDEFS 0
+HEADER
+    ../alt/native -I../alt/tcc_27/include "${flags[@]}" -DCONFIG_TCC_BCHECK=0 -DCONFIG_TCC_BACKTRACE=0 -DCONFIG_TCC_SEMLOCK=0 -c tcc.c -o current.o
+    link ../initial current.o
+    for f in lib/{libtcc1,stdatomic,builtin,va_list,dsohandle}.c lib/{alloca,atomic}.S; do
+        ../initial -B. -I. -c "$f" -o "${f##*/}.o"
+    done
+    ../initial -ar cr libtcc1.a *.c.o *.S.o
+    flags=(-DONE_SOURCE -DTCC_TARGET_X86_64)
+    printf '#!/bin/sh\nexec /work/src/initial -static -B/work/src/tinycc "$@"\n' >/work/src/cc
+    chmod +x /work/src/cc
+    echo 'Building static musl and TinyCC'
+    cd /work/src/musl
+    # TinyCC lacks complex types and some assembly constraints. Use generic math.
+    mv src/math/x86_64 ../optimized
+    mv src/complex ../complex
+    sed -i 's/@PLT//' src/signal/x86_64/sigsetjmp.s
+    CC=/work/src/cc ./configure --target=x86_64-linux-musl --prefix=/usr --disable-shared --disable-wrapper >&2
+    make -s -j"${SEED_JOBS:-8}" CC=/work/src/cc AR='/work/src/initial -ar' RANLIB=true CROSS_COMPILE= lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o >&2
+    make -s install-headers DESTDIR=/out >&2
+    mkdir -p /out/usr/lib/tcc /out/usr/bin
+    cp lib/{crt1.o,crti.o,crtn.o,libc.a} /out/usr/lib/
+    cd ../tinycc
+    cp -r include libtcc1.a /out/usr/lib/tcc/
+    for cc in ../initial /out/usr/bin/tcc; do
+        "$cc" -B/out/usr/lib/tcc -static -nostdinc -nostdlib -Iinclude -I/out/usr/include \
+            "${flags[@]}" -DCONFIG_TCC_STATIC -DCONFIG_TCC_BCHECK=0 -DCONFIG_TCC_BACKTRACE=0 \
+            -DCONFIG_TCC_SEMLOCK=0 -o ../next /out/usr/lib/{crt1.o,crti.o} tcc.c \
+            /out/usr/lib/{tcc/libtcc1.a,libc.a,tcc/libtcc1.a,crtn.o}
+        if [[ $cc == ../initial ]]; then cp ../next /out/usr/bin/tcc; fi
+    done
+    cmp ../next /out/usr/bin/tcc
+    sha256sum /out/usr/bin/tcc
+}
+echo 'Rebuilding TinyCC and musl from hex0'
+trap 'tail -20 /work/log >&2' ERR
+compile >/work/log 2>&1
+trap - ERR
+cd /out
+find ./usr -type f | sort | xargs sha256sum > /work/manifest
+echo '51735898ca5f87d6303cd23d9c206610c4b2e87a90f21448f982df4d4a86d4c5  /work/manifest' | sha256sum -c
+sha256sum usr/bin/tcc
+mkdir -p /work/test/tmp
+cp -a usr /work/test/
+echo '#include <stdio.h>
+int main(void) { return puts("Lithra") < 0; }' >/work/test/main.c
+chroot /work/test /usr/bin/tcc -static /main.c -o /hello
+test "$(chroot /work/test /hello)" = Lithra
+echo 'LITHRA BOOTSTRAP PASSED (tinycc)'

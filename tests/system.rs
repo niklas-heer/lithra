@@ -652,6 +652,20 @@ fn disconnected_builders_reject_incomplete_inputs_before_launch() {
         let output = run(script, args);
         assert_eq!(output.status.code(), Some(2), "{script} {output:?}");
     }
+    fs::create_dir_all(dir.path().join("machine/root/recipe")).unwrap();
+    fs::write(dir.path().join("machine/root/recipe/archives"), "pins").unwrap();
+    for (script, args) in [
+        (
+            "boot-builder",
+            &["machine", "--gcc", "--disk", "result"][..],
+        ),
+        ("rebuild", &["machine", "--rust", "-o", "result"]),
+    ] {
+        let output = run(script, args);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("seed machine"));
+        assert!(!dir.path().join("result").exists());
+    }
     let missing = run(
         "bootstrap",
         &["--offline", "--fetch-only", "--rust", "--cache", "sources"],
@@ -1277,6 +1291,24 @@ fn bootstrap_fails_closed_before_compilation() {
     fail(&[], "--output");
     fail(&["--fetch-only", "-o", "out"], "--fetch-only");
     fail(&["--through", "rust", "-o", "out"], "--machine");
+    fail(&["--from-tinycc", "seed", "-o", "out"], "--through");
+    fail(
+        &[
+            "--from-tinycc",
+            "seed",
+            "--from-gcc",
+            "gcc",
+            "--through",
+            "builder",
+            "-o",
+            "out",
+        ],
+        "cannot be used with",
+    );
+    fail(
+        &["--from-tinycc", "seed", "--through", "tinycc", "-o", "out"],
+        "incompatible",
+    );
     fail(
         &["--machine", "absent", "-o", "out"],
         "saved bootstrap machine",
@@ -1299,4 +1331,145 @@ fn bootstrap_fails_closed_before_compilation() {
         fs::read_link(root.join("out")).unwrap(),
         Path::new("missing")
     );
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn bootstrap_verifies_the_supplied_seed_before_it_can_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = || {
+        cli(root)
+            .args([
+                "bootstrap",
+                "--from-tinycc",
+                "seed",
+                "--through",
+                "builder",
+                "--offline",
+                "--cache",
+                "sources",
+                "-o",
+                "machine",
+            ])
+            .output()
+            .unwrap()
+    };
+    fs::create_dir_all(root.join("seed/usr/bin")).unwrap();
+    let nested = cli(root)
+        .args([
+            "bootstrap",
+            "--from-tinycc",
+            "seed",
+            "--through",
+            "builder",
+            "--offline",
+            "-o",
+            "seed/usr/out",
+        ])
+        .output()
+        .unwrap();
+    assert!(!nested.status.success());
+    assert!(String::from_utf8_lossy(&nested.stderr).contains("outside the input directory"));
+    assert_eq!(fs::read_dir(root.join("seed/usr")).unwrap().count(), 1);
+    fs::write(root.join("seed/usr/bin/tcc"), b"broken").unwrap();
+    let result = run();
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("SHA-256 mismatch for TinyCC and musl manifest")
+    );
+    std::os::unix::fs::symlink("bin/tcc", root.join("seed/usr/link")).unwrap();
+    let result = run();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unexpected file type"));
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    assert_eq!(fs::read(root.join("seed/usr/bin/tcc")).unwrap(), b"broken");
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn builder_selects_only_sources_needed_by_the_requested_stage() {
+    let tmp = tempfile::tempdir().unwrap();
+    let run = |args: &[&str], expected: &str| {
+        let result = cli(tmp.path())
+            .args([
+                "bootstrap",
+                "--offline",
+                "--fetch-only",
+                "--cache",
+                "sources",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains(expected), "{err}");
+    };
+    run(&["--through", "builder"], "missing offline input alt");
+    run(
+        &["--from-tinycc", "seed", "--through", "tools"],
+        "missing offline input tool-bzip2",
+    );
+    run(
+        &["--from-gcc", "checkpoint", "--through", "gcc4"],
+        "incompatible",
+    );
+    run(
+        &["--from-gcc", "checkpoint", "--through", "builder"],
+        "missing offline input musl",
+    );
+    fs::create_dir(tmp.path().join("sources")).unwrap();
+    fs::write(tmp.path().join("sources/tool-bzip2"), b"damaged").unwrap();
+    run(
+        &["--from-tinycc", "seed", "--through", "gcc"],
+        "SHA-256 mismatch for tool-bzip2",
+    );
+    assert_eq!(fs::read_dir(tmp.path().join("sources")).unwrap().count(), 1);
+}
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn diskless_machine_cannot_run_the_rust_recipe() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("machine/root/recipe")).unwrap();
+    fs::write(root.join("machine/root/recipe/archives"), "").unwrap();
+    let result = cli(root)
+        .args([
+            "bootstrap",
+            "--machine",
+            "machine",
+            "--through",
+            "rust",
+            "-o",
+            "out",
+        ])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Rust build tools"));
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+}
+
+#[test]
+fn builder_pins_track_upstream_recipes() {
+    let mut names = std::collections::BTreeSet::new();
+    for line in include_str!("../src/plan/native/bootstrap/builder/sources").lines() {
+        let [stage, hash, name, url]: [&str; 4] = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        assert!(matches!(stage, "tools" | "gcc4" | "gcc" | "builder"));
+        assert!(names.insert(name));
+        let (recipe, key) = match name.split_once('-') {
+            Some(("forge", key)) => (include_str!("../scripts/seed/forge-sources"), key),
+            Some(("tool", key)) => (include_str!("../scripts/seed/root/sources"), key),
+            _ => (include_str!("../scripts/seed/sources"), name),
+        };
+        let expected = format!("{hash} {key} {url}");
+        assert!(recipe.lines().any(|entry| entry == expected), "{name}");
+    }
+    assert_eq!(names.len(), 24);
 }

@@ -1,0 +1,43 @@
+Building bzip2 and BusyBox with the verified TinyCC seed
+Building Make
+Building binutils
+Building bash
+Building m4
+Building gmp
+Building mpfr
+Building mpc
+Building gawk
+GNU Make 4.4.1
+GNU bash, version 5.3.0(1)-release (x86_64-pc-linux-musl)
+GNU assembler (GNU Binutils) 2.44
+GNU ld (GNU Binutils) 2.44
+Building GCC 4.7.4 and musl
+g++ (GCC) 4.7.4
+Building GCC 10.5.0
+g++ (GCC) 10.5.0
+Building bison
+Building flex
+Building sed
+Building grep
+Building zlib and libelf for the kernel tools
+Building GNU find and diff
+Compiling the Linux kernel with GCC 10.5
+Checking the compiler-free machine from hex0
+alt: OK
+tinycc: OK
+musl: OK
+Rebuilding TinyCC and musl from hex0
+/work/manifest: OK
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  usr/bin/tcc
+LITHRA BOOTSTRAP PASSED (tinycc)
+Verified all 234 TinyCC and musl seed files. Published builder in /out/machine
+
+alt: OK
+tinycc: OK
+musl: OK
+Rebuilding TinyCC and musl from hex0
+/work/manifest: OK
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  usr/bin/tcc
+LITHRA BOOTSTRAP PASSED (tinycc)
+LITHRA SEED PASSED
+reboot: Power down

@@ -170,6 +170,16 @@ lithra bootstrap --offline -o scratch/first
 
 Lithra checks that TinyCC can rebuild itself and run a static C program. It publishes the toolchain only if all 234 files match the [full bootstrap manifest](tests/fixtures/boots/full/outputs.sha256).
 
+You can [build a bootable Linux machine](docs/bootstrap.md#build-a-linux-machine-from-tinycc) from that first compiler. Lithra builds the shell, GNU tools, both GCC stages and Linux itself. The machine boots without a compiler, disk or network and reproduces the seed from hex0.
+
+```sh
+lithra bootstrap --through builder --fetch-only
+lithra bootstrap --from-tinycc scratch/first --through builder --offline -o scratch/seed-machine
+scripts/boot-builder scratch/seed-machine
+```
+
+QEMU is only needed to boot the two files. The [Rust build machine](docs/bootstrap.md#start-again-without-the-host-filesystem) still has a separate setup for glibc, Python, Perl and CMake.
+
 If you have a checkout and no Lithra binary, use the [script](docs/bootstrap.md#start-without-lithra) to build the first C and C++ compilers and prepare a build machine.
 
 ```sh

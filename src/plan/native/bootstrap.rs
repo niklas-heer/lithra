@@ -6,6 +6,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     process::{Command, Stdio},
 };
+mod builder;
 mod cross;
 mod musl;
 
@@ -34,9 +35,9 @@ fn verify(data: &[u8], expected: &str, name: &str) -> io::Result<()> {
     Ok(())
 }
 
-fn unpack(data: &[u8], dir: &Path) -> io::Result<()> {
+fn unpack(data: impl io::Read, dir: &Path) -> io::Result<()> {
     fs::create_dir(dir)?;
-    let mut tar = tar::Archive::new(GzDecoder::new(data));
+    let mut tar = tar::Archive::new(data);
     for entry in tar.entries()? {
         let mut entry = entry?;
         let path: std::path::PathBuf = entry.path()?.components().skip(1).collect();
@@ -62,6 +63,22 @@ fn unpack(data: &[u8], dir: &Path) -> io::Result<()> {
     Ok(())
 }
 
+fn archive(cache: &Path, offline: bool, hash: &str, name: &str, url: &str) -> io::Result<Vec<u8>> {
+    let path = cache.join(name);
+    if !path.try_exists()? {
+        if offline {
+            return Err(Error::other(format!("missing offline input {name}")));
+        }
+        let tmp = tempfile::NamedTempFile::new_in(cache)?;
+        build::download(url, tmp.as_file())?;
+        verify(&fs::read(tmp.path())?, hash, name)?;
+        tmp.persist_noclobber(&path)?;
+    }
+    let bytes = fs::read(path)?;
+    verify(&bytes, hash, name)?;
+    Ok(bytes)
+}
+
 fn sources(cache: &Path, offline: bool, work: Option<&Path>) -> io::Result<()> {
     if !offline {
         fs::create_dir_all(cache)?;
@@ -72,22 +89,11 @@ fn sources(cache: &Path, offline: bool, work: Option<&Path>) -> io::Result<()> {
             .collect::<Vec<_>>()
             .try_into()
             .map_err(|_| Error::other("invalid source pin"))?;
-        let path = cache.join(name);
-        if !path.try_exists()? {
-            if offline {
-                return Err(Error::other(format!("missing offline input {name}")));
-            }
-            let tmp = tempfile::NamedTempFile::new_in(cache)?;
-            build::download(url, tmp.as_file())?;
-            verify(&fs::read(tmp.path())?, hash, name)?;
-            tmp.persist_noclobber(&path)?;
-        }
-        let bytes = fs::read(path)?;
-        verify(&bytes, hash, name)?;
+        let bytes = archive(cache, offline, hash, name, url)?;
         if let Some(dir) = work {
-            unpack(&bytes, &dir.join(name))?;
+            unpack(GzDecoder::new(bytes.as_slice()), &dir.join(name))?;
             if name == "musl" {
-                unpack(&bytes, &dir.join("final"))?;
+                unpack(GzDecoder::new(bytes.as_slice()), &dir.join("final"))?;
             }
         }
     }
@@ -158,6 +164,16 @@ impl Tree<'_> {
         )
     }
 
+    fn seed(&self, cache: &Path, offline: bool) -> io::Result<()> {
+        sources(cache, offline, Some(self.0))?;
+        eprintln!("Building the 32-bit compiler from hex0");
+        self.hex()?;
+        eprintln!("Building the 64-bit compiler and bootstrap runtime");
+        self.headers()?;
+        self.bridge()?;
+        self.finish()
+    }
+
     fn hex(&self) -> io::Result<()> {
         let dir = self.0.join("alt");
         let bytes = decode(&fs::read_to_string(dir.join("x86/hex0_x86.hex0"))?)?;
@@ -192,7 +208,9 @@ impl Tree<'_> {
     // recipe. It starts again at hex0 and checks for preinstalled compilers.
     fn rebuild(&self, machine: &Path, cache: &Path, stage: &str) -> io::Result<()> {
         let root = machine.join("root");
-        if !root.join("recipe/root/rebuild").is_file() || !root.join("sdk/bin/bash").is_file() {
+        if !root.join("recipe/root/rebuild").is_file()
+            || !(root.join("sdk/bin/bash").is_file() || root.join("usr/bin/bash").is_file())
+        {
             return Err(Error::other("expected a saved bootstrap machine"));
         }
         if !cache.is_dir() {
@@ -271,20 +289,74 @@ impl Tree<'_> {
     }
 }
 
+/// Starting point for a standalone or saved-machine bootstrap.
+#[derive(Clone, Copy, Debug)]
+pub enum BootstrapSource<'a> {
+    /// Start with the pinned hexadecimal source.
+    Hex0,
+    /// Verify the entire seed against the reference manifest before running it.
+    TinyCc(&'a Path),
+    /// Resume from a trusted GCC checkpoint.
+    Gcc(&'a Path),
+    /// Start at hex0 using a trusted machine's own tools and recipe.
+    Machine(&'a Path),
+}
+
 impl Store {
-    /// Build and check the first static Linux C toolchain or just verify its sources.
+    /// Build the first static Linux C toolchain or run a saved machine's recipe.
     ///
     /// # Errors
-    /// Fails for unsupported kernels, damaged inputs, divergent builds or an occupied destination.
+    /// Fails if the selected bootstrap cannot complete or its output diverges.
     pub fn bootstrap(
         cache: &Path,
         offline: bool,
         out: Option<&Path>,
         machine: Option<(&Path, &str)>,
     ) -> io::Result<()> {
+        let (source, stage) = machine.map_or((BootstrapSource::Hex0, "tinycc"), |(dir, stage)| {
+            (BootstrapSource::Machine(dir), stage)
+        });
+        Self::bootstrap_from(cache, offline, out, source, stage)
+    }
+
+    /// Bootstrap a C toolchain or a Linux builder, or check its pinned sources.
+    ///
+    /// # Errors
+    /// Fails for unsupported kernels, damaged inputs, divergent builds or an occupied destination.
+    pub fn bootstrap_from(
+        cache: &Path,
+        offline: bool,
+        out: Option<&Path>,
+        source: BootstrapSource<'_>,
+        stage: &str,
+    ) -> io::Result<()> {
+        use BootstrapSource::{Gcc, Hex0, Machine, TinyCc};
+        let rust_machine =
+            matches!(source, Machine(dir) if !dir.join("root/recipe/archives").is_file());
+        if !rust_machine && !matches!(stage, "tinycc" | "tools" | "gcc4" | "gcc" | "builder") {
+            return Err(Error::other(
+                "this stage requires --machine with the Rust build tools",
+            ));
+        }
+        if rust_machine && matches!(stage, "tools" | "builder")
+            || matches!(source, Gcc(_)) && stage != "builder"
+            || matches!(source, TinyCc(_)) && stage == "tinycc"
+        {
+            return Err(Error::other("incompatible bootstrap inputs and stage"));
+        }
+        let inputs = if matches!(source, Gcc(_)) {
+            "kernel"
+        } else {
+            stage
+        };
         let Some(out) = out else {
-            sources(cache, offline, None)?;
-            println!("Verified the three pinned bootstrap archives.");
+            if matches!(source, Hex0 | Machine(_)) {
+                sources(cache, offline, None)?;
+            }
+            if !rust_machine {
+                builder::inputs(cache, offline, inputs, None)?;
+            }
+            println!("Verified bootstrap inputs through {stage}.");
             return Ok(());
         };
         if out.try_exists()? || out.is_symlink() {
@@ -293,28 +365,64 @@ impl Store {
         fs::create_dir_all(parent(out))?;
         let work = tempfile::tempdir_in(parent(out))?;
         let tree = Tree(work.path());
-        if let Some((dir, stage)) = machine {
-            tree.rebuild(dir, cache, stage)?;
-        } else {
-            sources(cache, offline, Some(work.path()))?;
-            eprintln!("Building the 32-bit compiler from hex0");
-            tree.hex()?;
-            eprintln!("Building the 64-bit compiler and bootstrap runtime");
-            tree.headers()?;
-            tree.bridge()?;
-            tree.finish()?;
+        if let Gcc(input) | TinyCc(input) = source
+            && work
+                .path()
+                .canonicalize()?
+                .starts_with(input.canonicalize()?)
+        {
+            return Err(Error::other(
+                "choose a destination outside the input directory",
+            ));
+        }
+        if let TinyCc(dir) = source {
+            builder::copy_tree(&dir.join("usr"), &work.path().join("out/usr"), false)?;
+            tree.verify_output()?;
             tree.test()?;
         }
-        tree.verify_output()?;
-        renameat_with(
-            CWD,
-            work.path().join("out"),
-            CWD,
-            out,
-            RenameFlags::NOREPLACE,
-        )?;
+        if !rust_machine {
+            builder::inputs(
+                cache,
+                offline || matches!(source, Machine(_)),
+                inputs,
+                Some(work.path()),
+            )?;
+        }
+        match source {
+            Hex0 => {
+                tree.seed(cache, offline)?;
+                tree.verify_output()?;
+                tree.test()?;
+            }
+            TinyCc(_) => {}
+            Gcc(dir) => tree.resume(dir)?,
+            Machine(dir) => {
+                if rust_machine {
+                    tree.rebuild(dir, cache, stage)?;
+                } else {
+                    tree.rebuild(dir, &dir.join("root/sources"), "tinycc")?;
+                }
+                tree.verify_output()?;
+            }
+        }
+        let result = if rust_machine || stage == "tinycc" {
+            work.path().join("out")
+        } else {
+            if !matches!(source, Gcc(_)) {
+                tree.builder(stage)?;
+            }
+            work.path().join("machine")
+        };
+        if stage == "builder" {
+            eprintln!("Checking the compiler-free machine from hex0");
+            let check = tempfile::tempdir_in(work.path())?;
+            let probe = Tree(check.path());
+            probe.rebuild(&result, &result.join("root/sources"), "tinycc")?;
+            probe.verify_output()?;
+        }
+        renameat_with(CWD, result, CWD, out, RenameFlags::NOREPLACE)?;
         println!(
-            "Verified all 234 TinyCC and musl files. Published {}",
+            "Verified all 234 TinyCC and musl seed files. Published {stage} in {}",
             out.display()
         );
         Ok(())

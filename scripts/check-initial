@@ -2,7 +2,10 @@
 # Host tools prepare and compare the fixture outside the empty build root.
 set -euo pipefail
 export LC_ALL=C
-[[ $# == 2 ]] || { echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE' >&2; exit 2; }
+if [[ $# != 2 && ! ( $# == 3 && $3 == --builder ) ]]; then
+    echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE [--builder]' >&2
+    exit 2
+fi
 cli=$(realpath -e "$1")
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$repo/scratch"
@@ -10,11 +13,24 @@ work=$(mktemp -d "$repo/scratch/initial.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/cache" "$work/out"
 cp "$2"/{alt,tinycc,musl} "$work/cache/"
-env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 \
-    --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$cli" /lithra \
-    --ro-bind "$work/cache" /sources --bind "$work/out" /out \
-    --setenv PATH /missing -- /lithra bootstrap --offline --cache /sources -o /out/seed
+seed=()
+bootstrap() {
+    env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 \
+        --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$cli" /lithra \
+        --ro-bind "$work/cache" /sources "${seed[@]}" --bind "$work/out" /out \
+        --setenv PATH /missing -- /lithra bootstrap --offline --cache /sources "$@"
+}
+bootstrap -o /out/seed
 grep '  \./usr/' "$repo/tests/fixtures/boots/full/outputs.sha256" >"$work/expected"
 (cd "$work/out/seed" && find ./usr -type f -print0 | sort -z | xargs -0 sha256sum) >"$work/actual"
 diff -u "$work/expected" "$work/actual"
 echo 'Initial bootstrap matches the full bootstrap manifest.'
+if [[ ${3:-} == --builder ]]; then
+    while read -r stage hash name url; do
+        cp "$2/$name" "$work/cache/$name"
+    done <"$repo/src/plan/native/bootstrap/builder/sources"
+    mv "$work/out/seed" "$work/seed"
+    seed=(--ro-bind "$work/seed" /seed)
+    bootstrap --from-tinycc /seed --through builder -o /out/machine
+    "$repo/scripts/boot-builder" "$work/out/machine"
+fi

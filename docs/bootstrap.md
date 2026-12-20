@@ -25,15 +25,81 @@ The harness uses host utilities to set up the test and compare the results. Insi
 
 I ran this test on x86-64 Linux with two static CLIs. One came from `mise run build-static`. The other came from the [source-built Rust 1.97.1 toolchain](#compare-two-full-rust-builds). Both reproduced all 234 files. The SHA-256 of the sorted manifest was `51735898ca5f87d6303cd23d9c206610c4b2e87a90f21448f982df4d4a86d4c5`.
 
-### Rebuild with an existing machine
+## Build a Linux machine from TinyCC
 
-For later stages, supply a trusted [build machine](#start-again-without-the-host-filesystem) and the offline source cache for its recipe. This starts again at hex0. The machine supplies its own shell, linker and other tools. It also supplies the project snapshot for builds that include Lithra. This command works without host utilities or a VM.
+Use the static CLI and the `first` directory from the previous step. The build needs [24 pinned archives](../src/plan/native/bootstrap/builder/sources), about 379 MiB. Allow several GiB for temporary files. You can move the cache to an offline machine after the first command.
 
 ```sh
-lithra bootstrap --machine scratch/builder --through tinycc --offline --cache sources -o second
+lithra bootstrap --through builder --cache sources --fetch-only
+lithra bootstrap --from-tinycc first --through builder --offline --cache sources -o builder
 ```
 
-Use `--through gcc` or `--through rust` with a machine and cache prepared for that stage. These runs can take hours. The three archives from `--fetch-only` cover only TinyCC and musl. Creating the first machine with the scripts below still uses host tools.
+Omit `--from-tinycc first` to start at hex0. With a saved seed, Lithra copies `first/usr` and verifies all 234 files before running the compiler. A successful build writes a Linux kernel to `builder/boot/vmlinuz`, a compressed root filesystem to `builder/boot/initramfs.gz` and an unpacked copy to `builder/root`. Use a new destination each time.
+
+### Boot the two files
+
+The guest needs no network, disk or shared filesystem. From the checkout, run `scripts/boot-builder builder`. On another x86-64 machine with QEMU, boot the two files directly.
+
+```sh
+qemu-system-x86_64 -machine accel=kvm:tcg -nic none -no-reboot -nographic \
+  -smp 4 -m 2560 -kernel builder/boot/vmlinuz -initrd builder/boot/initramfs.gz \
+  -append 'console=ttyS0 quiet panic=-1 lithra.check lithra.stage=tinycc'
+```
+
+The machine starts without a compiler. It verifies the three source archives in its root filesystem and reconstructs TinyCC and musl from hex0. It checks every path and file hash against the reference manifest, then compiles and runs a static C program. Look for `LITHRA BOOTSTRAP PASSED (tinycc)` and `LITHRA SEED PASSED` before poweroff. Use `scripts/boot-builder builder --shell` to inspect the result in `/out/usr`. The serial shell has no job control. Run `tcc -static hello.c -o hello` to compile a program and `exit` to power off.
+
+You can also run the [guest recipe](../src/plan/native/bootstrap/builder/rebuild) under Linux namespaces with a trusted machine directory. This uses the machine’s own archives.
+
+```sh
+lithra bootstrap --machine builder --offline -o rebuilt
+```
+
+### How Lithra builds the machine
+
+1. TinyCC compiles bzip2. Lithra reads BusyBox’s configuration and applet declarations directly from source. TinyCC then builds the first shell and file utilities.
+2. That shell [builds GNU Make, binutils, Bash, GNU Awk and the arithmetic libraries](../src/plan/native/bootstrap/builder/build). The initial linker uses file reads because memory mapping gave incorrect relocations in this build. GNU Awk generates GCC’s language option tables.
+3. TinyCC builds GCC 4.7.4. The new C compiler rebuilds musl before linking the C++ standard library. The C++ compiler then builds GCC 10.5.0. Both stages compile and run a test program.
+4. The [kernel recipe](../src/plan/native/bootstrap/builder/kernel) builds the parser generators, ELF tools and other prerequisites. GCC 10.5 compiles Linux and the [first process](../src/plan/native/bootstrap/builder/init.c). Lithra removes all three compilers, packs the filesystem and checks that its independent shell recipe reproduces the seed before publishing the directory.
+
+The build trusts the static CLI and the host Linux kernel. The [isolation test](../scripts/check-initial) uses host utilities for setup and QEMU for the boot. Run `scripts/check-initial ./lithra sources --builder` to repeat the complete test. It gives the build no host programs, headers or libraries.
+
+### Compare a second build
+
+Start at hex0 with the same cache and compare the files you would boot. This rebuilds both compilers and Linux in a fresh directory.
+
+```sh
+lithra bootstrap --through builder --offline --cache sources -o from-hex0
+cmp builder/boot/config from-hex0/boot/config
+cmp builder/boot/vmlinuz from-hex0/boot/vmlinuz
+cmp builder/boot/initramfs.gz from-hex0/boot/initramfs.gz
+```
+
+On December 20, 2026, the [saved TinyCC build](../tests/fixtures/boots/seed/from-tinycc.log) and the [hex0 build](../tests/fixtures/boots/seed/from-hex0.log) produced byte-identical [boot files](../tests/fixtures/boots/seed/machine.sha256). Both ran on the same x86-64 Linux host. Each build started in an empty directory with the same static CLI and 24 read-only archives. Only the first had access to a saved seed. I built that CLI with the source-built Rust 1.97.1 toolchain.
+
+The first comparison exposed timestamps in the indexes of 20 static libraries. Enabling deterministic archives in binutils removed the differences. Both unpacked filesystems now match across all 2,494 regular files and 95 symbolic links.
+
+### Keep a compiler checkpoint
+
+Use `--through tools` to stop after the first GNU utilities or `--through gcc4` after the C++ test. For a reusable GCC 10.5 checkpoint, split the build in two.
+
+```sh
+lithra bootstrap --from-tinycc first --through gcc --offline --cache sources -o compilers
+lithra bootstrap --from-gcc compilers --through builder --offline --cache sources -o second-builder
+```
+
+Only resume from a trusted GCC directory. Lithra executes its tools in an isolated copy. The checkpoint contains `/g4/bin` and `/compiler/bin` inside its root filesystem. The compiler tests use static linking.
+
+The diskless machine checks the C seed. With the full cache, the CLI can take the seed from `--machine builder` through the same `tools`, `gcc4`, `gcc` and `builder` stages. These builds use musl. The [Rust build machine](#start-again-without-the-host-filesystem) still needs its separate glibc, Python, Perl and CMake environment. Its initial setup uses host utilities.
+
+### Rebuild with a Rust machine
+
+For a trusted machine prepared for Rust, supply the offline cache for its recipe. This starts again at hex0 and uses the machine’s project snapshot.
+
+```sh
+lithra bootstrap --machine scratch/rust-builder --through rust --offline --cache scratch/compiler-sources -o scratch/rust
+```
+
+This run can take hours. The standalone builder cache covers the C toolchain and Linux. Follow [the Rust instructions](#continue-through-rust) to prepare the remaining sources.
 
 ## Start without Lithra
 
@@ -107,6 +173,8 @@ scripts/boot-replay scratch/replay-image >scratch/replay.log
 Keep each log under a distinct name and pass both paths to `scripts/compare-replays`. After the cross-machine run, I added a check that the guest script runs only as process 1. Packing from two separate compiler checkpoints then produced [identical boot files](../tests/fixtures/boots/replay/second.sha256). Only `/init` changed in the guest. The [second Linux run](../tests/fixtures/boots/replay/linux-second.log) reproduced all 28 outputs.
 
 ## Host requirements for the first machine
+
+These requirements apply to the shell scripts that prepare the Rust machine. The [standalone C and Linux build](#build-a-linux-machine-from-tinycc) needs only the static CLI, Linux and the source cache.
 
 I tested on x86-64 Linux with 32-bit x86 execution and unprivileged user namespaces enabled. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.
 
