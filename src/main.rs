@@ -170,10 +170,13 @@ struct Bootstrap {
     /// Resume the builder stage from a trusted --through gcc output.
     #[arg(long, conflicts_with_all = ["machine", "from_tinycc"], requires = "through")]
     from_gcc: Option<PathBuf>,
-    /// Last stage to build. Defaults to tinycc. Rust stages need --machine.
+    /// Trusted Lithra source directory to include in a new Rust builder.
+    #[arg(long, requires = "through", conflicts_with = "fetch_only")]
+    project: Option<PathBuf>,
+    /// Last stage to build. Rust compiler stages need a saved Rust builder.
     #[arg(
         long,
-        value_parser = ["tinycc", "tools", "gcc4", "gcc", "builder", "mrustc", "rust-std", "rustc", "rust", "lithra"]
+        value_parser = ["tinycc", "tools", "gcc4", "gcc", "builder", "rust-builder", "mrustc", "rust-std", "rustc", "rust", "lithra"]
     )]
     through: Option<String>,
     /// Only fetch and verify sources for the selected stages.
@@ -195,6 +198,20 @@ impl Bootstrap {
             .or_else(|| self.from_tinycc.as_deref().map(BootstrapSource::TinyCc))
             .or_else(|| self.from_gcc.as_deref().map(BootstrapSource::Gcc))
             .unwrap_or(BootstrapSource::Hex0);
+        if self.through.as_deref() == Some("rust-builder") {
+            return Store::rust_builder(
+                &self.cache,
+                self.offline,
+                self.output.as_deref(),
+                source,
+                self.project.as_deref(),
+            );
+        }
+        if self.project.is_some() {
+            return Err(std::io::Error::other(
+                "--project needs --through rust-builder",
+            ));
+        }
         Store::bootstrap_from(
             &self.cache,
             self.offline,

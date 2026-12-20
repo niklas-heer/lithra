@@ -1,0 +1,15 @@
+e8bb26ad0293f9b5a1fc43fb42ba970e312c66ce92c1b0b16713d7500db251bf forge-coreutils https://ftp.fau.de/gnu/coreutils/coreutils-9.7.tar.xz
+a5a26b22f545d6b7d7b3dd828e11e428f24f4fac43c934fb071b6a7d0828e901 tool-glibc https://ftp.fau.de/gnu/glibc/glibc-2.41.tar.xz
+6d8babb59e7b672e8cb7870e874f3f7b813b6e00e6af3f8b04f7579965643d5c tool-isl https://libisl.sourceforge.io/isl-0.27.tar.xz
+0551c717458e703ef7972307ab19385edfa231198d88998df74e12226abf563b tool-perl https://www.cpan.org/src/5.0/perl-5.40.2.tar.xz
+93e583f243454e6e9e4588ca2c2662206ad961659863277afcdb96801647d640 tool-python https://www.python.org/ftp/python/3.13.5/Python-3.13.5.tar.xz
+653427f0f5014750aafff22727fb2aa60c6c732ca91808cfb78ce22ddd9e55f0 tool-cmake https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6.tar.gz
+821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a tool-ninja https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1.12.1
+967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99 tool-openssl https://github.com/openssl/openssl/releases/download/openssl-3.5.4/openssl-3.5.4.tar.gz
+d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7 tool-ssh2 https://libssh2.org/download/libssh2-1.11.1.tar.gz
+fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174 tool-curl https://curl.se/download/curl-8.24.0.tar.xz
+51203d99ed573fa7344bf07ca626f10c7cc094e0846ac4aa0023bd0c83c25a41 tool-pkgconf https://distfiles.ariadne.space/pkgconf/pkgconf-2.4.3.tar.xz
+f87cee69eec2b4fcbf60a396b030ad6aa3415f192aa5f7ee84cad5e11f7f5ae3 tool-patch https://ftp.fau.de/gnu/patch/patch-2.8.tar.xz
+4d62ff37342ec7aed748535323930c7cf94acf71c3591882b26a7ea50f3edc16 tool-tar https://ftp.fau.de/gnu/tar/tar-1.35.tar.xz
+0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e tool-xz https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.xz
+01a7b881bd220bfdf615f97b8718f80bdfd3f6add385b993dcf6efd14e8c0ac6 tool-gzip https://ftp.fau.de/gnu/gzip/gzip-1.14.tar.xz

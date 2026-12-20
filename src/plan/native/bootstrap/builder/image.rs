@@ -43,6 +43,11 @@ fn append(cpio: &mut Cpio<impl io::Write>, root: &Path, dir: &Path) -> io::Resul
 
 impl Tree<'_> {
     pub(in crate::plan::native::bootstrap) fn resume(&self, from: &Path) -> io::Result<()> {
+        self.load_gcc(from)?;
+        self.image()
+    }
+
+    pub(super) fn load_gcc(&self, from: &Path) -> io::Result<()> {
         let src = from.join("root");
         for name in [
             "g4/bin/gcc",
@@ -66,11 +71,10 @@ impl Tree<'_> {
         ] {
             fs::create_dir(root.join(dir))?;
         }
-        fs::create_dir(self.0.join("work"))?;
-        self.image()
+        fs::create_dir_all(self.0.join("work"))
     }
 
-    pub(super) fn image(&self) -> io::Result<()> {
+    pub(super) fn kernel(&self) -> io::Result<()> {
         let work = self.0.join("work");
         fs::write(work.join("kernel"), include_str!("kernel"))?;
         fs::write(work.join("init.c"), include_str!("init.c"))?;
@@ -81,6 +85,12 @@ impl Tree<'_> {
         if !status.success() {
             return Err(Error::other(format!("kernel build failed ({status})")));
         }
+        Ok(())
+    }
+
+    pub(super) fn image(&self) -> io::Result<()> {
+        self.kernel()?;
+        let work = self.0.join("work");
         let result = self.0.join("machine");
         fs::create_dir(&result)?;
         let boot = result.join("boot");
@@ -107,6 +117,12 @@ impl Tree<'_> {
                 root.join("sources").join(name),
             )?;
         }
+        self.pack()
+    }
+
+    pub(super) fn pack(&self) -> io::Result<()> {
+        let boot = self.0.join("machine/boot");
+        let root = self.0.join("machine/root");
         let mut archive = Cpio::new(GzEncoder::new(
             fs::File::create(boot.join("initramfs.gz"))?,
             Compression::fast(),

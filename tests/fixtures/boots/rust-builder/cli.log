@@ -1,0 +1,13 @@
+rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+cargo 1.97.1 (c980f4866 2026-06-30) (built from a source tarball)
+    Finished `release` profile [optimized] target(s) in 48.94s
+lithra 0.1.0
+LITHRA CLI PASSED
+
+Verified Rust builder sources.
+Building the 32-bit compiler from hex0
+Building the 64-bit compiler and bootstrap runtime
+Building musl and TinyCC with ../initial
+Building musl and TinyCC with ../stage2
+Verified all 234 TinyCC and musl seed files. Published tinycc in /out/seed
+Initial bootstrap matches the full bootstrap manifest.

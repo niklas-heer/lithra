@@ -1,0 +1,29 @@
+Sun Dec 20 08:00:18 PM CET 2026
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+/sources/gcc: OK
+/sources/gcc10: OK
+/sources/mrustc: OK
+/sources/rustc-1.90.0: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+Building GCC 4.7.4 and its C++ standard library with TinyCC
+g++ (GCC) 4.7.4
+Copyright (C) 2012 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+10.5.0
+Building the first Rust compiler with C++
+rustc 1.90.100 (mrustc v0.12.0 archive:2d14b09)
+release: 1.90.100
+- Build time: Mon,  1 Jan 2024 00:00:00 +0000
+- Commit: 2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+Compiling the Rust 1.90 standard library and running its first program
+LITHRA BOOTSTRAP PASSED (rust-std)
+Verified all 234 TinyCC and musl seed files. Published rust-std in /out/compiler
+Sun Dec 20 08:17:12 PM CET 2026

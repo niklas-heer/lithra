@@ -1,0 +1,32 @@
+#!/bin/bash
+set -eu
+export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export PATH=/usr/bin M4=/usr/bin/m4
+# GCC configured for musl searches /usr/include first. glibc's limits.h
+# expects GCC's own headers first so that include_next reaches glibc.
+inc=$(/compiler/bin/gcc -print-file-name=include)
+export CC="/compiler/bin/gcc -mglibc -nostdinc -isystem $inc -isystem $inc-fixed -isystem /usr/include" CXX=no CFLAGS='-O2 -g0' MAKEINFO=true
+echo '#include <stdio.h>
+int main() { puts("built with glibc"); }' >/work/test.c
+$CC /work/test.c -o /work/probe
+/work/probe
+exec 3>&2
+trap 'if (( $? != 0 )); then tail -30 /work/math.log >&3; fi' EXIT
+exec >/work/math.log 2>&1
+for part in gmp mpfr mpc isl; do
+    echo >&3 "Building $part"
+    cd /work
+    mkdir "$part"
+    cd "$part"
+    tar xf "/sources/$part" --strip-components=1
+    opts=()
+    case $part in
+        gmp) opts=(--disable-assembly --disable-cxx --build=x86_64-pc-linux-gnu) ;;
+        mpfr) opts=(--with-gmp=/usr) ;;
+        mpc) opts=(--with-gmp=/usr --with-mpfr=/usr) ;;
+        isl) export CC_FOR_BUILD="$CC"; opts=(--with-gmp-prefix=/usr --without-clang --with-gcc-arch=x86-64) ;;
+    esac
+    ./configure --prefix=/usr --disable-static --disable-dependency-tracking "${opts[@]}"
+    make -j6 MAKEINFO=true
+    make install MAKEINFO=true
+done

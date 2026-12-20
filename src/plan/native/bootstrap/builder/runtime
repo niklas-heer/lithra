@@ -1,0 +1,64 @@
+#!/bin/bash
+set -eu
+umask 022
+export PATH=/build/kcc:/usr/bin:/bin HOME=/tmp LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export FORCE_UNSAFE_CONFIGURE=1 M4=/usr/bin/m4 SHELL=/usr/bin/bash CONFIG_SHELL=/usr/bin/bash
+unpack() {
+    cd /build
+    mkdir "$1"
+    tar xf "/sources/$2" --strip-components=1 -C "$1"
+    cd "$1"
+}
+exec 3>&2
+trap 'if (( $? != 0 )); then tail -30 /build/runtime.log >&3; fi' EXIT
+exec >/build/runtime.log 2>&1
+echo >&3 'Building temporary Python for glibc'
+(
+    export PATH=/compiler/bin:/usr/bin:/bin
+    export CC='gcc -static' CFLAGS="-O1 -std=gnu11" LDFLAGS=-static
+    # glibc runs build-time Python before a dynamic loader exists.
+    unpack python10 tool-python
+    sed -i 's/@MODULE_BUILDTYPE@/static/' Modules/Setup.stdlib.in
+    ./configure --prefix=/usr --without-ensurepip --disable-test-modules --build=x86_64-linux-musl --disable-ipv6 --without-pymalloc
+    make -j5 python
+    ./python -c 'import sys, subprocess, re, struct; print(sys.version)'
+    ln -sf /build/python10/python /usr/bin/python3
+)
+echo >&3 'Building static coreutils'
+unpack coreutils forge-coreutils
+CFLAGS='-O1 -std=gnu11' ./configure --prefix=/sdk --disable-nls --disable-dependency-tracking --without-libgmp --without-selinux --build=x86_64-linux-musl
+make -j6 MAKEINFO=true
+make MAKEINFO=true DESTDIR=/build/root install
+echo >&3 'Building static BusyBox for the Rust machine'
+unpack bzip2 tool-bzip2
+gcc -O1 -o /usr/bin/bzip2 bzip2.c blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c
+unpack full-box forge-busybox
+make defconfig
+sed -i 's/^# CONFIG_STATIC is not set/CONFIG_STATIC=y/
+    s/^CONFIG_TC=y/# CONFIG_TC is not set/
+    s/^CONFIG_FEATURE_WTMP=y/# CONFIG_FEATURE_WTMP is not set/
+    s/^CONFIG_FEATURE_UTMP=y/# CONFIG_FEATURE_UTMP is not set/' .config
+make oldconfig </dev/null
+make -j6 EXTRA_CFLAGS=-std=gnu11
+mkdir -p /build/root/sdk/bin
+cp busybox /build/root/sdk/bin/
+echo >&3 'Building glibc'
+root=/build/root
+mkdir -p "$root"/{usr/include,sdk/bin}
+cp -a /usr/include/{linux,asm,asm-generic} "$root/usr/include/"
+mkdir -p "$root/usr/share"
+cp -a /usr/share/bison "$root/usr/share/"
+cp -a /usr/bin/{ar,as,awk,bash,bison,flex,gawk,grep,ld,m4,make,nm,objcopy,objdump,ranlib,readelf,sed,size,strings,strip,yacc,find,diff} "$root/sdk/bin/"
+bash "$root/recipe/root/layout" "$root"
+cd /build
+unpack glibc tool-glibc
+mkdir /build/libc
+cd /build/libc
+echo 'slibdir=/usr/lib' >configparms
+# Use the musl compiler as a cross compiler. Build-time programs remain static.
+CC='/compiler/bin/gcc -mglibc' BUILD_CC=/build/kcc/gcc CXX= CFLAGS='-O2 -g0' \
+    ../glibc/configure --prefix=/usr --disable-werror --disable-nscd --disable-profile \
+    --without-selinux --with-headers="$root/usr/include" --enable-kernel=4.19 libc_cv_slibdir=/usr/lib \
+    --build=x86_64-linux-musl --host=x86_64-linux-gnu
+make -j7 CXX=
+make -j3 CXX= install DESTDIR="$root"

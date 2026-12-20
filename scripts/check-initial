@@ -2,8 +2,8 @@
 # Host tools prepare and compare the fixture outside the empty build root.
 set -euo pipefail
 export LC_ALL=C
-if [[ $# != 2 && ! ( $# == 3 && $3 == --builder ) ]]; then
-    echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE [--builder]' >&2
+if [[ $# != 2 && ! ( $# == 3 && ( $3 == --builder || $3 == --rust-builder ) ) ]]; then
+    echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE [--builder|--rust-builder]' >&2
     exit 2
 fi
 cli=$(realpath -e "$1")
@@ -25,12 +25,22 @@ grep '  \./usr/' "$repo/tests/fixtures/boots/full/outputs.sha256" >"$work/expect
 (cd "$work/out/seed" && find ./usr -type f -print0 | sort -z | xargs -0 sha256sum) >"$work/actual"
 diff -u "$work/expected" "$work/actual"
 echo 'Initial bootstrap matches the full bootstrap manifest.'
-if [[ ${3:-} == --builder ]]; then
+if [[ $# == 3 ]]; then
     while read -r stage hash name url; do
         cp "$2/$name" "$work/cache/$name"
     done <"$repo/src/plan/native/bootstrap/builder/sources"
     mv "$work/out/seed" "$work/seed"
     seed=(--ro-bind "$work/seed" /seed)
-    bootstrap --from-tinycc /seed --through builder -o /out/machine
+    project=()
+    if [[ $3 == --rust-builder ]]; then
+        while read -r hash name url; do
+            cp "$2/$name" "$work/cache/$name"
+        done <"$repo/src/plan/native/bootstrap/builder/rust-sources"
+        for path in Cargo.lock Cargo.toml LICENSE src benches examples scripts/seed; do
+            seed+=(--ro-bind "$repo/$path" "/project/$path")
+        done
+        project=(--project /project)
+    fi
+    bootstrap --from-tinycc /seed --through "${3#--}" "${project[@]}" -o /out/machine
     "$repo/scripts/boot-builder" "$work/out/machine"
 fi

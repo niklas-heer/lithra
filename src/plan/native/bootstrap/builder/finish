@@ -1,0 +1,13 @@
+#!/bin/bash
+set -euo pipefail
+export HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200 JOBS=6
+trap 'tail -30 /work/tools.log >&2' ERR
+for tool in zlib xz gzip tar diffutils patch bzip2 pkgconf perl openssl ssh2 curl python ninja cmake; do
+    echo "Building $tool"
+    bash /recipe/root/tools "$tool" >/work/tools.log 2>&1
+done
+trap - ERR
+cd /work/project
+tar --sort=name --numeric-owner --owner=0 --group=0 --mtime=@1704067200 \
+    -cf /recipe/project.tar Cargo.toml Cargo.lock LICENSE src benches examples
+python3 -IB /recipe/crates.py <Cargo.lock >/recipe/project.crates

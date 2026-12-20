@@ -89,7 +89,53 @@ lithra bootstrap --from-gcc compilers --through builder --offline --cache source
 
 Only resume from a trusted GCC directory. Lithra executes its tools in an isolated copy. The checkpoint contains `/g4/bin` and `/compiler/bin` inside its root filesystem. The compiler tests use static linking.
 
-The diskless machine checks the C seed. With the full cache, the CLI can take the seed from `--machine builder` through the same `tools`, `gcc4`, `gcc` and `builder` stages. These builds use musl. The [Rust build machine](#start-again-without-the-host-filesystem) still needs its separate glibc, Python, Perl and CMake environment. Its initial setup uses host utilities.
+The diskless machine checks the C seed. With the full cache, the CLI can take the seed from `--machine builder` through the same `tools`, `gcc4`, `gcc` and `builder` stages. These builds use musl.
+
+## Build the Rust machine from TinyCC
+
+Use a trusted static Lithra CLI and a trusted Lithra source checkout on x86-64 Linux. The kernel requirements are the same as for the [first compiler](#build-tinycc-without-host-utilities). From the checkout, point `--from-tinycc` at the verified seed and `--project` at the source tree.
+
+```sh
+lithra bootstrap --through rust-builder --fetch-only --cache sources
+lithra bootstrap --from-tinycc first --through rust-builder --project . \
+  --cache sources --offline -o rust-builder
+scripts/boot-builder rust-builder
+```
+
+The cache holds 39 pinned source archives, about 512 MiB. The offline build runs without host utilities, compilers, runtime libraries or a previous machine. The CLI copies `Cargo.toml`, `Cargo.lock`, `LICENSE` and the contents of `src`, `benches`, `examples` and `scripts/seed`. The build executes recipes from the checkout. Use a clean source tree because the machine includes local changes and untracked files under those directories.
+
+Omit `--from-tinycc first` to start at hex0. You can also use `--from-gcc compilers` with a trusted [GCC checkpoint](#keep-a-compiler-checkpoint). Choose a new output directory for each build.
+
+### How the machine gets its tools
+
+1. The [musl stages](#how-lithra-builds-the-machine) build both GCC versions, Linux and the kernel headers. A temporary static Python lets [glibc build its own runtime](../src/plan/native/bootstrap/builder/runtime). The new root gets a full BusyBox and GNU coreutils.
+2. GCC 10.5 targets glibc to compile [GMP, MPFR, MPC and ISL](../src/plan/native/bootstrap/builder/math). The new filesystem starts again at hex0 and builds both GCC versions against glibc. This second compiler build costs time and gives the C++ tools a matching standard library.
+3. The [final stage](../src/plan/native/bootstrap/builder/finish) builds Perl, Python, OpenSSL, Ninja, CMake and the other tools. Lithra removes the compiler mount and runs the [Rust prerequisite checks](../scripts/seed/root/check). It rebuilds and verifies all 234 seed files before packing the machine.
+
+The result is a compiler-free build environment. The default boot runs the TinyCC check without a disk or network. Building Rust itself needs the [additional source archives and locked crates](#continue-through-rust). Keep the checkout and lockfile consistent with the machine.
+
+To repeat the isolation test, run `scripts/check-initial ./lithra sources --rust-builder`. The script uses host tools for setup and comparison. It gives the CLI read-only access to the seed, sources and selected project paths, then boots the result with QEMU.
+
+### Compile a Rust program from source
+
+To test the machine without building LLVM or the release compilers, add the pinned mrustc and Rust 1.90 source archives. The first command uses host utilities for the download. The second runs offline with the machine's own tools.
+
+```sh
+scripts/bootstrap --rust-std --cache sources --fetch-only
+lithra bootstrap --machine rust-builder --cache sources --through rust-std --offline -o first-rust
+```
+
+The [Rust recipe](../scripts/seed/rust) starts after both GCC stages. It compiles mrustc with C++, builds the Rust standard library, and runs a Rust program twice. The second run uses the installed library under `/out/rust/lib`. Look for `LITHRA BOOTSTRAP PASSED (rust-std)`.
+
+On December 20, 2026, the [isolated test](../tests/fixtures/boots/rust-builder/rust-std.log) took 16 minutes and 55 seconds on x86-64 Linux. I used the compiler-free prototype built during development, seven pinned archives and a static CLI. This test stopped at the standard library.
+
+### What the published machine ran
+
+The [complete build and diskless boot](../tests/fixtures/boots/rust-builder/build.log) took 47 minutes and 16 seconds on December 20, 2026. The build started with the standalone TinyCC seed. It used the 39 pinned archives, a static CLI and the read-only project inputs listed above. The [recorded hashes](../tests/fixtures/boots/rust-builder/machine.sha256) identify this build.
+
+I booted the published machine again with the prototype's GCC, mrustc and standard library on a read-only test disk. I used the host's `mke2fs` to prepare that disk. The guest [compiled and ran C++ and Rust programs](../tests/fixtures/boots/rust-builder/rust-vm.log) without a network. The Rust program printed `Lithra 28`.
+
+In a separate offline check, the machine [rebuilt the static CLI](../tests/fixtures/boots/rust-builder/cli.log) with 151 locked crates and the existing [source-built Rust 1.97.1 toolchain](#compare-two-full-rust-builds). That CLI reproduced all 234 seed files. I did not repeat the full rustc release chain or compare two Rust machine images.
 
 ### Rebuild with a Rust machine
 
@@ -99,7 +145,7 @@ For a trusted machine prepared for Rust, supply the offline cache for its recipe
 lithra bootstrap --machine scratch/rust-builder --through rust --offline --cache scratch/compiler-sources -o scratch/rust
 ```
 
-This run can take hours. The standalone builder cache covers the C toolchain and Linux. Follow [the Rust instructions](#continue-through-rust) to prepare the remaining sources.
+This run can take hours. The machine cache covers the build tools and Linux. Follow [the Rust instructions](#continue-through-rust) to prepare the remaining sources.
 
 ## Start without Lithra
 
@@ -174,7 +220,7 @@ Keep each log under a distinct name and pass both paths to `scripts/compare-repl
 
 ## Host requirements for the first machine
 
-These requirements apply to the shell scripts that prepare the Rust machine. The [standalone C and Linux build](#build-a-linux-machine-from-tinycc) needs only the static CLI, Linux and the source cache.
+These requirements apply to the shell scripts that prepare the Rust machine. With a static CLI, use the [TinyCC route](#build-the-rust-machine-from-tinycc) to prepare the Rust machine without these host utilities.
 
 I tested on x86-64 Linux with 32-bit x86 execution and unprivileged user namespaces enabled. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.
 

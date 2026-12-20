@@ -1473,3 +1473,70 @@ fn builder_pins_track_upstream_recipes() {
     }
     assert_eq!(names.len(), 24);
 }
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn rust_builder_checks_its_project_and_starting_point_before_building() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let reject = |args: &[&str], message: &str| {
+        let result = cli(root)
+            .args([
+                "bootstrap",
+                "--through",
+                "rust-builder",
+                "--cache",
+                "sources",
+                "--offline",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains(message), "{err}");
+        assert!(!root.join("machine").exists());
+    };
+    reject(&["--fetch-only"], "missing offline input");
+    reject(&["-o", "machine"], "--project");
+    reject(
+        &["--project", ".", "--machine", "other", "-o", "machine"],
+        "rust-builder starts",
+    );
+    for name in ["src", "benches", "examples", "scripts/seed"] {
+        fs::create_dir_all(root.join(name)).unwrap();
+    }
+    reject(&["--project", ".", "-o", "machine"], "Cargo.toml");
+    for file in ["Cargo.toml", "Cargo.lock", "LICENSE"] {
+        fs::write(root.join(file), "test").unwrap();
+    }
+    std::os::unix::fs::symlink("../Cargo.lock", root.join("src/link")).unwrap();
+    reject(&["--project", ".", "-o", "machine"], "unexpected file type");
+    reject(
+        &["--project", ".", "-o", "src/machine"],
+        "outside the project inputs",
+    );
+    assert_eq!(fs::read_dir(root.join("src")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 7);
+}
+
+#[test]
+fn rust_builder_uses_the_same_pins_as_the_glibc_recipes() {
+    let mut extra = std::collections::BTreeSet::new();
+    for line in include_str!("../src/plan/native/bootstrap/builder/rust-sources").lines() {
+        let [hash, name, url]: [&str; 3] = line
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        assert!(extra.insert(name));
+        let (prefix, key) = name.split_once('-').unwrap();
+        let recipe = match prefix {
+            "forge" => include_str!("../scripts/seed/forge-sources"),
+            "tool" => include_str!("../scripts/seed/root/sources"),
+            _ => panic!("unexpected source {name}"),
+        };
+        let expected = format!("{hash} {key} {url}");
+        assert!(recipe.lines().any(|entry| entry == expected), "{name}");
+    }
+    assert_eq!(extra.len(), 15);
+}

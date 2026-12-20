@@ -1,6 +1,7 @@
 //! Build the shell and the first GNU tools in a filesystem containing only
 //! verified `TinyCC`, musl and sources. The bootstrap does not mount host /usr.
 mod image;
+mod rust;
 use super::{Error, GzDecoder, Path, Tree, archive, checked, fs, io, unpack};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -34,7 +35,7 @@ pub(super) fn inputs(
             "gcc4" => matches!(required, "tools" | "gcc4"),
             "gcc" => required != "builder",
             "kernel" => required == "builder" || name == "musl",
-            "builder" => true,
+            "builder" | "rust-builder" => true,
             _ => return Err(Error::other("unknown builder stage")),
         };
         if !needed {
@@ -42,9 +43,22 @@ pub(super) fn inputs(
         }
         let bytes = archive(cache, offline, hash, name, url)?;
         if let Some(dir) = work {
-            if name == "tool-bzip2" {
+            if name == "tool-bzip2" && stage != "rust-builder" {
                 unpack(GzDecoder::new(bytes.as_slice()), &dir.join("bzip2"))?;
             } else {
+                fs::write(dir.join("sources").join(name), bytes)?;
+            }
+        }
+    }
+    if stage == "rust-builder" {
+        for line in include_str!("builder/rust-sources").lines() {
+            let [hash, name, url] = line
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .try_into()
+                .map_err(|_| Error::other("invalid Rust builder source"))?;
+            let bytes = archive(cache, offline, hash, name, url)?;
+            if let Some(dir) = work {
                 fs::write(dir.join("sources").join(name), bytes)?;
             }
         }

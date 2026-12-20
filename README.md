@@ -178,7 +178,13 @@ lithra bootstrap --from-tinycc scratch/first --through builder --offline -o scra
 scripts/boot-builder scratch/seed-machine
 ```
 
-QEMU is only needed to boot the two files. The [Rust build machine](docs/bootstrap.md#start-again-without-the-host-filesystem) still has a separate setup for glibc, Python, Perl and CMake.
+To [build the Rust environment](docs/bootstrap.md#build-the-rust-machine-from-tinycc), run these commands from a trusted Lithra checkout. The seed builds glibc, Python, Perl, CMake and the other prerequisites. The resulting machine starts without a compiler. Building Rust itself is a separate step.
+
+```sh
+lithra bootstrap --through rust-builder --fetch-only
+lithra bootstrap --from-tinycc scratch/first --through rust-builder --project . --offline -o scratch/rust-builder
+scripts/boot-builder scratch/rust-builder
+```
 
 If you have a checkout and no Lithra binary, use the [script](docs/bootstrap.md#start-without-lithra) to build the first C and C++ compilers and prepare a build machine.
 
