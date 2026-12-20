@@ -1,0 +1,44 @@
+#!/bin/bash
+# Keep the test harness outside the filesystem that runs Lithra.
+set -euo pipefail
+if (( $# < 4 || $# > 5 )); then
+    echo 'Usage: scripts/check-sdk-preparation CLI MACHINE COMPILER CACHE [REFERENCE_SDK]' >&2
+    exit 2
+fi
+cli=$(realpath -e "$1")
+machine=$(realpath -e "$2")
+compiler=$(realpath -e "$3")
+cache=$(realpath -e "$4")
+here=$(dirname "$(realpath "$0")")
+mkdir -p "$here/../scratch"
+work=$(mktemp -d "$here/../scratch/sdk-test.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+prepare() {
+    env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 --proc /proc --dev /dev \
+        --tmpfs /tmp --ro-bind "$cli" /lithra --ro-bind "$machine" /machine \
+        --ro-bind "$compiler" /compiler --ro-bind "$1" /cache --bind "$work/out" /out \
+        --setenv PATH /missing -- /lithra sdk /machine --offline --cache /cache \
+        --from-rustc /compiler -o /out/sdk
+}
+
+mkdir "$work/out"
+cp -a --reflink=auto "$cache" "$work/damaged"
+rm -f "$work/damaged/go1.4"
+if prepare "$work/damaged" >"$work/log" 2>&1 || ! grep -q 'missing offline input go1.4' "$work/log"; then
+    cat "$work/log" >&2
+    exit 1
+fi
+printf 'damaged' >"$work/damaged/go1.4"
+if prepare "$work/damaged" >"$work/log" 2>&1 || ! grep -q 'SHA-256 mismatch for go1.4' "$work/log"; then
+    cat "$work/log" >&2
+    exit 1
+fi
+test -z "$(ls -A "$work/out")"
+prepare "$cache"
+sdk=$work/out/sdk
+test "$("$cli" sdk-id "$sdk/root")" = "$(cat "$sdk/digest")"
+if (( $# == 5 )); then
+    cmp "$sdk/digest" "$5/digest"
+    echo 'Matched the reference SDK digest.'
+fi
+"$here/check-native-sdk" "$cli" "$sdk" --standalone

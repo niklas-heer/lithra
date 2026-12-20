@@ -43,6 +43,9 @@ enum Action {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Prepare a native SDK from the saved build machine and source-built compilers.
+    #[cfg(target_os = "linux")]
+    Sdk(PrepareSdk),
     /// Hash a prepared native SDK filesystem, including its compilers and registry sources.
     SdkId { root: PathBuf },
     /// Run native project tools or tasks from dev.mr without activating a profile.
@@ -144,6 +147,35 @@ enum Action {
         #[command(flatten)]
         target: Target,
     },
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Args)]
+struct PrepareSdk {
+    /// Saved build machine containing root/.
+    machine: PathBuf,
+    /// Bootstrap output containing modern/ and rust/.
+    #[arg(long, required_unless_present = "fetch_only")]
+    from_rustc: Option<PathBuf>,
+    /// New SDK directory.
+    #[arg(short, long, required_unless_present = "fetch_only")]
+    output: Option<PathBuf>,
+    #[arg(long, default_value = "scratch/native-sources")]
+    cache: PathBuf,
+    /// Only fetch and verify the source archives.
+    #[arg(long, conflicts_with_all = ["from_rustc", "output"])]
+    fetch_only: bool,
+    /// Use the source cache without network access.
+    #[arg(long)]
+    offline: bool,
+}
+
+#[cfg(target_os = "linux")]
+impl PrepareSdk {
+    fn run(&self) -> std::io::Result<()> {
+        let target = self.from_rustc.as_deref().zip(self.output.as_deref());
+        Store::prepare_sdk(&self.machine, &self.cache, self.offline, target)
+    }
 }
 
 #[derive(Args)]
@@ -368,6 +400,8 @@ fn run(action: Action) -> Result<(), String> {
             }
             .map_err(|e| e.to_string())?;
         }
+        #[cfg(target_os = "linux")]
+        Action::Sdk(args) => args.run().map_err(|e| e.to_string())?,
         Action::SdkId { root } => println!("{}", Store::sdk_id(&root).map_err(|e| e.to_string())?),
         Action::Dev(args) => args.run().map_err(|e| e.to_string())?,
         Action::Receipt { request, cache } => cache.receipt(request.resolve()?)?,

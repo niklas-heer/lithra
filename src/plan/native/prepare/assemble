@@ -1,0 +1,25 @@
+#!/bin/bash
+# Only the saved machine provides the shell, utilities and libraries.
+set -euo pipefail
+umask 022
+export PATH=/usr/bin
+root=/work/sdk/root
+mkdir -p "$root"/{out,tmp,dev,proc,work,go,inputs,sources,var}
+cp -a --reflink=auto /{bin,usr,lib,lib64,etc,sdk,sbin} "$root/"
+cp -a --reflink=auto /tmp/compiler/{modern,rust} "$root/out/"
+ln -s ../tmp "$root/var/tmp"
+# The seed binutils default to stamping the archive index with wall time.
+# Apply the same deterministic mode used for the GCC bootstrap.
+rm "$root/usr/bin/ar" "$root/usr/bin/ranlib"
+cat >"$root/usr/bin/ar" <<'AR'
+#!/bin/sh
+case "$1" in
+    --*) exec /sdk/bin/ar "$@" ;;
+    *) exec /sdk/bin/ar -D "$@" ;;
+esac
+AR
+cat >"$root/usr/bin/ranlib" <<'RANLIB'
+#!/bin/sh
+exec /sdk/bin/ranlib -D "$@"
+RANLIB
+chmod 755 "$root/usr/bin/ar" "$root/usr/bin/ranlib"

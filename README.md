@@ -304,18 +304,19 @@ toolbox 1  [toolkit]
 
 On x86-64 Linux, use a trusted copy of the native SDK or build one from the [completed Rust bootstrap](docs/bootstrap.md#continue-through-rust). The SDK contains GCC, Rust, Cargo, Go, build utilities, system libraries and the registry sources for the bundled packages. You can move it between compatible machines. Preserve file modes and symbolic links.
 
-With the bootstrap outputs and the static CLI above, run these commands from the checkout.
+The static CLI can prepare the SDK without a checkout, host utilities or host libraries. It runs the saved build machine’s Bash, Python and file utilities in private Linux namespaces. Setup and native builds need a writable workspace, `/proc`, basic device nodes and a kernel that allows unprivileged user namespaces.
+
+With the static CLI on PATH and the bootstrap outputs above, fetch the inputs and build offline.
 
 ```sh
-cli="$PWD/target/x86_64-unknown-linux-musl/release/lithra"
-scripts/native-sdk scratch/builder --from-rustc scratch/from-source --lithra "$cli" -o .lithra/sdk
+lithra sdk scratch/builder --fetch-only
+lithra sdk scratch/builder --from-rustc scratch/from-source --offline -o .lithra/sdk
 export LITHRA_SDK="$PWD/.lithra/sdk"
-scripts/check-native-sdk "$cli" "$LITHRA_SDK" --standalone
 ```
 
-The [setup script](scripts/native-sdk) uses Bash, core utilities, Python 3.12 or newer and curl. Allow about 2.3 GiB for the finished SDK plus temporary build space. Its first run fetches pinned source archives. Repeat it with `--offline` and a new output directory to reuse the downloads in `scratch/native-sources`. Use `--cache DIR` to share that cache.
+For a single online run, skip the first command and omit `--offline` from the second. Lithra downloads missing archives over HTTPS. Use `--cache DIR` to replace the default `scratch/native-sources`. Use `--fetch-only --offline` to check a cache before moving it to another machine.
 
-The static CLI creates its own Linux namespaces. Native builds need the SDK, a writable project directory, `/proc`, basic device nodes and a kernel that allows unprivileged user namespaces. You can build offline with an empty host PATH once the source archives are cached. The standalone check builds C, Rust and Go programs in that environment, runs each executable alone and compares a fresh rebuild.
+Allow about 2.3 GiB for the SDK plus temporary build space. Choose a new output directory. Lithra verifies the pinned sources, builds Go from source and hashes the completed SDK before publishing it. See [how to reproduce the standalone check](docs/bootstrap.md#use-the-compilers-for-native-builds).
 
 Lithra looks in `$LITHRA_SDK` first, then in the selected store’s `sdk` directory if the variable is unset. You can leave the variable unset when building in this checkout with the default store.
 
@@ -416,7 +417,7 @@ The project’s `.lithra` store keeps verified archives and completed builds. Ea
 
 **Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
 
-The 14 primary catalog commands run without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$cli"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
+The 14 primary catalog commands run without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$(command -v lithra)"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
 
 See the decisions on the [local store](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md), [isolated builds](decisions/2026-12-20_153308740_isolate-native-builds-from-host-toolchains.md) and [static commands](decisions/2026-12-20_155824502_run-builds-in-linux-namespaces-and-link-native-commands-statically.md).
 

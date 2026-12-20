@@ -45,7 +45,7 @@ impl Sdk {
         let dir = path.unwrap_or_else(|| store.join("sdk"));
         let digest = fs::read_to_string(dir.join("digest")).map_err(|e| {
             Error::other(format!(
-                "native SDK unavailable at {}: {e}. Set LITHRA_SDK to a directory prepared by scripts/native-sdk",
+                "native SDK unavailable at {}: {e}. Set LITHRA_SDK to a directory prepared by lithra sdk",
                 dir.display()
             ))
         })?;

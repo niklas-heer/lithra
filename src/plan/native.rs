@@ -15,6 +15,8 @@ mod archive;
 mod build;
 mod history;
 pub mod os;
+#[cfg(target_os = "linux")]
+mod prepare;
 mod receipt;
 mod sdk;
 pub(in crate::plan) use archive::checksum;

@@ -392,17 +392,26 @@ A retry checks the machine's source list, project archive and original downloads
 
 The [native SDK](../README.md#prepare-the-native-sdk) combines the build machine’s utilities and libraries with the `modern` and `rust` directories from the compiler run. A VM export works too. Pass `--from-rustc scratch/export/out` when using the export below.
 
-The [Go bootstrap](../scripts/seed/native-go) runs without networking. GCC builds the Go 1.4 bootstrap from C. Each compiler then builds the next release through Go 1.17.13, 1.20.14 and 1.23.12. The SDK keeps only the last Go tree.
+The [Go bootstrap](../src/plan/native/prepare/go) runs without networking. GCC builds the Go 1.4 bootstrap from C. Each compiler then builds the next release through Go 1.17.13, 1.20.14 and 1.23.12. The SDK keeps only the last Go tree.
 
-The [dependency loader](../scripts/seed/native-inputs.py) checks the source archives for bat, fd, ripgrep and fzf against the Morrow recipes. It uses their Cargo.lock checksums and go.sum hashes to prepare local registries. Rerun SDK preparation when these dependencies change.
+The [dependency loader](../src/plan/native/prepare/inputs.py) checks the source archives for bat, fd, ripgrep and fzf against the Morrow recipes. It uses their Cargo.lock checksums and go.sum hashes to prepare local registries. Rerun SDK preparation when these dependencies change.
 
-On December 20, 2026, the x86-64 Linux check used GCC 10.5.0 and Rust 1.97.1 from a completed hex0 run. With an unusable host PATH, [the check](../scripts/check-native-sdk) compiled and ran C, Rust and Go programs offline. The fresh rebuild matched every output. The jq project also matched after enabling deterministic archive indexes. The original index in `libonig.a` recorded the time of the build.
+The static CLI contains the [setup recipes](../src/plan/native/prepare.rs). Lithra fetches missing archives over HTTPS. The saved machine checks the release pins and registry checksums without network access. A full cache can stay read-only. The older [setup script](../scripts/native-sdk) forwards its arguments to `lithra sdk`.
 
-With the static CLI, pass `--standalone` to the check. It runs the build inside a second namespace with only the CLI, SDK, project, temporary storage, process files and device nodes. Each test program then runs as the only file in a fresh root. The check also tries to install a deliberately dynamic C binary and expects Lithra to reject it.
+#### Check SDK preparation without host utilities
 
-On December 20, 2026, the SDK rebuilt without Bubblewrap matched the previous SDK digest. Both the musl CLI and the static CLI built by the source-built Rust 1.97.1 toolchain passed the standalone check. The [catalog check](../scripts/check-native-catalog) ran all 14 primary commands without a system library tree. It also checked a SQLite query and regex matching in jq and ripgrep.
+Run the [preparation check](../scripts/check-sdk-preparation) from the checkout after preparing a reference SDK. The outer test harness uses Bash, core utilities, grep and Python 3. It starts Lithra in a private filesystem with no host programs or libraries. The CLI sees the saved machine, compilers, source cache, output directory and Linux process and device files.
 
-These checks reuse the compiler and build machine. They cover native package builds on one machine. The compiler comparisons below have separate procedures.
+```sh
+cli="$PWD/target/x86_64-unknown-linux-musl/release/lithra"
+scripts/check-sdk-preparation "$cli" scratch/builder scratch/from-source scratch/native-sources .lithra/sdk
+```
+
+The check removes a Go archive from a temporary cache, then replaces it with damaged data. Both attempts must fail without leaving an SDK. It then uses the original cache to build a fresh SDK and compares its digest with the reference. Omit the last argument to skip the comparison.
+
+To check an existing SDK directly, run `scripts/check-native-sdk "$cli" .lithra/sdk --standalone`. It builds C, Rust and Go programs offline. Each runs as the only file in a fresh root. The check compares a second build byte for byte and confirms that Lithra rejects a deliberately dynamic C binary.
+
+On December 20, 2026, the standalone build verified 369 crates and 11 Go modules on x86-64 Linux. The musl CLI and the CLI built with the bootstrapped Rust compiler both reproduced the earlier setup script’s SDK digest, `blake3-_PE3n-4_GcXxdQnr1vjy5w3xwe4nVWjI6z0ARgXLd4s`. The [catalog check](../scripts/check-native-catalog) ran all 14 primary commands without a system library tree. These checks reused the build machine, GCC 10.5.0 and Rust 1.97.1 from a completed hex0 run.
 
 ### Run the whole compiler chain in one boot
 

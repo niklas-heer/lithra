@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the Go compiler chain from C inside the disconnected native toolroot.
 set -euo pipefail
+umask 022
 export HOME=/tmp TMPDIR=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
 export PATH=/out/modern/bin:/out/rust/bin:/usr/bin
 export GOMAXPROCS=6 CGO_ENABLED=0 GOTOOLCHAIN=local

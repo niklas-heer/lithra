@@ -1,71 +1,13 @@
 #!/bin/bash
-# Assemble a native SDK from scripts/toolroot and the completed Rust bootstrap.
-set -euo pipefail
-umask 022
-here=$(dirname "$(realpath "$0")")/seed
-machine=${1:?supply a build machine}
-shift
-cache=scratch/native-sources
+# Compatibility entry point. The standalone command is "lithra sdk".
+set -eu
 cli=target/release/lithra
-offline=false
-out=
-compiler=
+args=()
 while (( $# )); do
     case "$1" in
-        --cache) shift; cache=$1 ;;
-        --lithra) shift; cli=$1 ;;
-        --from-rustc) shift; compiler=$1 ;;
-        --offline) offline=true ;;
-        -o|--output) shift; out=$1 ;;
-        *) echo "Unknown option $1" >&2; exit 2 ;;
+        --lithra) shift; cli=${1:?supply a Lithra CLI} ;;
+        *) args+=("$1") ;;
     esac
     shift
 done
-if [[ -z $out || -e $out || -L $out || -z $compiler || ! -x $compiler/rust/bin/rustc ||
-      ! -x $compiler/modern/bin/gcc || ! -x $machine/root/sdk/bin/make || ! -x $cli ]]; then
-    echo 'Usage: scripts/native-sdk MACHINE --from-rustc DIR [--lithra CLI] [--cache DIR] [--offline] -o NEW_DIR' >&2
-    exit 2
-fi
-mkdir -p "$cache" "$(dirname "$out")"
-work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.native-sdk.XXXXXXXX")
-trap 'rm -rf "$work"' EXIT
-source "$here/fetch"
-root=$work/sdk/root
-mkdir -p "$root"/{out,tmp,dev,proc,work,go,inputs,sources,var} "$work"/{build,sources}
-cp -a --reflink=auto "$machine"/root/{bin,usr,lib,lib64,etc,sdk,sbin} "$root/"
-cp -a --reflink=auto "$compiler"/{modern,rust} "$root/out/"
-ln -s ../tmp "$root/var/tmp"
-python3 -I "$here/native-inputs.py" "$cli" "$cache" "$root" "$offline"
-while read -r hash version archive; do
-    fetch "$hash" "$version" "https://dl.google.com/go/$archive.tar.gz"
-    cp --reflink=auto "$cache/$version" "$work/sources/"
-done <<'SOURCES'
-f4ff5b5eb3a3cae1c993723f3eab519c5bae18866b5e5f96fe1102f0cb5c3e52 go1.4 go1.4-bootstrap-20171003
-a1a48b23afb206f95e7bbaa9b898d965f90826f6f1d1fc0c1d784ada0cd300fd go1.17.13 go1.17.13.src
-1aef321a0e3e38b7e91d2d7eb64040666cabdcc77d383de3c9522d0d69b67f4e go1.20.14 go1.20.14.src
-e1cce9379a24e895714a412c7ddd157d2614d9edbe83a84449b6e1840b4f1226 go1.23.12 go1.23.12.src
-SOURCES
-cp "$here/native-go" "$work/sources/build"
-"$cli" isolate --uid 1000 --gid 1000 --die-with-parent --unshare-all --new-session --clearenv \
-    --ro-bind "$root" / --proc /proc --dev /dev --tmpfs /tmp \
-    --bind "$root/go" /go --bind "$work/build" /work --ro-bind "$work/sources" /sources \
-    /bin/bash /sources/build
-# The seed binutils default to stamping the archive index with wall time.
-# Apply the same deterministic mode used for the GCC bootstrap.
-rm "$root/usr/bin/ar" "$root/usr/bin/ranlib"
-cat >"$root/usr/bin/ar" <<'AR'
-#!/bin/sh
-case "$1" in
-    --*) exec /sdk/bin/ar "$@" ;;
-    *) exec /sdk/bin/ar -D "$@" ;;
-esac
-AR
-cat >"$root/usr/bin/ranlib" <<'RANLIB'
-#!/bin/sh
-exec /sdk/bin/ranlib -D "$@"
-RANLIB
-chmod 755 "$root/usr/bin/ar" "$root/usr/bin/ranlib"
-"$cli" sdk-id "$root" >"$work/sdk/digest"
-mv -Tn -- "$work/sdk" "$out"
-test ! -e "$work/sdk"
-echo "Prepared native SDK in $out"
+exec "$cli" sdk "${args[@]}"

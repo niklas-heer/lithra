@@ -521,3 +521,49 @@ fn native_builds_require_an_intact_sdk_or_explicit_host_mode() {
     assert!(!conflict.status.success());
     assert!(String::from_utf8_lossy(&conflict.stderr).contains("choose either"));
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn sdk_preparation_checks_arguments_and_preserves_destinations() {
+    let p = Project::new().unwrap();
+    p.fails(&["sdk", "machine", "--offline"], "--from-rustc")
+        .unwrap();
+    p.fails(
+        &["sdk", "machine", "--fetch-only", "-o", "out"],
+        "cannot be used",
+    )
+    .unwrap();
+    let verify = [
+        "sdk",
+        "machine",
+        "--offline",
+        "--fetch-only",
+        "--cache",
+        "absent",
+    ];
+    p.fails(&verify, "expected a build machine").unwrap();
+    fs::create_dir_all(p.path("machine/root/sdk/bin")).unwrap();
+    fs::write(p.path("machine/root/sdk/bin/make"), "").unwrap();
+    p.fails(&verify, "missing offline cache").unwrap();
+    assert!(!p.path("absent").exists());
+
+    let build = [
+        "sdk",
+        "machine",
+        "--from-rustc",
+        "compiler",
+        "--offline",
+        "-o",
+        "out",
+    ];
+    p.fails(&build, "expected GCC and Rust").unwrap();
+    assert!(!p.path("out").exists());
+    fs::create_dir(p.path("out")).unwrap();
+    fs::write(p.path("out/keep"), "original").unwrap();
+    p.fails(&build, "destination already exists").unwrap();
+    assert_eq!(fs::read_to_string(p.path("out/keep")).unwrap(), "original");
+    fs::remove_dir_all(p.path("out")).unwrap();
+    std::os::unix::fs::symlink("missing", p.path("out")).unwrap();
+    p.fails(&build, "destination already exists").unwrap();
+    assert!(p.path("out").is_symlink());
+}
