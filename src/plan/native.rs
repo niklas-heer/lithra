@@ -12,6 +12,8 @@ use std::{
     path::{Path, PathBuf},
 };
 mod archive;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod bootstrap;
 mod build;
 mod history;
 pub mod os;

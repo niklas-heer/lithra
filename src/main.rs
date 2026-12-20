@@ -43,6 +43,9 @@ enum Action {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Build static `TinyCC` and musl from hexadecimal source without a host toolchain.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    Bootstrap(Bootstrap),
     /// Prepare a native SDK from the saved build machine and source-built compilers.
     #[cfg(target_os = "linux")]
     Sdk(PrepareSdk),
@@ -147,6 +150,44 @@ enum Action {
         #[command(flatten)]
         target: Target,
     },
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[derive(Args)]
+struct Bootstrap {
+    /// Directory containing the pinned source archives.
+    #[arg(long, default_value = "scratch/compiler-sources")]
+    cache: PathBuf,
+    /// Use only cached sources. A saved machine always runs offline.
+    #[arg(long)]
+    offline: bool,
+    /// Use a saved build machine's offline recipe instead of the standalone seed.
+    #[arg(long, conflicts_with = "fetch_only")]
+    machine: Option<PathBuf>,
+    /// Last stage to rebuild from hex0 inside the saved machine (default tinycc).
+    #[arg(
+        long,
+        requires = "machine",
+        value_parser = ["tinycc", "gcc4", "gcc", "mrustc", "rust-std", "rustc", "rust", "lithra"]
+    )]
+    through: Option<String>,
+    /// Only fetch and verify the three pinned archives.
+    #[arg(long, conflicts_with = "output")]
+    fetch_only: bool,
+    /// New directory for the resulting toolchain.
+    #[arg(short, long, required_unless_present = "fetch_only")]
+    output: Option<PathBuf>,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+impl Bootstrap {
+    fn run(&self) -> std::io::Result<()> {
+        let machine = self
+            .machine
+            .as_deref()
+            .map(|dir| (dir, self.through.as_deref().unwrap_or("tinycc")));
+        Store::bootstrap(&self.cache, self.offline, self.output.as_deref(), machine)
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -402,6 +443,8 @@ fn run(action: Action) -> Result<(), String> {
         }
         #[cfg(target_os = "linux")]
         Action::Sdk(args) => args.run().map_err(|e| e.to_string())?,
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Action::Bootstrap(args) => args.run().map_err(|e| e.to_string())?,
         Action::SdkId { root } => println!("{}", Store::sdk_id(&root).map_err(|e| e.to_string())?),
         Action::Dev(args) => args.run().map_err(|e| e.to_string())?,
         Action::Receipt { request, cache } => cache.receipt(request.resolve()?)?,

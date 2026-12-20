@@ -1,5 +1,42 @@
 # Start Lithra from hexadecimal source
 
+## Build TinyCC without host utilities
+
+Start with a trusted static Lithra binary on x86-64 Linux. The kernel must allow 32-bit x86 programs and unprivileged user namespaces. Lithra needs a writable filesystem that allows execution, `/proc` and basic device nodes. You can leave the checkout, SDK, compilers and host libraries behind.
+
+```sh
+lithra bootstrap --fetch-only --cache sources
+lithra bootstrap --offline --cache sources -o first
+```
+
+The first command downloads and verifies [three pinned archives](../src/plan/native/bootstrap/sources). You can move the cache to an offline machine or mount it read-only. The second command checks the hashes again and builds in a temporary directory beside the destination. Choose a new destination. Without `--offline`, Lithra fetches missing archives itself.
+
+Lithra decodes the annotated hex0 source, verifies the 256 bytes and uses them to build kaem. Kaem runs the source archive’s recipe to reconstruct hex0 and build a 32-bit TinyCC. Lithra checks both programs against pinned hashes. The [cross compiler](../src/plan/native/bootstrap/cross.rs) then builds the first native 64-bit TinyCC with a small subset of musl. The seed’s parser handles only a few floating-point constants. A [second pass](../src/plan/native/bootstrap/musl.rs) rebuilds musl and TinyCC with the new runtime. As in the original build, musl omits complex math and uses generic math routines.
+
+Before publishing `first/usr`, Lithra makes TinyCC reproduce itself byte for byte and compile a static C program. It runs that program in an empty root. It also checks the paths and SHA-256 hashes of all 234 installed files against the `./usr/` entries in the [full bootstrap manifest](../tests/fixtures/boots/full/outputs.sha256).
+
+To repeat the isolation test from a checkout, run the [test harness](../scripts/check-initial) with a static CLI and populated cache.
+
+```sh
+scripts/check-initial ./lithra sources
+```
+
+The harness uses host utilities to set up the test and compare the results. Inside the private filesystem, Lithra sees only its own executable, the three archives, empty work directories and kernel process and device files. There is no network and `PATH` points to a missing directory.
+
+I ran this test on x86-64 Linux with two static CLIs. One came from `mise run build-static`. The other came from the [source-built Rust 1.97.1 toolchain](#compare-two-full-rust-builds). Both reproduced all 234 files. The SHA-256 of the sorted manifest was `51735898ca5f87d6303cd23d9c206610c4b2e87a90f21448f982df4d4a86d4c5`.
+
+### Rebuild with an existing machine
+
+For later stages, supply a trusted [build machine](#start-again-without-the-host-filesystem) and the offline source cache for its recipe. This starts again at hex0. The machine supplies its own shell, linker and other tools. It also supplies the project snapshot for builds that include Lithra. This command works without host utilities or a VM.
+
+```sh
+lithra bootstrap --machine scratch/builder --through tinycc --offline --cache sources -o second
+```
+
+Use `--through gcc` or `--through rust` with a machine and cache prepared for that stage. These runs can take hours. The three archives from `--fetch-only` cover only TinyCC and musl. Creating the first machine with the scripts below still uses host tools.
+
+## Start without Lithra
+
 Use [scripts/bootstrap](../scripts/bootstrap) to build the first compiler before you have Lithra, Cargo, GCC or Clang. Run it from a trusted checkout. Start with the short test.
 
 ```sh
@@ -79,12 +116,14 @@ Install Bash, curl, GNU tar, gzip, bzip2, xz, GNU Make, binutils, Bison, Flex, P
 
 ## How to check the chain
 
+These steps describe the `scripts/bootstrap` path. The [standalone CLI](#build-tinycc-without-host-utilities) handles decoding and linking itself.
+
 1. Bash decodes the 256-byte [hex0 program](https://github.com/cosinusoidally/tcc_bootstrap_alt/tree/2b4d39d0cb2346566d84d995d25b2a3131321ec0) and checks its SHA-256. The first programs run with only the source tree and a device filesystem. They recreate the seed and produce a 32-bit TinyCC whose digest must match the pin.
 2. That compiler builds a cross compiler. It emits x86-64 code for a native TinyCC. The [recipe](../scripts/seed/build) compiles the revision used by Forge twice and compares the binaries. It repeats the comparison with a static build and runs a C program in a separate root containing only the new toolchain. This small musl build omits complex math and architecture-specific math optimizations.
 3. `--gcc4` continues through GCC 4.7.4 and its C++ standard library. The default continues through GCC 10.5 and runs a C++17 program. Use the latter compiler in `modern/bin`.
 4. `--mrustc` builds [mrustc](https://github.com/thepowersgang/mrustc) with that C++ compiler. `--rust-std` builds the Rust 1.90 standard library and runs a Rust program. This compiler has its own metadata format. Keep the files in `rust/lib` together.
 
-The initial bootstrap uses the header sources bundled with tcc_bootstrap_alt. The seed and compiler checks detect changes in the pinned chain. They cannot establish that the source code, host kernel, assembler, linker, shell or system libraries are trustworthy. The later stages mount host libraries and headers read-only. The sandbox exposes selected utilities under `/usr/bin` and hides the host GCC back ends and C++ headers.
+The script uses the header sources bundled with tcc_bootstrap_alt. The seed and compiler checks detect changes in the pinned chain. They cannot establish that the source code, host kernel, assembler, linker, shell or system libraries are trustworthy. The later stages mount host libraries and headers read-only. The sandbox exposes selected utilities under `/usr/bin` and hides the host GCC back ends and C++ headers.
 
 ## Build a bootable system
 

@@ -1256,3 +1256,47 @@ fn checkpoint_replays_require_distinct_boots_and_complete_matching_outputs() {
         }
     }
 }
+
+#[test]
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn bootstrap_fails_closed_before_compilation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let fail = |args: &[&str], expected: &str| {
+        let result = cli(root)
+            .args(["bootstrap", "--offline", "--cache", "sources"])
+            .args(args)
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(
+            !result.status.success() && error.contains(expected),
+            "{error}"
+        );
+    };
+    fail(&[], "--output");
+    fail(&["--fetch-only", "-o", "out"], "--fetch-only");
+    fail(&["--through", "rust", "-o", "out"], "--machine");
+    fail(
+        &["--machine", "absent", "-o", "out"],
+        "saved bootstrap machine",
+    );
+    fail(&["--fetch-only"], "missing offline input alt");
+    fail(&["-o", "out"], "missing offline input alt");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+
+    fs::create_dir(root.join("sources")).unwrap();
+    fs::write(root.join("sources/alt"), b"broken").unwrap();
+    fail(&["--fetch-only"], "SHA-256 mismatch for alt");
+    fail(&["-o", "out"], "SHA-256 mismatch for alt");
+    assert_eq!(fs::read_dir(root).unwrap().count(), 1);
+    assert_eq!(fs::read(root.join("sources/alt")).unwrap(), b"broken");
+
+    fail(&["-o", "sources"], "destination already exists");
+    std::os::unix::fs::symlink("missing", root.join("out")).unwrap();
+    fail(&["-o", "out"], "destination already exists");
+    assert_eq!(
+        fs::read_link(root.join("out")).unwrap(),
+        Path::new("missing")
+    );
+}

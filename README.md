@@ -161,14 +161,23 @@ export PATH="$PWD/target/emulator/bin:$PATH"
 
 ## Start without an installed compiler
 
-On a compatible x86-64 Linux host, start with [annotated hexadecimal source](docs/bootstrap.md). You can build the first C and C++ compilers before installing Rust, Cargo or Lithra.
+On x86-64 Linux, a static Lithra binary and three source archives can [build TinyCC and musl from a 256-byte seed](docs/bootstrap.md#build-tinycc-without-host-utilities). The offline build runs without a shell, host utilities, runtime libraries, SDK or saved machine. The kernel must support 32-bit x86 programs and unprivileged user namespaces.
+
+```sh
+lithra bootstrap --fetch-only
+lithra bootstrap --offline -o scratch/first
+```
+
+Lithra checks that TinyCC can rebuild itself and run a static C program. It publishes the toolchain only if all 234 files match the [full bootstrap manifest](tests/fixtures/boots/full/outputs.sha256).
+
+If you have a checkout and no Lithra binary, use the [script](docs/bootstrap.md#start-without-lithra) to build the first C and C++ compilers and prepare a build machine.
 
 ```sh
 scripts/bootstrap --forge -o scratch/source
 scripts/check-bootstrap scratch/source
 ```
 
-The first build uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network.
+This script uses host utilities, headers and runtime libraries. You can then boot a [disconnected builder](docs/bootstrap.md#start-again-without-the-host-filesystem) with its own kernel and tools. It rebuilds TinyCC from the hexadecimal seed and runs a C program without a disk or network.
 
 ```sh
 scripts/toolroot --seed scratch/source -o scratch/builder
