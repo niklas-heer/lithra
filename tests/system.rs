@@ -936,6 +936,8 @@ fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
     assert!(!check(serial, Some(&project)));
     let check = |text: &str| check(text, None);
     assert!(check(&serial.replace('\n', "\r\n")));
+    assert!(check(include_str!("fixtures/boots/full/first.log")));
+    assert!(check(include_str!("fixtures/boots/full/second.log")));
     let mut lines = serial.lines();
     let boot = lines.next().unwrap();
     let sources = lines.next().unwrap();
@@ -1046,13 +1048,6 @@ fn compares_complete_rust_boot_outputs_and_rejects_reuse() {
 fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
     use std::fmt::Write as _;
     use std::os::unix::fs::{PermissionsExt, symlink};
-    fn sha(bytes: &[u8]) -> String {
-        let mut text = String::new();
-        for byte in Sha256::digest(bytes) {
-            write!(text, "{byte:02x}").unwrap();
-        }
-        text
-    }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let mut manifest = String::new();
@@ -1069,7 +1064,12 @@ fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
         "modern/libexec/gcc/x86_64-linux-gnu/10.5.0/cc1plus",
         "usr/bin/tcc",
     ] {
-        writeln!(manifest, "{}  ./{file}", sha(file.as_bytes())).unwrap();
+        writeln!(
+            manifest,
+            "{}  ./{file}",
+            sha256_hex(file.as_bytes()).unwrap()
+        )
+        .unwrap();
         for tree in ["a", "b"] {
             let path = root.join(tree).join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1087,7 +1087,7 @@ fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
             .find_map(|line| line.strip_suffix("  /work/gcc.sha256"))
             .unwrap();
         let trace = log
-            .replace(digest, &sha(manifest.as_bytes()))
+            .replace(digest, &sha256_hex(manifest.as_bytes()).unwrap())
             .replace('\n', "\r\n");
         fs::write(root.join(format!("{tree}.log")), trace).unwrap();
     }
@@ -1122,5 +1122,49 @@ fn compares_gcc_boot_files_and_binds_them_to_distinct_logs() {
         fs::write(root.join(tree).join("lib64/libstdc++.a"), "changed").unwrap();
         let result = compare("b.log", "b");
         assert!(!result.status.success() && result.stdout.is_empty());
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sha256_hex(bytes: &[u8]) -> Result<String, std::fmt::Error> {
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for byte in Sha256::digest(bytes) {
+        write!(text, "{byte:02x}")?;
+    }
+    Ok(text)
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn full_boot_manifest_matches_both_guest_reports() {
+    let outputs = include_str!("fixtures/boots/full/outputs.sha256");
+    let mut gcc = String::new();
+    for line in outputs.lines() {
+        let (_, path) = line.split_once("  ./").unwrap();
+        if !path.starts_with("rust/") && !path.starts_with("lithra/") {
+            gcc.push_str(line);
+            gcc.push('\n');
+        }
+    }
+    let marker = format!("{}  /work/gcc.sha256", sha256_hex(gcc.as_bytes()).unwrap());
+    let first = include_str!("fixtures/boots/full/first.log");
+    let second = include_str!("fixtures/boots/full/second.log");
+    assert_ne!(first.lines().next(), second.lines().next());
+    for log in [first, second] {
+        assert!(log.lines().any(|line| line == marker));
+        for file in [
+            "usr/bin/tcc",
+            "rust/bin/rustc",
+            "rust/bin/cargo",
+            "lithra/bin/lithra",
+        ] {
+            let suffix = format!("  ./{file}");
+            let digest = outputs
+                .lines()
+                .find_map(|line| line.strip_suffix(&suffix))
+                .unwrap();
+            assert!(log.contains(&format!("{digest}  /out/{file}\n")));
+        }
     }
 }

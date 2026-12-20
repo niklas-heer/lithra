@@ -54,6 +54,14 @@ while IFS= read -r -d '' file; do
     [[ $(stat -c %a -- "$a") == "$(stat -c %a -- "$b")" ]] || fail "Modes differ: $file"
     cmp -- "$a" "$b" >&2
 done <"$work/first.list"
-(cd -- "$2"; xargs -0 sha256sum -- <"$work/first.list") >"$work/manifest"
+if grep -Fq '  /work/gcc.sha256' "$work/first.log" "$work/second.log"; then
+    # The GCC manifest ends just before Rust. Require both guests to have
+    # emitted it, then report each path once (TinyCC is in both inventories).
+    "$here/compare-gcc-boots" "$@" >/dev/null
+    (cd -- "$2"; find . -type f -print0 | sort -z | xargs -0 sha256sum --) >"$work/manifest"
+else
+    # Old logs predate the GCC manifest. Keep their original 81-file format.
+    (cd -- "$2"; xargs -0 sha256sum -- <"$work/first.list") >"$work/manifest"
+fi
 echo "Matched $(wc -l <"$work/manifest") files byte for byte" >&2
 cat "$work/manifest"

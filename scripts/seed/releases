@@ -61,6 +61,11 @@ channel = "stable"
 deny-warnings = false
 rpath = true
 CONFIG
+        # The final driver retained varying ThinLTO suffixes on local symbols.
+        # Keep the symbol table and disable LTO only for the published release.
+        if [[ $version == 1.97.1 ]]; then
+            echo 'lto = "off"' >>"$tree/bootstrap.toml"
+        fi
         (cd "$tree" && python3 x.py build --stage 2 -j "$PARLEVEL") >&2
         stage=$tree/build/$host/stage2
         cargo=$tree/build/$host/stage2-tools-bin/cargo

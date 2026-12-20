@@ -366,13 +366,15 @@ The [older musl guest](../scripts/self-host) has a separate boot process and a d
 
 ### Compare two full Rust builds
 
-Two x86-64 QEMU guests built identical Rust 1.97.1 installations from hex0. I compared all 79 regular files under `/out/rust` directly, including the 218 MiB compiler driver, standard libraries, rustdoc, LLVM tools, Cargo and mrustc. The release Lithra executable and TinyCC also matched. The comparison used the original bytes and checked file permissions.
+Two uninterrupted offline boots built the same 1,979 files from hex0, totaling 967,084,452 bytes. I compared the complete `/out` trees after shutdown. All regular files, paths, permissions and the `modern/bin/cc` symlink matched. That includes all [1,899 files at the GCC stage](#compare-two-gcc-builds), all 79 Rust files and the Lithra executable.
 
-The [first boot](../tests/fixtures/boots/first.log) ran on December 16 and 17, 2026. The [second boot](../tests/fixtures/boots/second.log) ran on December 17 and 18. Each used a fresh work disk, its own kernel boot ID and no network or shared directories. Neither guest had a compiler checkpoint. Both built and tested eight Rust releases before building Lithra.
+The [first guest](../tests/fixtures/boots/full/first.log) ran on December 19, 2026. The [second guest](../tests/fixtures/boots/full/second.log) ran on December 19 and 20. Each started with a blank work disk, its own boot ID and no compiler checkpoint. Both built and tested eight Rust releases, then built Lithra and evaluated Forge.
 
-I ran both guests on the same physical host. For the second boot, I used the [successor builder](#rebuild-the-builder) with the same recipes and project snapshot. The [builder hashes](../tests/fixtures/boots/builder.sha256) matched, including the kernel and initramfs. Both runs trust those starting tools. This test covers the final Rust installation on that machine. It does not establish reproducibility across different CPUs or independently sourced builders.
+I used the original builder filesystem for one guest and its [rebuilt successor](#rebuild-the-builder) for the other. The [starting images and input hashes](../tests/fixtures/boots/full/builder.sha256) matched. Both ran under QEMU with KVM on the same x86-64 host. The comparison covers installed outputs. It excludes disk metadata and temporary build files. Both runs still trust the initial kernel and build tools.
 
-Those earlier runs preceded the [GCC fixes](#compare-two-gcc-builds). I found 27 differences among their intermediate GCC files. For example, GCC 4.7 packed the same C++ objects in a different order. That changed the layout of the GCC 10 executable. The [81-file manifest](../tests/fixtures/boots/outputs.sha256) covers Rust, Lithra and TinyCC. It excludes GCC and the work disks.
+The [initial Rust manifest](../tests/fixtures/boots/outputs.sha256) covered 81 files. I found 27 differences in GCC outside that manifest. After the GCC fixes, another pair matched across both C++ compilers but differed in one Rust library. LLVM gave 61 local symbols in `librustc_driver` different numeric suffixes. The loaded code and data matched.
+
+The [release recipe](../scripts/seed/releases) now disables link-time optimization for Rust 1.97.1. It keeps the compiler's symbol table intact. This changes the toolchain and downstream executable hashes and may affect performance. The setting applies to the compiler build. It leaves downstream Cargo profiles alone.
 
 To repeat the comparison, prepare the same builder and pinned cache as for [one boot](#run-the-whole-compiler-chain-in-one-boot). Start with two unused disk paths. Allow time for both builds to finish. Run the following in Bash with GNU core utilities and `debugfs`.
 
@@ -387,9 +389,15 @@ scripts/compare-rust-boots scratch/first.log scratch/first/out \
     scratch/second.log scratch/second/out >scratch/outputs.sha256
 ```
 
-The [comparison script](../scripts/compare-rust-boots) checks both logs, rejects repeated boot IDs and compares the project hashes. It checks the hashes printed by each guest against its extracted files. It also checks file lists and compares each pair with `cmp`. A successful run writes a sorted SHA-256 manifest. The logs alone cannot verify the bytes of every library.
+The [comparison script](../scripts/compare-rust-boots) checks both logs, rejects repeated boot IDs and compares the project hashes. It checks the hashes printed by each guest against its extracted files and compares each pair of files with `cmp`. If either log contains a GCC manifest hash, both must have one. Two older logs without that hash still produce the earlier 81-file report. Logs alone cannot verify the bytes of every library.
 
-For the recorded snapshot, compare the result with `cmp scratch/outputs.sha256 tests/fixtures/boots/outputs.sha256`. A different checkout can change the project archive and Lithra executable. To check a single extracted tree, run `(cd scratch/first/out && sha256sum -c ../../../tests/fixtures/boots/outputs.sha256)`.
+The [full manifest](../tests/fixtures/boots/full/outputs.sha256) uses the project snapshot from `1c636db` with Morrow 1.4.0. For the recorded inputs, compare the result with `cmp scratch/outputs.sha256 tests/fixtures/boots/full/outputs.sha256`. To verify one extracted tree, run the following command.
+
+```sh
+(cd scratch/first/out && sha256sum -c ../../../tests/fixtures/boots/full/outputs.sha256)
+```
+
+A newer checkout can change the project archive and Lithra executable. I separately built `31f7240` with Morrow 1.5.0 in two offline namespaces using the two saved toolchains. Both CLI builds matched byte for byte with SHA-256 `439069c8a0485129f697ea8b6fd1742956bced84878715521d0e4fdb7c01a061`. Both passed [the CLI comparison](../scripts/check-source-cli).
 
 ## Boot a Rust compiler with no network
 
