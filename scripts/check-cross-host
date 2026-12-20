@@ -1,0 +1,90 @@
+#!/bin/bash
+# Rebuild the static x86-64 Linux toolchain on a second host in seconds.
+set -euo pipefail
+export LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+umask 022
+unset CFLAGS CPPFLAGS LDFLAGS MAKEFLAGS MAKEFILES
+[[ $# -le 1 ]] || { echo 'Usage: scripts/check-cross-host [OFFLINE_CACHE]' >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/lithra.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/cache"
+cache=${1:-$work/cache}
+offline=false
+if [[ $# == 1 ]]; then offline=true; fi
+if ! command -v sha256sum >/dev/null; then
+    sha256sum() { shasum -a 256 "$@"; }
+fi
+source "$here/seed/fetch"
+while read -r hash name url; do
+    case "$name" in
+        tinycc|musl)
+            fetch "$hash" "$name" "$url" >&2
+            mkdir "$work/$name"
+            tar -xzf "$cache/$name" -C "$work/$name" --strip-components=1
+            ;;
+    esac
+done <"$here/seed/sources"
+
+# Match seed/build from the runtime library onward. Only the temporary
+# compiler runs on the host. TinyCC evaluates long double using the host ABI.
+cd "$work"
+work=$PWD
+host=(cc)
+if [[ $(uname -s) == Darwin ]]; then host+=(-arch x86_64); fi
+flags=(-DONE_SOURCE -DTCC_TARGET_X86_64)
+cd tinycc
+cat >config.h <<'HEADER'
+#define CONFIG_TCCDIR "/usr/lib/tcc"
+#define TCC_VERSION "0.9.28rc"
+#define CONFIG_TCC_PREDEFS 0
+HEADER
+"${host[@]}" "${flags[@]}" -DCONFIG_TCC_SEMLOCK=0 tcc.c -o ../cross -lm -ldl
+for f in lib/{libtcc1,stdatomic,builtin,va_list,dsohandle}.c lib/{alloca,atomic}.S; do
+    ../cross -B. -I. -c "$f" -o "${f##*/}.o"
+done
+../cross -ar cr libtcc1.a *.c.o *.S.o
+
+cd ../musl
+mv src/math/x86_64 ../optimized
+mv src/complex ../complex
+sed 's/@PLT//' src/signal/x86_64/sigsetjmp.s >patched
+mv patched src/signal/x86_64/sigsetjmp.s
+cat >../cc <<'WRAPPER'
+#!/bin/sh
+exec ../cross -B../tinycc "$@"
+WRAPPER
+chmod +x ../cc
+CC=../cc ./configure --target=x86_64-linux-musl --prefix=/usr --disable-shared --disable-wrapper >../configure.log || {
+    tail -20 ../configure.log >&2
+    exit 1
+}
+make -s -j4 CC=../cc AR='../cross -ar' RANLIB=true CROSS_COMPILE= lib/libc.a lib/crt1.o lib/crti.o lib/crtn.o >&2
+make -s install-headers DESTDIR=../out >&2
+mkdir -p ../out/usr/lib/tcc ../out/usr/bin
+cp lib/{crt1.o,crti.o,crtn.o,libc.a} ../out/usr/lib/
+cd ../tinycc
+cp -R include libtcc1.a ../out/usr/lib/tcc/
+../cross -B../out/usr/lib/tcc -static -nostdinc -nostdlib -Iinclude -I../out/usr/include \
+    "${flags[@]}" -DCONFIG_TCC_STATIC -DCONFIG_TCC_BCHECK=0 -DCONFIG_TCC_BACKTRACE=0 \
+    -DCONFIG_TCC_SEMLOCK=0 -o ../out/usr/bin/tcc ../out/usr/lib/{crt1.o,crti.o} tcc.c \
+    ../out/usr/lib/{tcc/libtcc1.a,libc.a,tcc/libtcc1.a,crtn.o}
+
+cd ../out
+find ./usr ! -type d ! -type f -print >../unexpected
+if [[ -s ../unexpected ]]; then cat ../unexpected >&2; exit 1; fi
+find ./usr -type f | sort | xargs sha256sum >../usr.sha256
+grep '  \./usr/' "$here/../tests/fixtures/boots/full/outputs.sha256" >../expected
+diff -u ../expected ../usr.sha256
+if [[ $(uname -sm) == 'Linux x86_64' ]]; then
+    cat >../hello.c <<'C'
+#include <stdio.h>
+int main(void) { printf("Lithra %d\n", 4 * 7); return 0; }
+C
+    usr/bin/tcc -Busr/lib/tcc -static -nostdlib -nostdinc -Iusr/lib/tcc/include -Iusr/include \
+        -o ../hello usr/lib/{crt1.o,crti.o} ../hello.c usr/lib/{tcc/libtcc1.a,libc.a,tcc/libtcc1.a,crtn.o}
+    [[ $(../hello) == 'Lithra 28' ]]
+fi
+sha256sum usr/bin/tcc usr/lib/libc.a
+(cd .. && sha256sum usr.sha256)
+echo "Matched $(awk 'END {print NR}' ../usr.sha256) files from the full bootstrap on $(uname -sm)"
