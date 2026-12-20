@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/sed/sed-4.9.tar.gz",
+        sha256: "sha256-0UeKGPAzpzrBaCKQH2Uz0wtr5WG8vORv/Xq86TYCKC4=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(name: "sed", version: "4.9", build: lithra.Build::Configure(source))
+}

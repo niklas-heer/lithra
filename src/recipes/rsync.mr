@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://download.samba.org/pub/rsync/src/rsync-3.4.1.tar.gz",
+        sha256: "sha256-KSS8s6Hti1UfwQH3QLnw/gogKxFQJ2R89phQ1l/YjFI=",
+        configure: ["--disable-xxhash", "--disable-zstd", "--disable-lz4", "--disable-md2man"],
+    )
+    lithra.Package(name: "rsync", version: "3.4.1", build: lithra.Build::Configure(source))
+}

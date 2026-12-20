@@ -1,0 +1,9 @@
+pub record Task {
+    name: String,
+    command: List<String>,
+}
+
+pub record Dev {
+    packages: List<String>,
+    tasks: List<Task> = [],
+}

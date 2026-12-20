@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/tar/tar-1.35.tar.gz",
+        sha256: "sha256-FNVeMgY+qVJuBX+/Nfyr1TN452l4fv95GcN1WwLStX4=",
+        configure: ["--disable-nls", "--disable-acl"],
+    )
+    lithra.Package(name: "tar", version: "1.35", build: lithra.Build::Configure(source))
+}

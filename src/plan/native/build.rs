@@ -104,6 +104,12 @@ impl Store {
             Build::Configure(s) => {
                 let staged = work.join("dest");
                 let mut configure = Command::new("./configure");
+                let prefix = if s.fixed_prefix {
+                    configure.env("CFLAGS", "-O2 -g0");
+                    Path::new("/usr")
+                } else {
+                    prefix
+                };
                 configure
                     .args(&s.configure)
                     .args(["--disable-shared", "--enable-static"])

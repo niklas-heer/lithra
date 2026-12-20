@@ -6,6 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use lithra::{Plan, Store};
 
 mod boot;
+mod dev;
 mod machine;
 mod os;
 
@@ -38,6 +39,24 @@ enum Action {
         /// New directory for vmlinuz and initramfs.gz.
         #[arg(short, long)]
         output: PathBuf,
+    },
+    /// Run native project tools or tasks from dev.mr without activating a profile.
+    Dev(dev::Development),
+    /// Record every native source, dependency and output hash as JSON.
+    Receipt {
+        #[command(flatten)]
+        request: Request,
+        #[command(flatten)]
+        cache: Cache,
+    },
+    /// Check a native build receipt against local files offline.
+    Verify {
+        receipt: PathBuf,
+        #[arg(long, default_value = ".lithra")]
+        store: PathBuf,
+        /// Run trusted build scripts again in a fresh store using cached sources.
+        #[arg(long)]
+        rebuild: bool,
     },
     /// List bundled packages and their build methods.
     List,
@@ -119,6 +138,18 @@ struct Cache {
 }
 
 impl Cache {
+    fn receipt(&self, plan: Plan) -> Result<(), String> {
+        let receipt = self
+            .open()?
+            .receipt(plan, None)
+            .map_err(|e| e.to_string())?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&receipt).map_err(|e| e.to_string())?
+        );
+        Ok(())
+    }
+
     fn open(&self) -> Result<Store, String> {
         Store::open(&self.store, self.offline).map_err(|e| e.to_string())
     }
@@ -297,6 +328,13 @@ fn run(action: Action) -> Result<(), String> {
             }
             .map_err(|e| e.to_string())?;
         }
+        Action::Dev(args) => args.run().map_err(|e| e.to_string())?,
+        Action::Receipt { request, cache } => cache.receipt(request.resolve()?)?,
+        Action::Verify {
+            receipt,
+            store,
+            rebuild,
+        } => dev::verify(&receipt, &store, rebuild).map_err(|e| e.to_string())?,
         Action::List => println!("{}", lithra::catalog()?),
         Action::Plan { request, tree } => {
             let plan = request.resolve()?;

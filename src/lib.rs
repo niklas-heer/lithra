@@ -24,4 +24,4 @@ mod tests {
 }
 
 mod plan;
-pub use plan::{Plan, Store, capsule, catalog, os};
+pub use plan::{Dev, Plan, Receipt, Store, capsule, catalog, os};

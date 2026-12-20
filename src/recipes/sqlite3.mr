@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://www.sqlite.org/2025/sqlite-autoconf-3500400.tar.gz",
+        sha256: "sha256-o9tYehuS7l3awvZrPttBsm+chnJ1eC1Gw6CIl31qWxg=",
+        configure: ["--disable-readline"],
+    )
+    lithra.Package(name: "sqlite3", version: "3.50.4", build: lithra.Build::Configure(source))
+}

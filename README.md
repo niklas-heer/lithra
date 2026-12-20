@@ -5,6 +5,36 @@ Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux 
 
 [Try the interactive demo](https://lithra.nheer.io/#demo) to see Ember build Nova, compare two miniature copies of Ember byte for byte and explore the inputs to Forge.
 
+## Run a project task from one file
+
+Put the [Lithra CLI](#build-tools-from-source) on your PATH. In an empty directory, try a project that builds jq and runs it against a JSON expression. The first run needs a C toolchain, Make, pkg-config and internet access.
+
+```sh
+lithra dev --init
+lithra dev --plan
+lithra dev --task hello
+# { "message": "Hello from Lithra" }
+```
+
+Edit [dev.mr](examples/dev.mr) to choose packages and name tasks. The preview resolves the recipes without downloading or building anything. Run `lithra dev` for a shell or `lithra dev -- jq --version` for one command. A task passes its arguments directly to the program. Append more arguments after `--`.
+
+Lithra puts the selected tools first on PATH and sets `LITHRA_ROOT` to their store directory. Commands inherit your working directory, environment and remaining host tools. They run with your permissions. Use `lithra os dev` below for an isolated Linux environment.
+
+### Check the exact tools a project used
+
+```sh
+lithra dev --receipt > dev.json
+lithra verify dev.json
+lithra dev --locked dev.json --task hello
+lithra verify dev.json --rebuild
+```
+
+The receipt records the host OS and architecture, evaluated tasks, package graph, source URLs, SHA-256 pins and BLAKE3 hashes of every output tree. For a single package, use `lithra receipt jq > jq.json`.
+
+`verify` reads local archives and outputs offline. It runs no build scripts. A locked launch also checks the current project and recipes against the receipt before starting the command. Missing inputs or changed tasks stop the launch. The command itself still has normal host access.
+
+Only use `--rebuild` with trusted receipts and sources. It executes the recorded builds in a fresh temporary store using cached archives. It compares all outputs and reports the first package that differs. Host compilers, system libraries, Cargo and Go caches can still affect builds. Receipts are unsigned. Get the reference copy from someone you trust.
+
 ## Run a development shell and a bootable system from one lock
 
 [Studio](examples/studio.mr) uses the same packages for a local shell and a Linux guest. Set up the [host build tools](#build-and-boot-the-source-system) and put the CLI on your PATH. Start in an empty directory.
@@ -286,6 +316,14 @@ lithra install toolbox
 # oniguruma
 ```
 
+You can also select Bash, GNU Awk, grep, gzip, GNU Make, rsync, sed, SQLite and GNU tar in a native project. Use these names in `dev.mr` or with `lithra install`.
+
+```morrow
+packages: ["bash", "gawk", "grep", "gzip", "make", "rsync", "sed", "sqlite3", "tar"],
+```
+
+These recipes use host build tools. Some need additional development libraries. The tar recipe disables ACL support. The rsync recipe omits xxHash, zstd and LZ4.
+
 ## Change one option and roll back
 
 Preview the effect of removing regular expressions from [jq](src/recipes/jq.mr).
@@ -343,6 +381,8 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 | [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
 | [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
 | [Toolkit](src/recipes/toolbox.mr) | Combines executables and manual pages from direct inputs and rejects file collisions |
+
+The jq and Oniguruma recipes set `fixed_prefix: true`. Their configure scripts see `/usr` and compile without debug paths. Make installs into a private staging directory. This keeps local store paths out of the starter project's binaries and metadata. Leave the default off for tools that need their actual store path at runtime.
 
 Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JSON` to edit several inputs. Each package has one configuration per plan. The root also accepts `--options '{"json":false}'` in place of its own `--set` arguments. Use `diff --from-options` or `diff --from-recipes` to change the baseline.
 

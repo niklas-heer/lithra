@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(
+        packages: ["jq"],
+        tasks: [
+            lithra.Task(name: "hello", command: ["jq", "-n", "{message: \"Hello from Lithra\"}"]),
+        ],
+    )
+}

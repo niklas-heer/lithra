@@ -34,6 +34,8 @@ struct Source {
     url: String,
     sha256: String,
     configure: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fixed_prefix: bool,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -111,7 +113,7 @@ struct Package {
 }
 
 /// A closed, dependency-ordered set of recipe outputs for one installation.
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     format: u32,
@@ -224,15 +226,24 @@ fn valid_name(name: &str) -> bool {
 }
 
 const CATALOG: &[(&str, &str)] = &[
+    ("bash", include_str!("recipes/bash.mr")),
     ("bat", include_str!("recipes/bat.mr")),
     ("fd", include_str!("recipes/fd.mr")),
     ("forge", include_str!("recipes/forge.mr")),
     ("fzf", include_str!("recipes/fzf.mr")),
+    ("gawk", include_str!("recipes/gawk.mr")),
+    ("grep", include_str!("recipes/grep.mr")),
+    ("gzip", include_str!("recipes/gzip.mr")),
     ("jq", include_str!("recipes/jq.mr")),
+    ("make", include_str!("recipes/make.mr")),
     ("oniguruma", include_str!("recipes/oniguruma.mr")),
     ("pcre2", include_str!("recipes/pcre2.mr")),
     ("ripgrep", include_str!("recipes/ripgrep.mr")),
+    ("rsync", include_str!("recipes/rsync.mr")),
+    ("sed", include_str!("recipes/sed.mr")),
+    ("sqlite3", include_str!("recipes/sqlite3.mr")),
     ("system", include_str!("recipes/system.mr")),
+    ("tar", include_str!("recipes/tar.mr")),
     ("toolbox", include_str!("recipes/toolbox.mr")),
 ];
 
@@ -342,9 +353,11 @@ impl Package {
     }
 }
 
+mod dev;
+pub use dev::Dev;
 mod native;
-pub use native::Store;
 pub use native::os;
+pub use native::{Receipt, Store};
 
 mod forge;
 use forge::Forge;

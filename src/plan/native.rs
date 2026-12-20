@@ -14,8 +14,10 @@ use std::{
 mod archive;
 mod build;
 pub mod os;
+mod receipt;
 pub(in crate::plan) use archive::checksum;
 use archive::verify_entries;
+pub use receipt::Receipt;
 
 const FILE_HASH_BUF_LEN: usize = 64 * 1024;
 
@@ -72,7 +74,7 @@ impl Plan {
         }
     }
 
-    fn validate(&self) -> io::Result<()> {
+    pub(super) fn validate(&self) -> io::Result<()> {
         if self.format != 1 || self.packages.is_empty() || self.packages.len() > MAX_PACKAGES {
             return Err(Error::other("invalid plan format or package count"));
         }
@@ -143,6 +145,18 @@ impl Store {
     /// # Errors
     /// Fails for invalid plans, failed builds and damaged caches.
     pub fn realize(&self, plan: &Plan) -> io::Result<PathBuf> {
+        let mut outputs = self.outputs(plan, true)?;
+        outputs
+            .remove(plan.root.as_str())
+            .map(|(out, _)| out)
+            .ok_or_else(|| Error::other("missing root"))
+    }
+
+    fn outputs<'a>(
+        &self,
+        plan: &'a Plan,
+        build: bool,
+    ) -> io::Result<BTreeMap<&'a str, (PathBuf, String)>> {
         plan.validate()?;
         let mut outputs: BTreeMap<&str, (PathBuf, String)> = BTreeMap::new();
         let mut pending: Vec<PendingReuse<'_>> = Vec::new();
@@ -195,6 +209,9 @@ impl Store {
                 outputs.insert(&pkg.name, (out, digest));
             } else {
                 Self::flush_pending(&mut pending)?;
+                if !build {
+                    return Err(Error::other(format!("missing cached package {}", pkg.name)));
+                }
                 eprintln!("  build  {} {}", pkg.name, pkg.version);
                 let work = tempfile::tempdir_in(&self.root)?;
                 let stage = work.path().join("entry");
@@ -212,10 +229,7 @@ impl Store {
             }
         }
         Self::flush_pending(&mut pending)?;
-        outputs
-            .remove(plan.root.as_str())
-            .map(|(out, _)| out)
-            .ok_or_else(|| Error::other("missing root"))
+        Ok(outputs)
     }
 
     fn flush_pending(pending: &mut Vec<PendingReuse<'_>>) -> io::Result<()> {

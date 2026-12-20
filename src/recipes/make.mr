@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz",
+        sha256: "sha256-3Rb7HWe/q3mnL16DkHNcSePo5wtJRaFasfgd23hlj7M=",
+        configure: ["--disable-nls", "--without-guile"],
+    )
+    lithra.Package(name: "make", version: "4.4.1", build: lithra.Build::Configure(source))
+}

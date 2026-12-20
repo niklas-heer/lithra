@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/bash/bash-5.3.tar.gz",
+        sha256: "sha256-DVzYaWX4aaJs9k9Lcb57lvkKO6iz104n6OnZ1VUPMbo=",
+        configure: ["--disable-nls", "--without-bash-malloc"],
+    )
+    lithra.Package(name: "bash", version: "5.3", build: lithra.Build::Configure(source))
+}

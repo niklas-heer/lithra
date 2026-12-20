@@ -3,6 +3,8 @@ pub record Source {
     url: String,
     sha256: String,
     configure: List<String> = [],
+    /// Stage a static build under a fixed /usr prefix without debug paths.
+    fixed_prefix: Bool = false,
 }
 
 pub record Crate {

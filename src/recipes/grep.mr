@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/grep/grep-3.12.tar.gz",
+        sha256: "sha256-ut2lRt/Eudl+mS4sNfO1x/IFIv/L4vAboenNy+dkTNw=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(name: "grep", version: "3.12", build: lithra.Build::Configure(source))
+}

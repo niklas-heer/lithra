@@ -321,3 +321,102 @@ fn refuses_writes_through_an_active_link() {
     .unwrap();
     p.ok(INSTALL).unwrap();
 }
+
+#[test]
+fn dev_tasks_receipts_and_rebuilds_are_offline_and_do_not_activate() {
+    let p = Project::new().unwrap();
+    p.ok(&["dev", "--init"]).unwrap();
+    p.fails(&["dev", "--init"], "exists").unwrap();
+    let preview = p.ok(&["dev", "--plan"]).unwrap();
+    assert!(String::from_utf8_lossy(&preview.stdout).contains("task  hello"));
+
+    let recipe = r#"import lithra
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(packages: ["archive"], tasks: [
+        lithra.Task(name: "check", command: ["demo"]),
+    ])
+}"#;
+    fs::write(p.path("dev.mr"), recipe).unwrap();
+    let dev = ["dev", "--offline", "--recipes", "."];
+    let record = p.ok(&[&dev[..], &["--receipt"]].concat()).unwrap().stdout;
+    fs::write(p.path("dev.json"), &record).unwrap();
+    let standalone = p
+        .ok(&["receipt", "archive", "--offline", "--recipes", "."])
+        .unwrap();
+    fs::write(p.path("archive.json"), standalone.stdout).unwrap();
+    p.ok(&["verify", "archive.json"]).unwrap();
+    p.fails(
+        &[&dev[..], &["--locked", "archive.json", "--task", "check"]].concat(),
+        "differs from receipt",
+    )
+    .unwrap();
+    let run = [&dev[..], &["--locked", "dev.json", "--task", "check"]].concat();
+    assert_eq!(p.ok(&run).unwrap().stdout, b"--disable-doc\n");
+    p.ok(&["verify", "dev.json"]).unwrap();
+    p.ok(&["verify", "dev.json", "--rebuild"]).unwrap();
+    assert!(!p.path("result").is_symlink());
+    assert_eq!(
+        p.ok(&[&dev[..], &["--receipt"]].concat()).unwrap().stdout,
+        record
+    );
+
+    fs::write(p.path("dev.mr"), recipe.replace("\"demo\"", "\"false\"")).unwrap();
+    p.fails(&run, "differs from receipt").unwrap();
+    fs::write(p.path("dev.mr"), recipe).unwrap();
+    let mut altered: serde_json::Value = serde_json::from_slice(&record).unwrap();
+    altered["outputs"]["archive"] = "tampered".into();
+    fs::write(p.path("broken.json"), altered.to_string()).unwrap();
+    p.fails(&["verify", "broken.json"], "mismatch for archive")
+        .unwrap();
+
+    // A locked launch must never fall back to executing a build script.
+    fs::rename(p.path(".lithra/store"), p.path("saved-store")).unwrap();
+    p.fails(&run, "missing cached package archive").unwrap();
+    p.fails(&["verify", "dev.json"], "missing cached package archive")
+        .unwrap();
+    p.ok(&["verify", "dev.json", "--rebuild"]).unwrap();
+    assert_eq!(fs::read_dir(p.path(".lithra/store")).unwrap().count(), 0);
+
+    let archive = fs::read_dir(p.path(".lithra/downloads"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::write(archive, b"tampered").unwrap();
+    p.fails(&run, "source hash mismatch").unwrap();
+    p.fails(&["verify", "dev.json", "--rebuild"], "source hash mismatch")
+        .unwrap();
+}
+
+#[test]
+fn new_native_tools_resolve_together_without_building_an_os() {
+    let p = Project::new().unwrap();
+    let tools = [
+        "bash", "gawk", "grep", "gzip", "make", "rsync", "sed", "sqlite3", "tar",
+    ];
+    let file = p.path("dev.mr");
+    let recipe = include_str!("../examples/dev.mr").replacen(
+        "[\"jq\"]",
+        &serde_json::to_string(&tools).unwrap(),
+        1,
+    );
+    fs::write(&file, &recipe).unwrap();
+    let plan = String::from_utf8(p.ok(&["dev", "--plan"]).unwrap().stdout).unwrap();
+    for name in tools {
+        assert!(plan.contains(&format!(" {name} ")));
+    }
+    assert!(!plan.contains("forge"));
+    for (packages, reason) in [
+        ("[\"system\"]", "native packages"),
+        ("[\"jq\",\"jq\"]", "duplicate package"),
+        ("[]", "empty toolkit"),
+    ] {
+        fs::write(
+            &file,
+            include_str!("../examples/dev.mr").replacen("[\"jq\"]", packages, 1),
+        )
+        .unwrap();
+        p.fails(&["dev", "--plan"], reason).unwrap();
+    }
+}

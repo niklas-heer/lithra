@@ -1,0 +1,9 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/gzip/gzip-1.14.tar.gz",
+        sha256: "sha256-YT1upE8SSNc3DHzN7uDdABegnmw53olLPG8D+YEZHGs=",
+    )
+    lithra.Package(name: "gzip", version: "1.14", build: lithra.Build::Configure(source))
+}

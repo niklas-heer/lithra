@@ -1,0 +1,10 @@
+import lithra
+
+pub pure fn package() -> lithra.Package {
+    let source = lithra.Source(
+        url: "https://ftp.fau.de/gnu/gawk/gawk-5.3.2.tar.gz",
+        sha256: "sha256-hjmhqI+0EaG+AmY3OdA+kCptMTtcb+Ak0L/rM0GhmhE=",
+        configure: ["--disable-nls", "--disable-extensions"],
+    )
+    lithra.Package(name: "gawk", version: "5.3.2", build: lithra.Build::Configure(source))
+}
