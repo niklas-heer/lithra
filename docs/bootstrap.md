@@ -116,6 +116,35 @@ The result is a compiler-free build environment. The default boot runs the TinyC
 
 To repeat the isolation test, run `scripts/check-initial ./lithra sources --rust-builder`. The script uses host tools for setup and comparison. It gives the CLI read-only access to the seed, sources and selected project paths, then boots the result with QEMU.
 
+### Compare two Rust machines
+
+On December 20, 2026, the [TinyCC build](../tests/fixtures/boots/rust-builder/repeated/from-tinycc.log) and [hex0 build](../tests/fixtures/boots/rust-builder/repeated/from-hex0.log) produced [identical boot files](../tests/fixtures/boots/rust-builder/repeated/machine.sha256). All 10,713 regular files in the root and all three boot files matched byte for byte. The 489 symlink targets and all modes matched too.
+
+I ran both builds concurrently in separate empty directories on one x86-64 Linux host. They used the same static CLI and 39 read-only source archives. I gave them separate copies of the same project with different permissions on `examples/studio.lock` (`0600` and `0644`). Both archives stored it as `0644`. The builds took 73 minutes 45 seconds and 74 minutes 37 seconds, respectively.
+
+Both machines booted in QEMU without a disk or network and rebuilt TinyCC from hex0. With a read-only disk containing GCC, mrustc and the Rust standard library, each guest compiled and ran C++ and Rust programs. The Rust program printed `Lithra 28`.
+
+I then used [scripts/rebuild](../scripts/rebuild) with each machine, the same source-built Rust 1.97.1 toolchain and 151 locked crates. The two static Lithra executables matched byte for byte. The logs include the boot output and CLI hashes. These runs did not rebuild the Rust release compilers or test different hosts.
+
+To repeat the machine comparison, use a static CLI, a trusted checkout and a populated cache. The script runs the two builds in sequence on x86-64 Linux.
+
+```sh
+scripts/check-initial ./lithra sources --reproduce-rust-builder
+```
+
+The script verifies the initial TinyCC seed and mounts it read-only for the first build. The second build starts from hex0 in an empty directory. It cannot see the seed or the first machine. The script compares both results, boots each in QEMU without disks or networking, then removes its temporary files.
+
+To keep the outputs, build one machine with `--from-tinycc` as shown above. Omit that argument for the second build and choose a different output directory.
+
+```sh
+lithra bootstrap --through rust-builder --project . --cache sources --offline -o from-hex0
+scripts/compare-rust-machines rust-builder from-hex0 > matched.sha256
+```
+
+The [comparison script](../scripts/compare-rust-machines) checks every file byte for byte, including the compressed initramfs. It also checks paths, types, permissions and symlink targets. It rejects regular files shared between the two machines and ignores host ownership and modification times on unpacked files. On success it prints six hashes for the boot files, project archive and input lists.
+
+Lithra copies project files with mode `0644` or `0755` according to the owner execute bit that Git tracks. It leaves the checkout untouched. This keeps local read and write permissions out of the project archive. Changing the source, lockfile or recipes can still change the image.
+
 ### Compile a Rust program from source
 
 To test the machine without building LLVM or the release compilers, add the pinned mrustc and Rust 1.90 source archives. The first command uses host utilities for the download. The second runs offline with the machine's own tools.
@@ -135,7 +164,7 @@ The [complete build and diskless boot](../tests/fixtures/boots/rust-builder/buil
 
 I booted the published machine again with the prototype's GCC, mrustc and standard library on a read-only test disk. I used the host's `mke2fs` to prepare that disk. The guest [compiled and ran C++ and Rust programs](../tests/fixtures/boots/rust-builder/rust-vm.log) without a network. The Rust program printed `Lithra 28`.
 
-In a separate offline check, the machine [rebuilt the static CLI](../tests/fixtures/boots/rust-builder/cli.log) with 151 locked crates and the existing [source-built Rust 1.97.1 toolchain](#compare-two-full-rust-builds). That CLI reproduced all 234 seed files. I did not repeat the full rustc release chain or compare two Rust machine images.
+In a separate offline check, the machine [rebuilt the static CLI](../tests/fixtures/boots/rust-builder/cli.log) with 151 locked crates and the existing [source-built Rust 1.97.1 toolchain](#compare-two-full-rust-builds). That CLI reproduced all 234 seed files. See [the full Rust builds](#compare-two-full-rust-builds) for the separate compiler comparison.
 
 ### Rebuild with a Rust machine
 

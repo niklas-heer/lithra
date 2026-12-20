@@ -1,6 +1,6 @@
 //! Move from the static musl checkpoint to a compiler-free glibc machine.
 use super::super::{BootstrapSource, CWD, RenameFlags, Store, parent, renameat_with};
-use super::{Error, Path, Tree, copy_tree, fs, inputs, io};
+use super::{Error, Input, Path, Tree, fs, inputs, io};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::process::Stdio;
 
@@ -12,13 +12,13 @@ fn snapshot(project: &Path, work: &Path) -> io::Result<()> {
         if !fs::symlink_metadata(&path).is_ok_and(|m| m.is_file()) {
             return Err(Error::other(format!("missing project file {file}")));
         }
-        fs::copy(path, source.join(file))?;
+        Input::Project.copy_file(&path, &source.join(file))?;
     }
     for name in ["src", "benches", "examples"] {
-        copy_tree(&project.join(name), &source.join(name), false)?;
+        Input::Project.copy_tree(&project.join(name), &source.join(name))?;
     }
     let recipe = work.join("root/recipe");
-    copy_tree(&project.join("scripts/seed"), &recipe, false)?;
+    Input::Project.copy_tree(&project.join("scripts/seed"), &recipe)?;
     fs::copy(
         source.join("src/plan/forge/bootstrap"),
         recipe.join("root/bootstrap"),
@@ -225,5 +225,30 @@ impl Tree<'_> {
             fs::remove_dir(root.join("compiler"))?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_modes_depend_only_on_the_git_executable_bit() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("checkout");
+        let copy = temp.path().join("snapshot");
+        fs::create_dir(&source).unwrap();
+        let files = [("lock", 0o600, 0o644), ("script", 0o775, 0o755)];
+        for (name, mode, _) in files {
+            fs::write(source.join(name), name).unwrap();
+            fs::set_permissions(source.join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        Input::Project.copy_tree(&source, &copy).unwrap();
+        for (name, mode, expected) in files {
+            for (dir, bits) in [(&source, mode), (&copy, expected)] {
+                let permissions = fs::metadata(dir.join(name)).unwrap().permissions();
+                assert_eq!(permissions.mode() & 0o777, bits);
+            }
+        }
     }
 }

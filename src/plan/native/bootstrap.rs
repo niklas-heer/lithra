@@ -376,7 +376,7 @@ impl Store {
             ));
         }
         if let TinyCc(dir) = source {
-            builder::copy_tree(&dir.join("usr"), &work.path().join("out/usr"), false)?;
+            builder::Input::Seed.copy_tree(&dir.join("usr"), &work.path().join("out/usr"))?;
             tree.verify_output()?;
             tree.test()?;
         }

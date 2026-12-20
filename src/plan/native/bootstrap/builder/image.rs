@@ -64,7 +64,7 @@ impl Tree<'_> {
         let root = self.0.join("out");
         fs::create_dir(&root)?;
         for dir in ["bin", "usr", "g4", "compiler"] {
-            super::copy_tree(&src.join(dir), &root.join(dir), true)?;
+            super::Input::Checkpoint.copy_tree(&src.join(dir), &root.join(dir))?;
         }
         for dir in [
             "work", "dev", "proc", "sys", "tmp", "etc", "build", "sources",

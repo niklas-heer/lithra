@@ -2,10 +2,17 @@
 # Host tools prepare and compare the fixture outside the empty build root.
 set -euo pipefail
 export LC_ALL=C
-if [[ $# != 2 && ! ( $# == 3 && ( $3 == --builder || $3 == --rust-builder ) ) ]]; then
-    echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE [--builder|--rust-builder]' >&2
+usage() {
+    echo 'Usage: scripts/check-initial STATIC_CLI OFFLINE_CACHE [--builder|--rust-builder|--reproduce-rust-builder]' >&2
     exit 2
-fi
+}
+[[ $# == 2 || $# == 3 ]] || usage
+case ${3-} in
+    '') [[ $# == 2 ]] || usage ;;
+    --builder) stage=builder ;;
+    --rust-builder|--reproduce-rust-builder) stage=rust-builder ;;
+    *) usage ;;
+esac
 cli=$(realpath -e "$1")
 repo=$(cd "$(dirname "$0")/.." && pwd)
 mkdir -p "$repo/scratch"
@@ -14,10 +21,11 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/cache" "$work/out"
 cp "$2"/{alt,tinycc,musl} "$work/cache/"
 seed=()
+mounts=()
 bootstrap() {
     env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 \
         --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$cli" /lithra \
-        --ro-bind "$work/cache" /sources "${seed[@]}" --bind "$work/out" /out \
+        --ro-bind "$work/cache" /sources "${seed[@]}" "${mounts[@]}" --bind "$work/out" /out \
         --setenv PATH /missing -- /lithra bootstrap --offline --cache /sources "$@"
 }
 bootstrap -o /out/seed
@@ -26,21 +34,30 @@ grep '  \./usr/' "$repo/tests/fixtures/boots/full/outputs.sha256" >"$work/expect
 diff -u "$work/expected" "$work/actual"
 echo 'Initial bootstrap matches the full bootstrap manifest.'
 if [[ $# == 3 ]]; then
-    while read -r stage hash name url; do
+    while read -r _stage hash name url; do
         cp "$2/$name" "$work/cache/$name"
     done <"$repo/src/plan/native/bootstrap/builder/sources"
     mv "$work/out/seed" "$work/seed"
     seed=(--ro-bind "$work/seed" /seed)
     project=()
-    if [[ $3 == --rust-builder ]]; then
+    if [[ $stage == rust-builder ]]; then
         while read -r hash name url; do
             cp "$2/$name" "$work/cache/$name"
         done <"$repo/src/plan/native/bootstrap/builder/rust-sources"
         for path in Cargo.lock Cargo.toml LICENSE src benches examples scripts/seed; do
-            seed+=(--ro-bind "$repo/$path" "/project/$path")
+            mounts+=(--ro-bind "$repo/$path" "/project/$path")
         done
         project=(--project /project)
     fi
-    bootstrap --from-tinycc /seed --through "${3#--}" "${project[@]}" -o /out/machine
+    machine=(--through "$stage" "${project[@]}" -o /out/machine)
+    bootstrap --from-tinycc /seed "${machine[@]}"
+    if [[ $3 == --reproduce-rust-builder ]]; then
+        # Start again at hex0 with neither the saved seed nor the first machine mounted.
+        mv "$work/out/machine" "$work/first"
+        seed=()
+        bootstrap "${machine[@]}"
+        "$repo/scripts/compare-rust-machines" "$work/first" "$work/out/machine"
+        "$repo/scripts/boot-builder" "$work/first"
+    fi
     "$repo/scripts/boot-builder" "$work/out/machine"
 fi

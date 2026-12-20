@@ -979,6 +979,95 @@ fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
 
 #[test]
 #[cfg(target_os = "linux")]
+fn compares_rust_machine_images_and_unpacked_roots() {
+    use std::fmt::Write as _;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let manifest = include_str!("fixtures/boots/rust-builder/repeated/machine.sha256");
+    let paths = manifest
+        .lines()
+        .map(|line| line.split_once("  ").unwrap().1);
+    for name in ["a", "b"] {
+        let machine = root.join(name);
+        for file in paths.clone().chain([
+            "root/recipe/root/config",
+            "root/recipe/rust",
+            "root/init",
+            "root/usr/bin/cmake",
+            "root/usr/bin/ninja",
+            "root/usr/lib/extra\nfile",
+        ]) {
+            let path = machine.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "abc").unwrap();
+        }
+        symlink("work/src", machine.join("root/build")).unwrap();
+    }
+    let compare = |second: &str| {
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-rust-machines"
+        ))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .current_dir(root)
+        .args(["a", second])
+        .output()
+        .unwrap()
+    };
+    let matched = compare("b");
+    assert!(
+        matched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&matched.stderr)
+    );
+    let mut expected = String::new();
+    for path in paths {
+        writeln!(expected, "{}  {path}", sha256_hex(b"abc").unwrap()).unwrap();
+    }
+    assert_eq!(matched.stdout, expected.as_bytes());
+    assert!(!compare("a").status.success());
+    let reject = || {
+        let result = compare("b");
+        assert!(!result.status.success() && result.stdout.is_empty());
+    };
+    for file in ["boot/initramfs.gz", "root/usr/lib/extra\nfile"] {
+        let path = root.join("b").join(file);
+        fs::write(&path, "abd").unwrap();
+        reject();
+        fs::write(path, "abc").unwrap();
+    }
+    let extra = root.join("b/root/extra");
+    fs::create_dir(&extra).unwrap();
+    reject();
+    fs::remove_dir(&extra).unwrap();
+    let socket = std::os::unix::net::UnixListener::bind(&extra).unwrap();
+    let other = std::os::unix::net::UnixListener::bind(root.join("a/root/extra")).unwrap();
+    reject();
+    drop((socket, other));
+    fs::remove_file(extra).unwrap();
+    fs::remove_file(root.join("a/root/extra")).unwrap();
+    let init = root.join("b/root/init");
+    let mode = init.metadata().unwrap().permissions();
+    fs::set_permissions(&init, fs::Permissions::from_mode(0o755)).unwrap();
+    reject();
+    fs::set_permissions(&init, mode).unwrap();
+    let link = root.join("b/root/build");
+    fs::remove_file(&link).unwrap();
+    reject();
+    symlink("work/out", &link).unwrap();
+    reject();
+    fs::remove_file(&link).unwrap();
+    symlink("work/src", link).unwrap();
+    assert!(compare("b").status.success());
+    fs::remove_file(&init).unwrap();
+    fs::hard_link(root.join("a/root/init"), init).unwrap();
+    reject();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
 fn compares_complete_rust_boot_outputs_and_rejects_reuse() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let temp = tempfile::tempdir().unwrap();

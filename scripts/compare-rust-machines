@@ -1,0 +1,37 @@
+#!/bin/bash
+# Compare two trusted, unpacked --through rust-builder outputs on Linux.
+set -euo pipefail
+export LC_ALL=C
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 2 ]] || fail 'Usage: scripts/compare-rust-machines MACHINE_A MACHINE_B'
+work=$(mktemp -d)
+work=$(realpath "$work")
+trap 'rm -rf "$work"' EXIT
+files=(boot/{config,vmlinuz,initramfs.gz} root/recipe/{project.tar,project.crates,sources})
+
+inspect() (
+    local label=$1
+    cd -- "$2"
+    for dir in boot root root/recipe root/recipe/root root/usr root/usr/bin; do
+        [[ -d $dir && ! -L $dir ]] || fail "$label: expected directory $dir"
+    done
+    for file in "${files[@]}" root/recipe/root/config root/recipe/rust root/init root/usr/bin/{cmake,ninja}; do
+        [[ -f $file && ! -L $file && -s $file ]] || fail "$label: missing or invalid $file"
+    done
+    cmp boot/config root/recipe/root/config >&2
+    # Keep path records unambiguous even for whitespace and embedded newlines.
+    find . -mindepth 1 -printf '%y %m %P\0' | sort -z >"$work/$label.tree"
+    special=$(find . ! -type f ! -type d ! -type l -print -quit)
+    [[ -z $special ]] || fail "$label: unexpected special file $special"
+    find . -type f -printf '%D:%i\n' | sort -u >"$work/$label.inodes"
+)
+
+inspect first "$1"
+inspect second "$2"
+comm -12 "$work/first.inodes" "$work/second.inodes" >"$work/shared"
+[[ ! -s $work/shared ]] || fail 'Machines share regular files'
+cmp -s "$work/first.tree" "$work/second.tree" || fail 'Paths, types or modes differ'
+# GNU diff compares the bytes and symlink targets without opening guest links.
+diff -qr --no-dereference -- "$1" "$2" >&2
+echo "Matched $(grep -zc '^f ' "$work/first.tree") files byte for byte and $(grep -zc '^l ' "$work/first.tree") symlinks." >&2
+(cd -- "$1" && sha256sum -- "${files[@]}")

@@ -6,6 +6,7 @@ use super::{Error, GzDecoder, Path, Tree, archive, checked, fs, io, unpack};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
+    os::unix::fs::PermissionsExt,
     process::Stdio,
 };
 
@@ -66,26 +67,50 @@ pub(super) fn inputs(
     Ok(())
 }
 
-pub(super) fn copy_tree(src: &Path, dest: &Path, links: bool) -> io::Result<()> {
-    if !fs::symlink_metadata(src)?.is_dir() {
-        return Err(Error::other("expected a bootstrap input directory"));
-    }
-    fs::create_dir_all(dest)?;
-    for item in fs::read_dir(src)? {
-        let item = item?;
-        let path = dest.join(item.file_name());
-        let kind = item.file_type()?;
-        if kind.is_dir() {
-            copy_tree(&item.path(), &path, links)?;
-        } else if kind.is_file() {
-            fs::copy(item.path(), path)?;
-        } else if links && kind.is_symlink() {
-            std::os::unix::fs::symlink(fs::read_link(item.path())?, path)?;
-        } else {
-            return Err(Error::other("unexpected file type in bootstrap input"));
+#[derive(Clone, Copy)]
+pub(super) enum Input {
+    Seed,
+    Project,
+    Checkpoint,
+}
+
+impl Input {
+    fn copy_file(self, src: &Path, dest: &Path) -> io::Result<()> {
+        fs::copy(src, dest)?;
+        if matches!(self, Self::Project) {
+            // Git tracks the executable bit, but checkout permissions depend on
+            // the local umask and on how generated files were written.
+            let executable = fs::metadata(dest)?.permissions().mode() & 0o100 != 0;
+            let mode = if executable { 0o755 } else { 0o644 };
+            fs::set_permissions(dest, fs::Permissions::from_mode(mode))?;
         }
+        Ok(())
     }
-    Ok(())
+
+    pub(super) fn copy_tree(self, src: &Path, dest: &Path) -> io::Result<()> {
+        if !fs::symlink_metadata(src)?.is_dir() {
+            return Err(Error::other("expected a bootstrap input directory"));
+        }
+        fs::create_dir_all(dest)?;
+        if matches!(self, Self::Project) {
+            fs::set_permissions(dest, fs::Permissions::from_mode(0o755))?;
+        }
+        for item in fs::read_dir(src)? {
+            let item = item?;
+            let path = dest.join(item.file_name());
+            let kind = item.file_type()?;
+            if kind.is_dir() {
+                self.copy_tree(&item.path(), &path)?;
+            } else if kind.is_file() {
+                self.copy_file(&item.path(), &path)?;
+            } else if matches!(self, Self::Checkpoint) && kind.is_symlink() {
+                std::os::unix::fs::symlink(fs::read_link(item.path())?, path)?;
+            } else {
+                return Err(Error::other("unexpected file type in bootstrap input"));
+            }
+        }
+        Ok(())
+    }
 }
 
 // BusyBox normally needs a shell, sed and Make before it can build a shell,

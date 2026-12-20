@@ -186,6 +186,8 @@ lithra bootstrap --from-tinycc scratch/first --through rust-builder --project . 
 scripts/boot-builder scratch/rust-builder
 ```
 
+On one x86-64 Linux host, [two independent builds](docs/bootstrap.md#compare-two-rust-machines) produced the same Rust build machine byte for byte. One started from TinyCC and the other from hex0. All 10,716 files matched, including the kernel and compressed initramfs.
+
 If you have a checkout and no Lithra binary, use the [script](docs/bootstrap.md#start-without-lithra) to build the first C and C++ compilers and prepare a build machine.
 
 ```sh
