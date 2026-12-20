@@ -1,5 +1,5 @@
 //! Native builders run trusted upstream code, with declared inputs first.
-use super::{Build, Store, file_hash};
+use super::{Build, Sdk, Store, file_hash};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as ID;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use flate2::read::GzDecoder;
@@ -88,6 +88,7 @@ impl Store {
         work: &Path,
         out: &Path,
         prefix: &Path,
+        sdk: Option<&Sdk>,
     ) -> io::Result<()> {
         if let Build::Forge(forge) = build {
             return forge.assemble(self, work, out);
@@ -99,12 +100,17 @@ impl Store {
             return toolkit(inputs, out);
         };
         let archive = File::open(self.fetch(url, hash)?)?;
-        let mut builder = Builder::unpack(archive, work, inputs)?;
+        let mut builder = Builder::unpack(archive, work, inputs, sdk)?;
+        let guest = if sdk.is_some() {
+            Path::new("/work")
+        } else {
+            work
+        };
         match build {
             Build::Configure(s) => {
                 let staged = work.join("dest");
                 let mut configure = Command::new("./configure");
-                let prefix = if s.fixed_prefix {
+                let prefix = if s.fixed_prefix || sdk.is_some() {
                     configure.env("CFLAGS", "-O2 -g0");
                     Path::new("/usr")
                 } else {
@@ -115,13 +121,10 @@ impl Store {
                     .args(["--disable-shared", "--enable-static"])
                     .arg(format!("--prefix={}", prefix.display()));
                 builder.run(&mut configure)?;
-                let jobs = std::thread::available_parallelism()
-                    .map_or(1, usize::from)
-                    .min(8);
-                builder.run(Command::new("make").arg(format!("-j{jobs}")))?;
+                builder.make()?;
                 builder.run(
                     Command::new("make")
-                        .arg(format!("DESTDIR={}", staged.display()))
+                        .arg(format!("DESTDIR={}", guest.join("dest").display()))
                         .arg("install"),
                 )?;
                 fs::rename(
@@ -129,33 +132,7 @@ impl Store {
                     out,
                 )?;
             }
-            Build::Cargo(s) => {
-                let target = work.join("target");
-                let mut cargo = Command::new("cargo");
-                cargo
-                    .args([
-                        "build",
-                        "--locked",
-                        "--release",
-                        "--bin",
-                        &s.binary,
-                        "--target-dir",
-                    ])
-                    .arg(&target)
-                    .env("CARGO_PROFILE_RELEASE_STRIP", "symbols");
-                if !s.features.is_empty() {
-                    cargo.arg("--features").arg(s.features.join(","));
-                }
-                if self.offline {
-                    cargo.arg("--offline");
-                }
-                builder.run(&mut cargo)?;
-                fs::create_dir_all(out.join("bin"))?;
-                fs::copy(
-                    target.join("release").join(&s.binary),
-                    out.join("bin").join(&s.binary),
-                )?;
-            }
+            Build::Cargo(s) => builder.cargo(s, guest, out, self.offline)?,
             Build::Go(s) => {
                 fs::create_dir_all(out.join("bin"))?;
                 let mut go = Command::new("go");
@@ -168,13 +145,18 @@ impl Store {
                     &s.ldflags,
                     "-o",
                 ])
-                .arg(out.join("bin").join(&s.binary))
+                .arg(
+                    guest
+                        .join(out.strip_prefix(work).map_err(Error::other)?)
+                        .join("bin")
+                        .join(&s.binary),
+                )
                 .arg(".")
                 .env("CGO_ENABLED", "0")
                 .env("GOWORK", "off")
-                .env("GOTMPDIR", work)
+                .env("GOTMPDIR", guest)
                 .env("GOTOOLCHAIN", "local");
-                if self.offline {
+                if self.offline && sdk.is_none() {
                     go.env("GOPROXY", "off");
                 }
                 builder.run(&mut go)?;
@@ -187,7 +169,10 @@ impl Store {
     }
 }
 
-struct Builder {
+struct Builder<'a> {
+    sdk: Option<&'a Sdk>,
+    work: &'a Path,
+    inputs: &'a [PathBuf],
     source: PathBuf,
     log: File,
     include: std::ffi::OsString,
@@ -195,8 +180,13 @@ struct Builder {
     pkg_config: std::ffi::OsString,
 }
 
-impl Builder {
-    fn unpack(archive: File, work: &Path, inputs: &[PathBuf]) -> io::Result<Self> {
+impl<'a> Builder<'a> {
+    fn unpack(
+        archive: File,
+        work: &'a Path,
+        inputs: &'a [PathBuf],
+        sdk: Option<&'a Sdk>,
+    ) -> io::Result<Self> {
         let src = work.join("source");
         tar::Archive::new(GzDecoder::new(archive)).unpack(&src)?;
         let dirs = fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
@@ -211,15 +201,70 @@ impl Builder {
             .write(true)
             .read(true)
             .open(work.join("build.log"))?;
-        let paths =
-            |sub: &str| env::join_paths(inputs.iter().map(|p| p.join(sub))).map_err(Error::other);
+        let paths = |sub: &str| {
+            env::join_paths(inputs.iter().enumerate().map(|(i, p)| {
+                if sdk.is_some() {
+                    PathBuf::from(format!("/inputs/{i}/{sub}"))
+                } else {
+                    p.join(sub)
+                }
+            }))
+            .map_err(Error::other)
+        };
         Ok(Self {
+            work,
+            inputs,
+            sdk,
             source: dir.path(),
             log,
             include: paths("include")?,
             lib: paths("lib")?,
             pkg_config: paths("lib/pkgconfig")?,
         })
+    }
+
+    fn cargo(
+        &mut self,
+        s: &crate::plan::Crate,
+        guest: &Path,
+        out: &Path,
+        offline: bool,
+    ) -> io::Result<()> {
+        if self.sdk.is_some() {
+            Sdk::vendor_config(self.work)?;
+        }
+        let mut cargo = Command::new("cargo");
+        cargo
+            .args([
+                "build",
+                "--locked",
+                "--release",
+                "--bin",
+                &s.binary,
+                "--target-dir",
+            ])
+            .arg(guest.join("target"))
+            .env("CARGO_PROFILE_RELEASE_STRIP", "symbols");
+        if !s.features.is_empty() {
+            cargo.arg("--features").arg(s.features.join(","));
+        }
+        if offline || self.sdk.is_some() {
+            cargo.arg("--offline");
+        }
+        self.run(&mut cargo)?;
+        fs::create_dir_all(out.join("bin"))?;
+        fs::copy(
+            self.work.join("target/release").join(&s.binary),
+            out.join("bin").join(&s.binary),
+        )?;
+        Ok(())
+    }
+
+    fn make(&mut self) -> io::Result<()> {
+        let jobs = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(8);
+        self.run(Command::new("make").arg(format!("-j{jobs}")))
     }
 
     fn run(&mut self, cmd: &mut Command) -> io::Result<()> {
@@ -237,8 +282,16 @@ impl Builder {
             )
             .env("CPATH", &self.include)
             .env("LIBRARY_PATH", &self.lib)
-            .env("PKG_CONFIG_PATH", &self.pkg_config)
-            .stdout(Stdio::from(self.log.try_clone()?))
+            .env("PKG_CONFIG_PATH", &self.pkg_config);
+        let mut isolated;
+        let cmd = if let Some(sdk) = self.sdk {
+            cmd.env_remove("GIT_CEILING_DIRECTORIES");
+            isolated = sdk.command(self.work, self.inputs, &self.source, cmd)?;
+            &mut isolated
+        } else {
+            cmd
+        };
+        cmd.stdout(Stdio::from(self.log.try_clone()?))
             .stderr(Stdio::from(self.log.try_clone()?));
         let status = cmd
             .status()

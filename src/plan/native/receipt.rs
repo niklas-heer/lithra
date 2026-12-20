@@ -1,7 +1,7 @@
 //! Portable native build records. A receipt is evidence, never authority to run code.
 use super::{
-    ARCH, BTreeMap, Build, Error, ID, OS, Path, PathBuf, Plan, Sha256, Store, checksum, file_hash,
-    fs, io,
+    ARCH, BTreeMap, Build, Error, ID, OS, Path, PathBuf, Plan, Sdk, Sha256, Store, checksum,
+    file_hash, fs, io,
 };
 use crate::Dev;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -15,6 +15,8 @@ pub struct Receipt {
     format: u32,
     os: String,
     arch: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sdk: Option<String>,
     plan: Plan,
     development: Option<Dev>,
     outputs: BTreeMap<String, String>,
@@ -53,13 +55,17 @@ impl Store {
     /// Requires every pinned source archive and verified package output.
     pub fn receipt(&self, plan: Plan, development: Option<Dev>) -> io::Result<Receipt> {
         plan.native_only()?;
+        let sdk = Sdk::open(&self.root)?;
+        if let Some(tools) = &sdk {
+            tools.verify()?;
+        }
         for pkg in &plan.packages {
             if let Some((url, hash)) = pkg.build.archive() {
                 self.fetch(url, hash)?;
             }
         }
         let outputs = self
-            .outputs(&plan, true)?
+            .outputs(&plan, true, sdk.as_ref())?
             .into_iter()
             .map(|(name, (path, digest))| Ok((name.to_owned(), tree_hash(&path, digest)?)))
             .collect::<io::Result<_>>()?;
@@ -67,6 +73,7 @@ impl Store {
             format: 1,
             os: OS.into(),
             arch: ARCH.into(),
+            sdk: sdk.as_ref().map(|tools| tools.id().to_owned()),
             plan,
             development,
             outputs,
@@ -85,7 +92,7 @@ impl Receipt {
                 "development configuration differs from receipt",
             ));
         }
-        self.check(store, false)
+        self.check(store, false, false)
     }
 
     /// Check cached archives and output trees without running any recipes.
@@ -94,14 +101,21 @@ impl Receipt {
     /// # Errors
     /// Refuses missing inputs, changed hashes, incompatible targets or incomplete graphs.
     pub fn verify(&self, store: &Store, rebuild: bool) -> io::Result<()> {
-        self.check(store, rebuild).map(drop)
+        self.check(store, rebuild, true).map(drop)
     }
 
-    fn check(&self, store: &Store, rebuild: bool) -> io::Result<PathBuf> {
+    fn check(&self, store: &Store, rebuild: bool, verify_sdk: bool) -> io::Result<PathBuf> {
         if self.format != 1 || self.os != OS || self.arch != ARCH {
             return Err(Error::other("unsupported receipt format or platform"));
         }
         self.plan.native_only()?;
+        let sdk = Sdk::open(&store.root)?;
+        if sdk.as_ref().map(Sdk::id) != self.sdk.as_deref() {
+            return Err(Error::other("native SDK differs from receipt"));
+        }
+        if verify_sdk && let Some(tools) = &sdk {
+            tools.verify()?;
+        }
         if self.outputs.len() != self.plan.packages.len() {
             return Err(Error::other("incomplete receipt"));
         }
@@ -132,10 +146,11 @@ impl Receipt {
                 }
             }
         }
-        let mut realized = fresh
-            .as_ref()
-            .unwrap_or(store)
-            .outputs(&self.plan, rebuild)?;
+        let mut realized =
+            fresh
+                .as_ref()
+                .unwrap_or(store)
+                .outputs(&self.plan, rebuild, sdk.as_ref())?;
         let mut root = None;
         for pkg in &self.plan.packages {
             let name = &pkg.name;

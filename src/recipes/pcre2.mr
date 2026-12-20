@@ -5,7 +5,7 @@ pub pure fn package() -> lithra.Package {
     let source = lithra.Source(
         url: f"https://github.com/PCRE2Project/pcre2/releases/download/pcre2-{version}/pcre2-{version}.tar.gz",
         sha256: "sha256-kp8LIOYoeSUqFYhrBsifHt72GjY8vVgm+wQQgKXlV64=",
-        configure: ["--enable-jit"],
+        configure: ["--enable-jit", "--with-pic"],
     )
     lithra.Package(
         name: "pcre2",

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Build the Go compiler chain from C inside the disconnected native toolroot.
+set -euo pipefail
+export HOME=/tmp TMPDIR=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+export PATH=/out/modern/bin:/out/rust/bin:/usr/bin
+export GOMAXPROCS=6 CGO_ENABLED=0 GOTOOLCHAIN=local
+rustc --version
+cargo --version
+gcc --version
+for version in go1.4 go1.17.13 go1.20.14 go1.23.12; do
+    dest=/work/$version
+    if [[ $version == go1.23.12 ]]; then dest=/go; fi
+    mkdir -p "$dest"
+    tar -xzf "/sources/$version" --strip-components=1 -C "$dest"
+    cd "$dest/src"
+    bash make.bash
+    "$dest/bin/go" version
+    export GOROOT_BOOTSTRAP=$dest
+done

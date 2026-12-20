@@ -87,6 +87,8 @@ pub pure fn package() -> lithra.Package {
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lithra"));
         cmd.current_dir(self.0.path())
+            .env_remove("LITHRA_SDK")
+            .env("LITHRA_HOST_TOOLS", "1")
             .args(args)
             .env("HOME", self.0.path())
             .env("PATH", format!("{}:/usr/bin:/bin", self.0.path().display()));

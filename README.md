@@ -7,7 +7,7 @@ Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux 
 
 ## Run a project task from one file
 
-Put the [Lithra CLI](#build-tools-from-source) on your PATH. In an empty directory, try a project that builds jq and runs it against a JSON expression. The first run needs a C toolchain, Make, pkg-config and internet access.
+Put the [Lithra CLI](#build-tools-from-source) on your PATH and [select a native SDK](#prepare-the-native-sdk). In an empty directory, try a project that builds jq and runs it against a JSON expression. The first run downloads jq and Oniguruma.
 
 ```sh
 lithra dev --init
@@ -29,11 +29,11 @@ lithra dev --locked dev.json --task hello
 lithra verify dev.json --rebuild
 ```
 
-The receipt records the host OS and architecture, evaluated tasks, package graph, source URLs, SHA-256 pins and BLAKE3 hashes of every output tree. For a single package, use `lithra receipt jq > jq.json`.
+The receipt records the host OS and architecture, SDK digest, evaluated tasks, package graph, source URLs, SHA-256 pins and BLAKE3 hashes of output trees. For a single package, use `lithra receipt jq > jq.json`.
 
-`verify` reads local archives and outputs offline. It runs no build scripts. A locked launch also checks the current project and recipes against the receipt before starting the command. Missing inputs or changed tasks stop the launch. The command itself still has normal host access.
+`verify` checks the SDK contents, local archives and outputs offline. It runs no build scripts. A locked launch compares the SDK identifier, project and recipes against the receipt and verifies the cached sources and outputs. It skips rehashing the unused compiler files. The command itself still has normal host access.
 
-Only use `--rebuild` with trusted receipts and sources. It executes the recorded builds in a fresh temporary store using cached archives. It compares all outputs and reports the first package that differs. Host compilers, system libraries, Cargo and Go caches can still affect builds. Receipts are unsigned. Get the reference copy from someone you trust.
+Only use `--rebuild` with trusted receipts and sources. It executes the recorded builds in a fresh temporary store using cached archives. It compares all outputs and reports the first package that differs. Receipts are unsigned. Get the reference copy from someone you trust.
 
 ## Run a development shell and a bootable system from one lock
 
@@ -279,7 +279,7 @@ Omit `lithra.check` for an interactive shell in `/seed`. Run `lithra restore pla
 
 ## Build tools from source
 
-The separate `toolbox` recipe compiles packages with host tools. Its versions can differ from the guest’s. Build the regular CLI with Rust 1.97.1 on a Unix host, or use the static CLI above.
+The `toolbox` recipe builds command-line tools for the local machine. Its versions can differ from the guest’s. Use a prebuilt Lithra CLI or build the CLI itself with Rust 1.97.1. You can inspect every recipe before preparing any compilers.
 
 ```sh
 cargo build --release --locked
@@ -299,7 +299,27 @@ toolbox 1  [toolkit]
 └── fzf 0.75.0  [go]
 ```
 
-The first build downloads and compiles source. For the full toolbox, install a C/C++ toolchain, make, pkg-config, Rust with Cargo, Go and zlib development files. The full build has been tested on x86-64 Linux.
+### Prepare the native SDK
+
+On x86-64 Linux, use a trusted copy of the native SDK or build one from the [completed Rust bootstrap](docs/bootstrap.md#continue-through-rust). The SDK contains GCC, Rust, Cargo, Go, build utilities, system libraries and the registry sources for the bundled packages. You can move it between compatible machines. Preserve file modes and symbolic links.
+
+If you already have the bootstrap outputs, run these commands from the checkout with a current Lithra CLI. Use `--lithra PATH` on the first command if the CLI lives outside `target/release`.
+
+```sh
+scripts/native-sdk scratch/builder --from-rustc scratch/from-source -o .lithra/sdk
+export LITHRA_SDK="$PWD/.lithra/sdk"
+scripts/check-native-sdk target/release/lithra "$LITHRA_SDK"
+```
+
+The [setup script](scripts/native-sdk) uses Bash, core utilities, Bubblewrap, Python 3.12 or newer and curl. Allow about 2.3 GiB for the finished SDK plus temporary build space. Its first run fetches pinned source archives. Repeat it with `--offline` and a new output directory to reuse the downloads in `scratch/native-sources`. Use `--cache DIR` to share that cache.
+
+For ordinary native builds you need Lithra, the SDK and `/usr/bin/bwrap` with working Linux user namespaces. Lithra looks in `$LITHRA_SDK` first, then in the selected store’s `sdk` directory if the variable is unset. You can leave the variable unset when building in this checkout with the default store.
+
+A missing SDK stops the build. For an older store or an unsupported platform, unset `LITHRA_SDK` and set `LITHRA_HOST_TOOLS=1` to opt into the previous host builder. That mode runs build scripts with your environment and network access. The full toolbox then needs a C/C++ toolchain, Make, pkg-config, Rust, Cargo, Go and zlib development files.
+
+### Build a native package
+
+The first build fetches each recipe’s pinned release archive into the store. Once those downloads are present, `--offline` works without a network connection. Custom Cargo and Go recipes need all their registry dependencies in the SDK.
 
 Start with jq alone. `run` builds the selected package and runs one of its executables. It sets `LITHRA_ROOT` and prepends the package’s bin directory to PATH for that process.
 
@@ -322,7 +342,7 @@ You can also select Bash, GNU Awk, grep, gzip, GNU Make, rsync, sed, SQLite and 
 packages: ["bash", "gawk", "grep", "gzip", "make", "rsync", "sed", "sqlite3", "tar"],
 ```
 
-These recipes use host build tools. Some need additional development libraries. The tar recipe disables ACL support. The rsync recipe omits xxHash, zstd and LZ4.
+The tar recipe disables ACL support. The rsync recipe omits xxHash, zstd and LZ4.
 
 ## Change one option and roll back
 
@@ -384,15 +404,15 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 | [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
 | [Toolkit](src/recipes/toolbox.mr) | Combines executables and manual pages from direct inputs and rejects file collisions |
 
-The jq and Oniguruma recipes set `fixed_prefix: true`. Their configure scripts see `/usr` and compile without debug paths. Make installs into a private staging directory. This keeps local store paths out of the starter project's binaries and metadata. Leave the default off for tools that need their actual store path at runtime.
+In the SDK, configure scripts see a fixed `/usr` prefix. Make installs into a private staging directory. In host mode, `fixed_prefix: true` selects this behavior for jq and Oniguruma. Other host recipes default to the actual store path.
 
 Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JSON` to edit several inputs. Each package has one configuration per plan. The root also accepts `--options '{"json":false}'` in place of its own `--set` arguments. Use `diff --from-options` or `diff --from-recipes` to change the baseline.
 
-The project’s `.lithra` store keeps verified archives and completed builds. Lithra keys each build by its resolved recipes, dependency output hashes, builder version, OS and CPU architecture. It checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store, for example after changing compilers. Keep the store in place while using its links.
+The project’s `.lithra` store keeps verified archives and completed builds. Each build key includes resolved recipes, dependency output hashes, builder version, OS, CPU architecture and the selected SDK digest. Lithra checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store. Keep the store in place while using its links.
 
-**Build only trusted plans and sources.** Lithra checks SHA-256 hashes before extraction. The Configure, Cargo and Go builders use single-directory tar.gz archives and run upstream code with your permissions. Host tools and libraries can affect the result. The plan shows explicit recipe dependencies. Cargo and Go manage their own dependencies. `--offline` disables Lithra downloads and requests offline dependency resolution. Build scripts can still access the network.
+**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. Installed programs can require compatible runtime libraries. For example, bat and SQLite link against glibc and zlib.
 
-See the [local store decision](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) for the tradeoffs.
+See the decisions on the [local store](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) and [isolated builds](decisions/2026-12-20_153308740_isolate-native-builds-from-host-toolchains.md).
 
 ## Measure repeat installs
 

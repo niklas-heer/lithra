@@ -41,6 +41,8 @@ enum Action {
         #[arg(short, long)]
         output: PathBuf,
     },
+    /// Hash a prepared native SDK filesystem, including its compilers and registry sources.
+    SdkId { root: PathBuf },
     /// Run native project tools or tasks from dev.mr without activating a profile.
     Dev(dev::Development),
     /// Record every native source, dependency and output hash as JSON.
@@ -219,6 +221,17 @@ struct Request {
 }
 
 impl Request {
+    fn print_plan(&self, tree: bool) -> Result<(), String> {
+        let plan = self.resolve()?;
+        let text = if tree {
+            plan.tree()
+        } else {
+            serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
+        };
+        println!("{text}");
+        Ok(())
+    }
+
     fn resolve(&self) -> Result<Plan, String> {
         let mut edits = BTreeMap::<&str, serde_json::Map<String, serde_json::Value>>::new();
         for edit in &self.set {
@@ -353,6 +366,7 @@ fn run(action: Action) -> Result<(), String> {
             }
             .map_err(|e| e.to_string())?;
         }
+        Action::SdkId { root } => println!("{}", Store::sdk_id(&root).map_err(|e| e.to_string())?),
         Action::Dev(args) => args.run().map_err(|e| e.to_string())?,
         Action::Receipt { request, cache } => cache.receipt(request.resolve()?)?,
         Action::Verify {
@@ -361,17 +375,7 @@ fn run(action: Action) -> Result<(), String> {
             rebuild,
         } => dev::verify(&receipt, &store, rebuild).map_err(|e| e.to_string())?,
         Action::List => println!("{}", lithra::catalog()?),
-        Action::Plan { request, tree } => {
-            let plan = request.resolve()?;
-            if tree {
-                println!("{}", plan.tree());
-            } else {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
-                );
-            }
-        }
+        Action::Plan { request, tree } => request.print_plan(tree)?,
         Action::Diff {
             request,
             from_options,

@@ -70,6 +70,8 @@ pub pure fn package() -> lithra.Package {
     fn command(&self, args: &[&str]) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lithra"));
         cmd.current_dir(self.0.path())
+            .env_remove("LITHRA_SDK")
+            .env("LITHRA_HOST_TOOLS", "1")
             .env("HOME", self.0.path())
             .env("PATH", "/usr/bin:/bin");
         if let Some((action, rest)) = args.split_first() {
@@ -472,4 +474,50 @@ fn history_imports_two_link_profiles_before_an_upgrade() {
     assert!(history.contains("* 2"));
     p.ok(&["rollback", "--to", "1"]).unwrap();
     assert_eq!(fs::read_link(p.path("result")).unwrap(), first);
+}
+
+#[test]
+fn native_builds_require_an_intact_sdk_or_explicit_host_mode() {
+    let p = Project::new().unwrap();
+    let command = || {
+        let mut cmd = p.command(INSTALL);
+        cmd.env_remove("LITHRA_HOST_TOOLS").env("PATH", "");
+        cmd
+    };
+    let missing = command().output().unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("native SDK unavailable"));
+    p.ok(INSTALL).unwrap();
+    let original = fs::read_link(p.path("result")).unwrap();
+    let root = p.path(".lithra/sdk/root");
+    for name in [
+        "out/modern/bin/gcc",
+        "out/rust/bin/rustc",
+        "out/rust/bin/cargo",
+        "go/bin/go",
+        "sdk/bin/make",
+    ] {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "placeholder").unwrap();
+    }
+    let id = p.ok(&["sdk-id", ".lithra/sdk/root"]).unwrap().stdout;
+    fs::write(p.path(".lithra/sdk/digest"), &id).unwrap();
+    fs::write(root.join("out/modern/bin/gcc"), "changed").unwrap();
+    assert_ne!(id, p.ok(&["sdk-id", ".lithra/sdk/root"]).unwrap().stdout);
+    // Even an existing host build of the exact recipe cannot satisfy this request.
+    let bad = command().output().unwrap();
+    assert!(!bad.status.success());
+    assert!(
+        String::from_utf8_lossy(&bad.stderr).contains("SDK digest mismatch"),
+        "{bad:?}"
+    );
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), original);
+    let conflict = p
+        .command(INSTALL)
+        .env("LITHRA_SDK", p.path(".lithra/sdk"))
+        .output()
+        .unwrap();
+    assert!(!conflict.status.success());
+    assert!(String::from_utf8_lossy(&conflict.stderr).contains("choose either"));
 }

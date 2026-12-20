@@ -71,7 +71,7 @@ fn append<W: Write>(
 
 fn walk_tree(
     root: &Path,
-    canonical_root: &Path,
+    canonical_root: Option<&Path>,
     dir: &Path,
     entries: &mut Vec<TreeEntry>,
     files: &mut Vec<PathBuf>,
@@ -84,7 +84,9 @@ fn walk_tree(
         let kind = entry.file_type()?;
         if kind.is_symlink() {
             let target = fs::read_link(&full)?;
-            if target.is_absolute() || !full.canonicalize()?.starts_with(canonical_root) {
+            if let Some(root) = canonical_root
+                && (target.is_absolute() || !full.canonicalize()?.starts_with(root))
+            {
                 return Err(Error::other(format!("external symlink: {}", rel.display())));
             }
             entries.push(TreeEntry::Symlink { rel, target });
@@ -222,10 +224,19 @@ fn finish_tree_hash(
 }
 
 pub(in crate::plan) fn checksum(out: &Path) -> io::Result<String> {
-    let canonical = out.canonicalize()?;
+    tree_checksum(out, Some(&out.canonicalize()?))
+}
+
+// Absolute links in a guest resolve inside its root. Hash the link text only.
+// Package outputs must still resolve every link within the package itself.
+pub(super) fn sdk_checksum(root: &Path) -> io::Result<String> {
+    tree_checksum(root, None)
+}
+
+fn tree_checksum(out: &Path, canonical: Option<&Path>) -> io::Result<String> {
     let mut entries = Vec::new();
     let mut files = Vec::new();
-    walk_tree(out, &canonical, Path::new(""), &mut entries, &mut files)?;
+    walk_tree(out, canonical, Path::new(""), &mut entries, &mut files)?;
     let mut hashes = parallel(&files, |path, buf| hash_file(path, buf));
     finish_tree_hash(&entries, &mut hashes)
 }
@@ -284,7 +295,13 @@ fn verify_legacy_one(item: &LegacyEntry<'_>, buf: &mut [u8]) -> io::Result<()> {
     // second pool per package while computing the initial BLAKE3 digest.
     let mut tree = Vec::new();
     let mut files = Vec::new();
-    walk_tree(item.out, item.out, Path::new(""), &mut tree, &mut files)?;
+    walk_tree(
+        item.out,
+        Some(item.out),
+        Path::new(""),
+        &mut tree,
+        &mut files,
+    )?;
     let mut hashes: Vec<_> = files
         .iter()
         .map(|path| Some(hash_file(path, buf)))
@@ -307,7 +324,8 @@ pub(super) fn verify_entries(entries: &[(&Path, &str)]) -> Vec<io::Result<()>> {
         };
         if let Some(expected_b3) = expected_b3 {
             let mut tree = Vec::new();
-            let walk = walk_tree(out, out, Path::new(""), &mut tree, &mut files).map(|()| tree);
+            let walk =
+                walk_tree(out, Some(out), Path::new(""), &mut tree, &mut files).map(|()| tree);
             fast.push(FastEntry {
                 index,
                 out,

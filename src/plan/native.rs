@@ -16,9 +16,11 @@ mod build;
 mod history;
 pub mod os;
 mod receipt;
+mod sdk;
 pub(in crate::plan) use archive::checksum;
 use archive::verify_entries;
 pub use receipt::Receipt;
+use sdk::Sdk;
 
 const FILE_HASH_BUF_LEN: usize = 64 * 1024;
 
@@ -146,7 +148,12 @@ impl Store {
     /// # Errors
     /// Fails for invalid plans, failed builds and damaged caches.
     pub fn realize(&self, plan: &Plan) -> io::Result<PathBuf> {
-        let mut outputs = self.outputs(plan, true)?;
+        let sdk = if plan.is_linux_image() {
+            None
+        } else {
+            Sdk::open(&self.root)?
+        };
+        let mut outputs = self.outputs(plan, true, sdk.as_ref())?;
         outputs
             .remove(plan.root.as_str())
             .map(|(out, _)| out)
@@ -157,6 +164,7 @@ impl Store {
         &self,
         plan: &'a Plan,
         build: bool,
+        sdk: Option<&Sdk>,
     ) -> io::Result<BTreeMap<&'a str, (PathBuf, String)>> {
         plan.validate()?;
         let mut outputs: BTreeMap<&str, (PathBuf, String)> = BTreeMap::new();
@@ -179,6 +187,10 @@ impl Store {
             }
             if matches!(pkg.build, Build::Forge(_)) {
                 super::forge::hash_builder(&mut key)?;
+            }
+            if let Some(sdk) = sdk {
+                key.update(b"native-sdk-v1/");
+                key.update(sdk.id());
             }
             key.update(&plan_json);
             for dep in &pkg.dependencies {
@@ -218,7 +230,7 @@ impl Store {
                 let stage = work.path().join("entry");
                 fs::create_dir(&stage)?;
                 let dest = stage.join("out");
-                self.compile(&pkg.build, &inputs, work.path(), &dest, &out)
+                self.compile(&pkg.build, &inputs, work.path(), &dest, &out, sdk)
                     .map_err(|e| Error::other(format!("{}: {e}", pkg.name)))?;
                 let meta = dest.join("share/lithra");
                 fs::create_dir_all(&meta)?;
@@ -295,7 +307,7 @@ impl Store {
     // that link would silently invalidate an otherwise verified store entry.
     pub(in crate::plan) fn check_destination(&self, path: &Path) -> io::Result<()> {
         let dir = parent(path).canonicalize()?;
-        if ["store", "downloads", "previous"]
+        if ["store", "downloads", "previous", "sdk"]
             .iter()
             .any(|name| dir.starts_with(self.root.join(name)))
         {

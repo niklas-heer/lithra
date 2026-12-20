@@ -386,6 +386,18 @@ The retry uses two build jobs. The default is four. Lower the count when memory 
 
 A retry checks the machine's source list, project archive and original downloads. It trusts the existing build products. Keep the workspace private. The [release script](../scripts/seed/releases) runs each new compiler and Cargo. It checks that a compiled program prints `Lithra 28` before deleting the build tree. The final step builds Lithra with frozen dependencies and evaluates the Forge plan.
 
+### Use the compilers for native builds
+
+The [native SDK](../README.md#prepare-the-native-sdk) combines the build machine’s utilities and libraries with the `modern` and `rust` directories from the compiler run. A VM export works too. Pass `--from-rustc scratch/export/out` when using the export below.
+
+The [Go bootstrap](../scripts/seed/native-go) runs without networking. GCC builds the Go 1.4 bootstrap from C. Each compiler then builds the next release through Go 1.17.13, 1.20.14 and 1.23.12. The SDK keeps only the last Go tree.
+
+The [dependency loader](../scripts/seed/native-inputs.py) checks the source archives for bat, fd, ripgrep and fzf against the Morrow recipes. It uses their Cargo.lock checksums and go.sum hashes to prepare local registries. Rerun SDK preparation when these dependencies change.
+
+On December 20, 2026, the x86-64 Linux check used GCC 10.5.0 and Rust 1.97.1 from a completed hex0 run. With an unusable host PATH, [the check](../scripts/check-native-sdk) compiled and ran C, Rust and Go programs offline. The fresh rebuild matched every output. The jq project also matched after enabling deterministic archive indexes. The original index in `libonig.a` recorded the time of the build.
+
+These checks reuse the compiler and build machine. They cover native package builds on one machine. The compiler comparisons below have separate procedures.
+
 ### Run the whole compiler chain in one boot
 
 Prepare the [compiler-free builder](#start-again-without-the-host-filesystem) and fetch the sources above. Use a new disk path. Keep the log for the boot you want to check.

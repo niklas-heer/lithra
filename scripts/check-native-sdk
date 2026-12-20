@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""Exercise all three native builders and a fresh rebuild without a host PATH."""
+import base64
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import tempfile
+from pathlib import Path
+
+
+def package(name, build, files):
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        for path, content in files.items():
+            item = tarfile.TarInfo(name + "/" + path)
+            data = content.encode()
+            item.size = len(data)
+            item.mode = 0o755 if path == "configure" else 0o644
+            tar.addfile(item, io.BytesIO(data))
+    data = archive.getvalue()
+    pin = "sha256-" + base64.b64encode(hashlib.sha256(data).digest()).decode()
+    key = base64.urlsafe_b64encode(hashlib.sha256(pin.encode()).digest()).decode().rstrip("=")
+    (downloads / key).write_bytes(data)
+    kind, source = build
+    binary = "" if kind == "Configure" else f', binary: "{name}"'
+    (work / f"{name}.mr").write_text(f'''import lithra
+pub pure fn package() -> lithra.Package {{
+    let source = lithra.{source}(url: "https://example.invalid/{name}.tar.gz", sha256: "{pin}"{binary})
+    lithra.Package(name: "{name}", version: "1", build: lithra.Build::{kind}(source))
+}}
+''')
+
+
+if len(sys.argv) != 3:
+    sys.exit("Usage: scripts/check-native-sdk CLI SDK")
+cli, sdk = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    downloads = work / ".lithra/downloads"
+    downloads.mkdir(parents=True)
+    package("ctest", ("Configure", "Source"), {
+        "configure": '''#!/bin/sh
+set -eu
+test "$PATH" = /out/modern/bin:/out/rust/bin:/go/bin:/usr/bin
+test -z "${LEAK-}"
+test ! -e /missing
+test ! -e /usr/bin/gcc
+test ! -e /usr/bin/cargo
+test ! -e /usr/bin/go
+cat > Makefile <<'MAKE'
+all:
+\tcc -c hello.c -o hello.o
+\tar cr libhello.a hello.o
+\tranlib libhello.a
+\tcc hello.o -o ctest
+install:
+\tmkdir -p "$(DESTDIR)/usr/bin" "$(DESTDIR)/usr/lib"
+\tcp ctest "$(DESTDIR)/usr/bin/"
+\tcp libhello.a "$(DESTDIR)/usr/lib/"
+MAKE
+''',
+        "hello.c": '#include <stdio.h>\nint main(void) { puts("C"); }\n',
+    })
+    package("rstest", ("Cargo", "Crate"), {
+        "Cargo.toml": '[package]\nname="rstest"\nversion="1.0.0"\nedition="2024"\n',
+        "Cargo.lock": 'version = 4\n[[package]]\nname = "rstest"\nversion = "1.0.0"\n',
+        "src/main.rs": 'fn main() { println!("Rust"); }\n',
+    })
+    package("gotest", ("Go", "Module"), {
+        "go.mod": "module example.invalid/gotest\n\ngo 1.23.0\n",
+        "main.go": 'package main\nimport "fmt"\nfunc main(){fmt.Println("Go")}\n',
+    })
+    (work / "dev.mr").write_text('''import lithra
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(packages: ["ctest", "rstest", "gotest"])
+}
+''')
+
+    def run(*args):
+        env = {"LITHRA_SDK": str(sdk), "PATH": "/missing", "LEAK": "yes", "CC": "/missing/cc",
+               "CARGO_HOME": "/missing", "RUSTC": "/missing/rustc", "GOROOT": "/missing"}
+        return subprocess.check_output([cli, *args], cwd=work, env=env)
+
+    dev = ["dev", "--recipes", ".", "--offline"]
+    record = run(*dev, "--receipt")
+    if json.loads(record)["sdk"] != (sdk / "digest").read_text().strip():
+        sys.exit("receipt does not identify this SDK")
+    (work / "dev.json").write_bytes(record)
+    changed = json.loads(record)
+    changed["sdk"] = "blake3-" + "A" * 43
+    (work / "changed.json").write_text(json.dumps(changed))
+    mismatch = subprocess.run([cli, "verify", "changed.json"], cwd=work, capture_output=True,
+                              env={"LITHRA_SDK": str(sdk), "PATH": "/missing"})
+    if mismatch.returncode == 0 or b"SDK differs from receipt" not in mismatch.stderr:
+        sys.exit("verification accepted or misdiagnosed a different SDK")
+    for name, result in [("ctest", b"C"), ("rstest", b"Rust"), ("gotest", b"Go")]:
+        if run(*dev, "--locked", "dev.json", "--", name).strip() != result:
+            sys.exit(f"unexpected output from {name}")
+    print(run("verify", "dev.json", "--rebuild").decode().strip())
