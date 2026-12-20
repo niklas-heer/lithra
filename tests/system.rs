@@ -1204,3 +1204,52 @@ fn cross_host_reports_match_the_full_boot_toolchain() {
         assert_eq!(lines.next(), None);
     }
 }
+
+#[test]
+#[cfg(target_os = "linux")]
+fn checkpoint_replays_require_distinct_boots_and_complete_matching_outputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = include_str!("fixtures/boots/replay/linux.log");
+    let second = include_str!("fixtures/boots/replay/linux-second.log");
+    let mac = include_str!("fixtures/boots/replay/macos.log");
+    let check = |a: &str, b: &str| {
+        fs::write(dir.path().join("a"), a).unwrap();
+        fs::write(dir.path().join("b"), b).unwrap();
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-replays"
+        ))
+        .current_dir(dir.path())
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .args(["a", "b"])
+        .output()
+        .unwrap()
+        .status
+        .success()
+    };
+    assert!(check(first, &second.replace('\n', "\r\n")));
+    assert!(check(first, mac));
+    assert!(!check(first, first));
+    assert!(!check(first, &second.repeat(2)));
+    assert!(!check(first, &second.replace("LITHRA REPLAY PASSED", "")));
+    assert!(!check(
+        first,
+        &second.replace("8403 tokens.txt", "0 tokens.txt")
+    ));
+    for file in ["libgcc.a", "librustc_lexer.rlib", "tokens"] {
+        let line = second.lines().find(|line| line.ends_with(file)).unwrap();
+        let (_, path) = line.split_once("  ").unwrap();
+        let other = format!("{}  {path}", "0".repeat(64));
+        assert!(!check(first, &second.replace(line, &other)));
+        // Matching incomplete reports must also fail.
+        assert!(!check(&first.replace(line, ""), &second.replace(line, "")));
+        if file == "libgcc.a" {
+            // The two reports must also agree with the historical full builds.
+            assert!(!check(
+                &first.replace(line, &other),
+                &second.replace(line, &other)
+            ));
+        }
+    }
+}

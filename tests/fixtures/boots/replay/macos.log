@@ -1,0 +1,34 @@
+LITHRA REPLAY START 49d876bb-a6b0-4fd1-bd96-2d17c6227ea3
+gcc (GCC) 4.7.4
+913466ce46248812146c7ba92b345490adda7d9b6df8f1a12ed0a52d7dbeb642  ./lib/gcc/x86_64-linux-gnu/4.7.4/libgcc.a
+d54cb02e7dd441d56d15a8f6dcc8697a06fcfcd087459077422bece101505ced  ./lib/gcc/x86_64-linux-gnu/4.7.4/libgcov.a
+5ff31a48b34bac38811b117092652410ea90eea21cdecf39ae0d259fc85adc9e  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtbegin.o
+93a3e62fa1d8126a16d25918c936c909960886f22b156b868c7eb4160521ac1c  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtbeginS.o
+3d9f3014a7747ca15d9b2afcce269c07e86ecedcac5319c6f7871380ecade4cf  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtbeginT.o
+b6371e400c31e6d0a6dbe570015731aba62d6c084d98d8143b456565a3b2face  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtend.o
+2a0f926c00b3b339ca933216f9607c4c0a7de841b04560ecee211f2f3f799c3e  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtendS.o
+5439701ad6de22279e12fa1105de4fb41232f157a14dc7107a40c917c53ebfda  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtfastmath.o
+64a26f338a3e597a2ea7fe837dcdaac7986e9b74a53b689131d8018ac972cd54  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtprec32.o
+98c27ddd787fc395a39ff786ca4f3b276d92d9216480137f3c428f0225e6cefa  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtprec64.o
+c4d86537f87dd719a78405a91bfa8515c4655076a84fbc369f5be08cd4840d4b  ./lib/gcc/x86_64-linux-gnu/4.7.4/crtprec80.o
+gcc (GCC) 10.5.0
+555bca00aa2c419441d556e9eadf85b00dbd75427656f146858bd8caab05970f  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/libgcc.a
+1f2934dccb46b871663c82f6d4419532e3d9dd7666a202877a74ca023d7a0f99  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/libgcov.a
+775080ff387dddac37b0ee1342fc31e6637cff53d95adac64ec4b77a6438446b  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtbegin.o
+ad3d29b556eb85998bd7ac3155cdba536d64ec7b0d5abf56bfde5cb8bd64a5c4  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtbeginS.o
+9642894b8832ed7e1857e85b7875787dae3f5bab75aa5cb31a7e338aea84f6cb  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtbeginT.o
+0565ed66eee20665b167d04ba34d268c6eca57578140c1c929e4c7dcbbfe5657  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtend.o
+0565ed66eee20665b167d04ba34d268c6eca57578140c1c929e4c7dcbbfe5657  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtendS.o
+ab4359a9620d3b6c14d2ccac4da38ce04e3ffa617a4acf3efec3f3f6f08b9cdd  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtfastmath.o
+17830c40a86f051924334bc2c16b3d0c6c7c7c3aa0692d1ffae72742d889c36a  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtprec32.o
+54312c9118c2ecb289e9740dbe02aa79cb05192c9018598c7d68f66ad57e4b07  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtprec64.o
+da035dbfd56774af2f490e23d48c1f55108dcc44e794bf19620f826366f8a769  ./modern/lib/gcc/x86_64-linux-gnu/10.5.0/crtprec80.o
+rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+8403 tokens.txt
+a3e657925b13ace87442164698abb42d1d379e504001794a389442d411dff70a  libmemchr.rlib
+5291b0f08b1df733763dd2492f34e1ac8cd99e693979b39e2af80ac55db0fb67  librustc_lexer.rlib
+a0a3f6c6da52a358396354315f2ed6593a69317de315ae2ea5cccff20fdee4c8  libunicode_ident.rlib
+a5e5e6d8490b958bec18d5536125fed72840823e8c0906ac36750bd404876f21  libunicode_properties.rlib
+723b23c2650bec370fd99ecf4a2ebbc6fdafe6b29dd689f9f52c2e82ad067d05  tokens
+bbe1763586ccc83cd756ab76a402e0a853a1296af7913ebfd619b4302fec2bb7  tokens.txt
+LITHRA REPLAY PASSED

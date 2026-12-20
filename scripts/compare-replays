@@ -1,0 +1,40 @@
+#!/bin/bash
+# Compare two serial reports. Host identity must be recorded separately.
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 2 ]] || { echo 'Usage: scripts/compare-replays LOG_A LOG_B' >&2; exit 2; }
+here=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fail() { echo "$*" >&2; exit 1; }
+
+# Derive the entire expected GCC file set from the two full Rust boots.
+grep -E '  \./(modern/)?lib/gcc/x86_64-linux-gnu/[^/]+/(crt[^/]*\.o|libgcc\.a|libgcov\.a)$' \
+    "$here/../tests/fixtures/boots/full/outputs.sha256" | sort >"$work/gcc"
+[[ $(wc -l <"$work/gcc") -eq 22 ]] || fail 'Incomplete GCC reference'
+printf '%s\n' libmemchr.rlib librustc_lexer.rlib libunicode_ident.rlib libunicode_properties.rlib \
+    tokens tokens.txt >"$work/rust-paths"
+
+read_report() {
+    local log=$work/$1.log
+    # Some serial consoles write an ANSI reset before the first marker.
+    tr -d '\r' <"$2" | sed 's/^.*LITHRA REPLAY START /LITHRA REPLAY START /' >"$log"
+    [[ $(grep -c 'LITHRA REPLAY' "$log") == 2 ]] || fail "$2: expected exactly one run"
+    sed -n '/^LITHRA REPLAY START /,/^LITHRA REPLAY PASSED$/p' "$log" >"$work/$1.run"
+    log=$work/$1.run
+    grep -Eq '^LITHRA REPLAY START [0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' "$log" ||
+        fail "$2: missing boot ID"
+    grep -Fxq 'LITHRA REPLAY PASSED' "$log" || fail "$2: incomplete replay"
+    for marker in 'gcc (GCC) 4.7.4' 'gcc (GCC) 10.5.0' \
+        'rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)' '8403 tokens.txt'; do
+        [[ $(grep -Fxc "$marker" "$log") == 1 ]] || fail "$2: expected $marker"
+    done
+    grep -E '^[0-9a-f]{64}  ' "$log" | sort >"$work/$1.sha256"
+    grep '  \./' "$work/$1.sha256" | diff -u "$work/gcc" -
+    grep -v '  \./' "$work/$1.sha256" | cut -c67- | sort | diff -u "$work/rust-paths" -
+}
+read_report a "$1"
+read_report b "$2"
+[[ $(head -1 "$work/a.run") != "$(head -1 "$work/b.run")" ]] || fail 'Repeated boot ID'
+diff -u "$work/a.sha256" "$work/b.sha256"
+echo 'Matched 22 GCC runtime files against both full boots and 6 Rust outputs across two replays'

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Boot the same diskless checkpoint on Linux/KVM or macOS/TCG.
+set -euo pipefail
+cd "${1:?supply a replay image directory}"
+if [[ $(uname -s) == Darwin ]]; then
+    shasum -a 256 -c SHA256SUMS >&2
+    accel=tcg
+    limit=(perl -e 'alarm 600; exec @ARGV')
+else
+    sha256sum -c SHA256SUMS >&2
+    accel=kvm:tcg
+    limit=(timeout 600)
+fi
+log=$(mktemp)
+trap 'rm -f "$log"' EXIT
+"${limit[@]}" qemu-system-x86_64 -machine "accel=$accel" -m 2560 -smp 3 -nographic \
+    -no-reboot -nic none -kernel vmlinuz -initrd initramfs.gz \
+    -append 'console=ttyS0 quiet panic=-1' </dev/null | tr -d '\r' | tee "$log"
+grep -Fxq 'LITHRA REPLAY PASSED' "$log"

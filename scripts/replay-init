@@ -1,0 +1,73 @@
+#!/bin/bash
+# PID 1 in an offline, diskless x86-64 guest.
+set -euo pipefail
+[[ $$ == 1 ]] || { echo "Run this only as the guest init" >&2; exit 2; }
+export PATH=/out/modern/bin:/usr/bin HOME=/tmp LANG=C LC_ALL=C TZ=UTC SOURCE_DATE_EPOCH=1704067200
+shutdown() {
+    if [[ $? != 0 ]]; then echo 'LITHRA REPLAY FAILED'; fi
+    poweroff -f
+}
+trap shutdown EXIT
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+ln -s /proc/self/fd /dev/fd
+mkdir -p /dev/shm
+echo "LITHRA REPLAY START $(cat /proc/sys/kernel/random/boot_id)"
+
+# Keep GCC's configured source and build paths, including /./ in DWARF.
+for v in obj modern; do
+    p=/out
+    flags=
+    if [[ $v == modern ]]; then
+        p=/out/modern
+        flags=-fdebug-prefix-map=/build/modern/gcc=/build/modern/./gcc
+    fi
+    cd /build/$v/x86_64-linux-gnu/libgcc
+    "$p/bin/gcc" --version | head -1
+    dest=$p/lib/gcc/x86_64-linux-gnu/$("$p/bin/gcc" -dumpfullversion 2>/dev/null || "$p/bin/gcc" -dumpversion)
+    files=(libgcc.a libgcov.a crtbegin{,S,T}.o crtend{,S}.o crtfastmath.o crtprec{32,64,80}.o)
+    for f in "${files[@]}"; do [[ ! -e $f && ! -e $dest/$f ]]; done
+    make -s -o Makefile -o config.status -o stamp-h -j3 NM=nm CC="$p/bin/gcc $flags -B/build/$v/./gcc/" \
+        AR='ar -D' RANLIB='ranlib -D' "${files[@]}" >/tmp/make.log 2>&1 || {
+        tail -20 /tmp/make.log
+        exit 1
+    }
+    cp "${files[@]}" "$dest/"
+    (cd /out && sha256sum "./${dest#/out/}"/{libgcc.a,libgcov.a,crt*.o})
+done
+
+# Build the actual lexer and its locked dependencies without Cargo or a registry.
+export PATH=/out/rust/bin:$PATH
+cd /result
+rustc -V
+for dep in unicode-ident-1.0.22 unicode-properties-0.1.4 memchr-2.8.0; do
+    name=${dep%-*}
+    flags=()
+    case "$name" in
+        unicode-properties) flags=(--cfg 'feature="emoji"') ;;
+        memchr) flags=(--cfg 'feature="std"' --cfg 'feature="alloc"') ;;
+    esac
+    rustc --edition 2021 --crate-name "${name//-/_}" --crate-type rlib "${flags[@]}" /src/vendor/"$dep"/src/lib.rs
+done
+rustc --edition 2024 --crate-name rustc_lexer --crate-type rlib --extern memchr=libmemchr.rlib \
+    --extern unicode_ident=libunicode_ident.rlib --extern unicode_properties=libunicode_properties.rlib \
+    /src/compiler/rustc_lexer/src/lib.rs
+cat >tokens.rs <<'RUST'
+use rustc_lexer::{FrontmatterAllowed, tokenize};
+fn main() {
+    let source = include_str!("/src/compiler/rustc_lexer/src/lib.rs");
+    let tokens = tokenize(source, FrontmatterAllowed::No);
+    let mut bytes = 0;
+    for token in tokens {
+        bytes += token.len;
+        println!("{:?} {}", token.kind, token.len);
+    }
+    assert_eq!(bytes as usize, source.len());
+}
+RUST
+rustc --edition 2024 -L . --extern rustc_lexer=librustc_lexer.rlib tokens.rs
+./tokens >tokens.txt
+wc -l tokens.txt
+sha256sum *.rlib tokens tokens.txt
+echo 'LITHRA REPLAY PASSED'

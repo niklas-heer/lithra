@@ -149,7 +149,7 @@ The [builder can also rebuild itself](docs/bootstrap.md#rebuild-the-builder). Ru
 
 Two [independent offline boots](docs/bootstrap.md#compare-two-full-rust-builds) went from the 256-byte hex0 program to GCC 4.7.4, GCC 10.5.0, Rust and Cargo 1.97.1 and Lithra. All [1,979 installed files](tests/fixtures/boots/full/outputs.sha256) matched byte for byte. You can [compare both GCC stages](docs/bootstrap.md#compare-two-gcc-builds) without waiting for Rust.
 
-For a quick [cross-machine check](docs/bootstrap.md#reproduce-tinycc-and-musl-on-another-machine), run `scripts/check-cross-host`. A Linux ThinkPad and an M4 MacBook Air reproduced all 234 TinyCC and musl files from those boots.
+For a quick [cross-machine check](docs/bootstrap.md#reproduce-tinycc-and-musl-on-another-machine), run `scripts/check-cross-host`. A Linux ThinkPad and an M4 MacBook Air reproduced all 234 TinyCC and musl files from those boots. The same machines also [rebuilt 22 GCC runtime files and six Rust outputs](docs/bootstrap.md#rebuild-gcc-runtimes-and-the-rust-lexer-on-two-machines) using the saved compilers.
 
 You can [pack the resulting compiler and sources into two boot files](docs/bootstrap.md#take-the-build-to-another-machine) to rebuild Lithra in a diskless guest. A [shorter experiment](docs/bootstrap.md#build-lithra-with-the-first-compiler) stops at Rust 1.90 and overrides the minimum Rust version.
 

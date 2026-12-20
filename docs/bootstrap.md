@@ -26,7 +26,48 @@ Each host builds a temporary compiler. The ThinkPad used GCC 16.2.1 on an AMD Ry
 
 The helper builds the runtime libraries, headers and static TinyCC. The check compares sorted paths and file contents, prints a diff on mismatch and removes the temporary tree. On x86-64 Linux it also uses the new toolchain to compile and run a C program.
 
-This check starts with the host compiler and stops at TinyCC and musl. Both [full builds from hex0 through Rust](#compare-two-full-rust-builds) ran on the same Linux machine. Reproducing GCC, Rust and Lithra across physical machines remains open.
+This check starts with the host compiler and stops at TinyCC and musl. Both [full builds from hex0 through Rust](#compare-two-full-rust-builds) ran on the same Linux machine. The [checkpoint test](#rebuild-gcc-runtimes-and-the-rust-lexer-on-two-machines) covers parts of both toolchains on two physical machines.
+
+## Rebuild GCC runtimes and the Rust lexer on two machines
+
+On December 20, 2026, a Linux ThinkPad and an M4 MacBook Air rebuilt **28 identical files**. Both booted the [same diskless x86-64 Linux guest](../tests/fixtures/boots/replay/SHA256SUMS) without a network or shared directories. The [ThinkPad](../tests/fixtures/boots/replay/linux.log) used KVM. The [Mac](../tests/fixtures/boots/replay/macos.log) used QEMU 11.2.0 with software emulation.
+
+The guest started with GCC 4.7.4, GCC 10.5.0 and Rust 1.97.1 from an earlier hex0 build. It rebuilt two sets of files.
+
+- Each GCC compiled its runtime library, coverage library and nine startup objects. All 22 files also matched the [two full builds](../tests/fixtures/boots/full/outputs.sha256). GCC 10 records header paths in debug data. The [guest script](../scripts/replay-init) maps the include path back to the original spelling, including the `/./` component.
+- Rust compiled `rustc_lexer`, its three dependencies and a program that runs the lexer on its own source. The program checked that the tokens covered every byte. The four libraries, executable and list of 8,403 tokens matched across machines.
+
+The GCC and Rust compiler executables were inputs. Comparing these outputs leaves the complete compiler builds, Cargo and Lithra untested across physical machines.
+
+### Check the recorded results
+
+```sh
+reports=tests/fixtures/boots/replay
+scripts/compare-replays "$reports/linux.log" "$reports/macos.log"
+```
+
+The [comparison](../scripts/compare-replays) checks the GCC hashes against the full builds and compares all 28 paths and hashes. It rejects missing outputs, failed boots and repeated boot IDs. Boot IDs distinguish guest runs. They cannot establish which physical machines ran them.
+
+### Repeat the check from saved builds
+
+On Linux, use a trusted [builder](#start-again-without-the-host-filesystem), the extracted `/out` from a [full build](#compare-two-full-rust-builds) and a saved [GCC work disk](#compare-two-gcc-builds). The GCC disk retains generated headers and Makefiles that the full Rust boot deletes. The source cache must contain the pinned `gcc`, `gcc10` and `rustc-1.97.1` archives.
+
+```sh
+mkdir scratch/gcc-inputs
+debugfs -R 'rdump /src scratch/gcc-inputs' scratch/gcc-b.img
+scripts/pack-replay scratch/builder scratch/first/out scratch/gcc-inputs/src \
+    scratch/compiler-sources scratch/replay-image
+```
+
+The [packer](../scripts/pack-replay) verifies the installed compiler files and source archives, then removes the runtime outputs before packing. It uses Bash, GNU core utilities, GNU tar, gzip, bzip2, xz and Python 3. Use trusted build trees because the guest runs their Makefiles.
+
+Copy the image directory to the other host and check its hashes against the sender’s copy. On each host, run the [launcher](../scripts/boot-replay) with `qemu-system-x86_64` on your path. It allocates three virtual CPUs and 2,560 MiB of RAM and limits the run to ten minutes.
+
+```sh
+scripts/boot-replay scratch/replay-image >scratch/replay.log
+```
+
+Keep each log under a distinct name and pass both paths to `scripts/compare-replays`. After the cross-machine run, I added a check that the guest script runs only as process 1. Packing from two separate compiler checkpoints then produced [identical boot files](../tests/fixtures/boots/replay/second.sha256). Only `/init` changed in the guest. The [second Linux run](../tests/fixtures/boots/replay/linux-second.log) reproduced all 28 outputs.
 
 ## Host requirements for the first machine
 

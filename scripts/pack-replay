@@ -1,0 +1,62 @@
+#!/bin/bash
+# Pack a trusted bootstrap checkpoint, configured GCC trees and pinned sources.
+set -euo pipefail
+if [[ $# != 5 || -e $5 || -L $5 ]]; then
+    echo 'Usage: scripts/pack-replay MACHINE OUT CONFIGURED_BUILD SOURCE_CACHE NEW_IMAGE_DIR' >&2
+    exit 2
+fi
+umask 022
+here=$(dirname "$(realpath "$0")")
+machine=$1
+out=$2
+build=$3
+cache=$4
+dest=$5
+work=$(mktemp -d "$(dirname "$(realpath -m "$dest")")/.replay.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT
+root=$work/root
+mkdir -p "$root"/{build,out,src,result} "$work/image"
+manifest=$here/../tests/fixtures/boots/full/outputs.sha256
+# Verify both installed GCCs and Rust against the independent full boots.
+(cd "$out" && grep -E '  \./(bin|include|lib|lib64|libexec|modern|rust)/' "$manifest" | sha256sum --quiet -c)
+mkdir -p "$root"/{dev,proc,sys,tmp,run,root}
+cp -a --reflink=auto "$machine/root"/{bin,etc,lib,lib64,usr,sdk} "$root/"
+cp -a --reflink=auto "$out"/{bin,lib,lib64,libexec,modern,rust,include} "$root/out/"
+rm -rf "$root/usr"/{lib/perl5,share/doc,bin/cmake,bin/cpack,bin/ctest}
+rm -f "$root/out/rust/lib/rustlib/x86_64-unknown-linux-gnu/bin/"{llvm-*,opt,llc,rust-objcopy} \
+    "$root/out/rust/bin/"{rustdoc,cargo,mrustc}
+offline=true
+source "$here/seed/fetch"
+while read -r hash name url; do
+    case "$name" in
+        gcc|gcc10)
+            fetch "$hash" "$name" "$url"
+            src=$root/build/$name
+            mkdir "$src"
+            tar xf "$cache/$name" -C "$src" --strip-components=1 --wildcards \
+                '*/libgcc' '*/include' '*/move-if-change' '*/gcc/BASE-VER' '*/gcc/gcov-io.c' \
+                '*/gcc/*.h' '*/gcc/*.def' '*/gcc/config/i386'
+            ;;
+        rustc-1.97.1)
+            fetch "$hash" "$name" "$url"
+            tar xf "$cache/$name" -C "$root/src" --strip-components=1 \
+                "$name-src"/{compiler/rustc_lexer,vendor/memchr-2.8.0,vendor/unicode-ident-1.0.22,vendor/unicode-properties-0.1.4}
+            ;;
+    esac
+done <"$here/seed/sources"
+sed -i 's/struct ucontext/ucontext_t/g' "$root/build/gcc/libgcc/config/i386/linux-unwind.h"
+for v in obj modern; do
+    p=$root/out
+    if [[ $v == modern ]]; then p=$p/modern; fi
+    lib=$v/x86_64-linux-gnu/libgcc
+    mkdir -p "$root/build/$v/gcc" "$root/build/$lib"
+    cp -a "$build/$v/gcc"/{*.h,libgcc.mvars,include,include-fixed} "$root/build/$v/gcc/"
+    cp -aL "$build/$lib"/{*.h,*.c,Makefile} "$root/build/$lib/"
+    rm -f "$p"/lib/gcc/*/*/{libgcc.a,libgcov.a,crt*.o}
+done
+cp "$here/replay-init" "$root/init"
+cp "$machine/boot/vmlinuz" "$work/image/"
+(cd "$root" && python3 -I "$here/seed/root/newc.py" | gzip -n -1) >"$work/image/initramfs.gz"
+(cd "$work/image" && sha256sum vmlinuz initramfs.gz >SHA256SUMS)
+mv -Tn "$work/image" "$dest"
+test ! -e "$work/image"
