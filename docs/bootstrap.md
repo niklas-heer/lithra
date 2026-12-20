@@ -147,7 +147,17 @@ Lithra copies project files with mode `0644` or `0755` according to the owner ex
 
 ### Compare Rust machines on separate hosts
 
-Use the same clean checkout and source pins on both x86-64 Linux hosts. Build each machine independently. Only the small reports need to travel between hosts.
+On December 20, 2026, a ThinkPad and a Fly.io Machine built byte-identical Rust build environments from hex0. I downloaded the Fly output and [compared the directories](../tests/fixtures/boots/rust-builder/cross-host/comparison.log). All 10,716 files matched byte for byte, including the kernel and compressed initramfs. All modes and 489 symlink targets matched too.
+
+The [ThinkPad](../tests/fixtures/boots/rust-builder/repeated/from-hex0.log) ran Linux `7.3.6-17-omarchy` on a Ryzen 7 PRO 7840U. The [Fly build](../tests/fixtures/boots/rust-builder/cross-host/fly.log) ran Linux `6.12.122-fly` on four AMD EPYC vCPUs with 8 GiB of RAM. It took 84 minutes and 15 seconds.
+
+Both builds used the same static Lithra launcher, 39 pinned source archives and project files. Each started with an empty output directory. The Fly host used Debian tools to launch the job and collect the results. Only the launcher, project files, archives, kernel interfaces and writable scratch space were visible inside the offline build. The Fly build had no access to the ThinkPad outputs or expected hashes.
+
+I booted the downloaded Fly image locally in QEMU without disks or networking. It rebuilt TinyCC from hex0. On a second boot with a saved compiler disk attached read-only, GCC and mrustc compiled the C++ and Rust probes. Both programs ran successfully.
+
+This comparison covers the compiler-free environment that can build Rust. The [Rust compiler comparison](#compare-two-full-rust-builds) was a separate experiment on one host.
+
+To repeat the recorded comparison, use a clean checkout of `43c8464` on x86-64 Linux and build the static CLI with `mise run build-static`. Put `target/x86_64-unknown-linux-musl/release` on PATH. The ThinkPad and Fly project inputs were identical at `ad9f231` and `43c8464`.
 
 ```sh
 lithra bootstrap --through rust-builder --fetch-only --cache sources
@@ -156,7 +166,7 @@ scripts/compare-rust-machines --manifest from-hex0 > local.manifest
 diff -u tests/fixtures/boots/rust-builder/repeated/thinkpad.manifest local.manifest
 ```
 
-The [ThinkPad report](../tests/fixtures/boots/rust-builder/repeated/thinkpad.manifest) covers the project inputs at `ad9f231`. Both local builds above produced it. For a different project snapshot, compare reports from that snapshot. A matching report verifies the outputs by SHA-256. It cannot establish that the builds ran independently. Keep each host's build log and record the revision and starting point.
+For another revision, build it independently on both hosts and compare their reports with each other. Only the small reports need to travel between hosts. A matching report verifies the outputs by SHA-256. Keep each host's build log and record the revision and starting point to document how it was built.
 
 The first six lines identify the boot files, project archive and input lists. Three more SHA-256 hashes cover the unpacked machine, including the boot directory.
 
@@ -165,6 +175,21 @@ The first six lines identify the boot files, project archive and input lists. Th
 - `targets` covers symlink targets in link path order, without following them.
 
 The script uses GNU tools, byte ordering and NUL separators. Host ownership, timestamps and inode numbers do not enter the report. If the reports differ, [compare the two directories](#compare-two-rust-machines) on one host to locate the changed files.
+
+### Check the temporary GCC compilers across hosts
+
+The Rust machine removes its temporary compilers before packing the image. To check those compilers directly, use a CLI built with the archive ordering fix and the same source cache.
+
+```sh
+lithra bootstrap --through gcc --cache sources --offline -o gcc-checkpoint
+scripts/check-gcc-checkpoint gcc-checkpoint
+```
+
+On December 20, 2026, the initial musl builds on the ThinkPad and Fly differed in GCC 4.7.4’s `libstdc++.a`. All 124 extracted object files matched. Libtool added them to the archive in filesystem order. Fifteen installed GCC 10.5.0 executables also differed.
+
+The [musl bootstrap](../src/plan/native/bootstrap/builder/build) now sorts each group of objects before archiving it, as the [glibc bootstrap](../scripts/seed/gcc) already did. I rebuilt the GCC checkpoint from hex0 on both hosts with this change. The [checkpoint check](../scripts/check-gcc-checkpoint) covers 2,017 regular files, including 720 under `g4` and 933 under `compiler`. Both checkpoints matched the [same manifest](../tests/fixtures/boots/rust-builder/cross-host/gcc.manifest), including paths, modes and symlink targets.
+
+I also built the complete machine locally from the corrected checkpoint. Only `root/recipe/project.tar` and the initramfs containing it changed because the project includes the updated recipe. The two-host image comparison above used the earlier recipe.
 
 ### Compile a Rust program from source
 

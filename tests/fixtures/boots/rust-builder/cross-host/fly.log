@@ -1,0 +1,108 @@
+Lithra Rust machine build 43c8464
+Sun Dec 20 21:26:16 UTC 2026
+Linux 6.12.122-fly x86_64 GNU/Linux
+model name	: AMD EPYC
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vdc         24G   28K   23G   1% /work
+9bb206e5b9bb5881eccc1abceb6c490085aa078917f5823455c1248ccb9116a0  /lithra
+Building the 32-bit compiler from hex0
+Building the 64-bit compiler and bootstrap runtime
+Building musl and TinyCC with ../initial
+Building musl and TinyCC with ../stage2
+Building bzip2 and BusyBox with the verified TinyCC seed
+Building Make
+Building binutils
+Building bash
+Building m4
+Building gmp
+Building mpfr
+Building mpc
+Building gawk
+GNU Make 4.4.1
+GNU bash, version 5.3.0(1)-release (x86_64-pc-linux-musl)
+GNU assembler (GNU Binutils) 2.44
+GNU ld (GNU Binutils) 2.44
+Building GCC 4.7.4 and musl
+g++ (GCC) 4.7.4
+Building GCC 10.5.0
+g++ (GCC) 10.5.0
+Verified all 234 TinyCC and musl seed files. Published gcc in /out/.tmplxQytE/checkpoint
+Building bison
+Building flex
+Building sed
+Building grep
+Building zlib and libelf for the kernel tools
+Building GNU find and diff
+Compiling the Linux kernel with GCC 10.5
+Building temporary Python for glibc
+Building static coreutils
+Building static BusyBox for the Rust machine
+Building glibc
+built with glibc
+Building gmp
+Building mpfr
+Building mpc
+Building isl
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+/sources/gcc: OK
+/sources/gcc10: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+Building GCC 4.7.4 and its C++ standard library with TinyCC
+g++ (GCC) 4.7.4
+Copyright (C) 2012 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+10.5.0
+LITHRA BOOTSTRAP PASSED (gcc)
+Building zlib
+Building xz
+Building gzip
+Building tar
+Building diffutils
+Building patch
+Building bzip2
+Building pkgconf
+Building perl
+Building openssl
+Building ssh2
+Building curl
+Building python
+Building ninja
+Building cmake
+cmake version 3.31.6
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+1.12.1
+Checking the Rust builder from hex0
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+LITHRA BOOTSTRAP PASSED (tinycc)
+Published Rust builder in /out/machine
+Sun Dec 20 22:50:31 UTC 2026
+45971fae557a28ac2f78fb51390ed493da04620691ce248e30838a51949e5c2e  boot/config
+7855cdb8c2cd6068ec3e52ea8670573a11d5efed4f253006a5a346cbb23af26b  boot/vmlinuz
+75e97a1b1f939e1feb96bc8fcf5364777c228d7487837599bc352773b53e05f5  boot/initramfs.gz
+8c375f023ac5008c5091a2dcae922f6790f11df3643990212c25cb5dd86b1d81  root/recipe/project.tar
+52cdf14f27808ee9f16b3ed9b23677ff7cb8021e7ca96c1a1ee853db7c4c2d15  root/recipe/project.crates
+c224e3210691dfda1c3bb77ea23927cf33ecf6ba86ce7f99c3635305591f2382  root/recipe/sources
+92411b9e74c6681afd30ff9c81bc5eb7e4c154f861548126ba307fb13fe43973  machine.tree
+44db691169a96960495a7020d6368d229c0d3354078dc2ee8109ee85fde20977  contents
+f3524dab5880bd505e0c35bd5d23e83769d872f524fc034d74b8c3490698e93f  targets
+    666 d
+  10716 f
+    489 l
+LITHRA REPORT COMPLETE
+BUILD_EXIT=0

@@ -83,6 +83,10 @@ test "$1" = tools && exit 0
 
 gcc4() {
     unpack gcc gcc
+    # Libtool collects extracted C++ objects in filesystem order. Keep the
+    # original archive groups, sorting only the members within each group.
+    sed -i '/my_oldobjs=.*find .*my_xdir/s/| \$NL2SP/| LC_ALL=C sort | $NL2SP/' ltmain.sh
+    grep -Fq 'LC_ALL=C sort | $NL2SP' ltmain.sh
     sed -i 's/struct ucontext/ucontext_t/g' libgcc/config/i386/linux-unwind.h
     sed -i 's@os_include_dir="os/gnu-linux"@os_include_dir="os/generic"@' libstdc++-v3/configure.host
     export SHELL=/usr/bin/bash CONFIG_SHELL=/usr/bin/bash

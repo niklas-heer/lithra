@@ -1,0 +1,27 @@
+#!/bin/bash
+# Verify a standalone Linux --through gcc checkpoint against the cross-host build.
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 1 ]] || { echo 'Usage: scripts/check-gcc-checkpoint CHECKPOINT' >&2; exit 2; }
+repo=$(dirname "$(dirname "$(realpath "$0")")")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+(
+    cd -- "$1/root"
+    digest() {
+        local hash
+        hash=$(sha256sum)
+        printf '%s  %s\n' "${hash%% *}" "$1"
+    }
+    files() {
+        find "$1" -type f -print0 | sort -z | xargs -0 sha256sum -- | digest "$2"
+    }
+    files g4 g4.files
+    files compiler compiler.files
+    files . all.files
+    find . -mindepth 1 -printf '%y %m %P\0' | sort -z | digest paths-and-modes
+    find . -type l -print0 | sort -z | xargs -0 -r readlink -z -- | digest symlink-targets
+    sha256sum g4/lib64/libstdc++.a g4/bin/gcc compiler/bin/gcc
+) >"$work/current"
+diff -u "$repo/tests/fixtures/boots/rust-builder/cross-host/gcc.manifest" "$work/current"
+cat "$work/current"
