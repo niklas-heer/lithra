@@ -110,6 +110,13 @@ impl Store {
             Build::Configure(s) => {
                 let staged = work.join("dest");
                 let mut configure = Command::new("./configure");
+                if sdk.is_some() {
+                    Sdk::drivers(work)?;
+                    configure
+                        .env("CC", "/work/drivers/gcc")
+                        .env("CXX", "/work/drivers/g++")
+                        .env("LDFLAGS", "-static");
+                }
                 let prefix = if s.fixed_prefix || sdk.is_some() {
                     configure.env("CFLAGS", "-O2 -g0");
                     Path::new("/usr")
@@ -164,6 +171,13 @@ impl Store {
             Build::Toolkit | Build::Linux(_) | Build::Forge(_) => {
                 return Err(Error::other("unexpected toolkit archive"));
             }
+        }
+        if sdk.is_some() {
+            builder.run(
+                Command::new("/bin/bash")
+                    .args(["-c", include_str!("check-static"), "check-static"])
+                    .arg(guest.join(out.strip_prefix(work).map_err(Error::other)?)),
+            )?;
         }
         Ok(())
     }
@@ -245,6 +259,12 @@ impl<'a> Builder<'a> {
             ])
             .arg(guest.join("target"))
             .env("CARGO_PROFILE_RELEASE_STRIP", "symbols");
+        let mut target = self.work.join("target");
+        if self.sdk.is_some() {
+            let triple = "x86_64-unknown-linux-gnu";
+            cargo.args(["--target", triple]);
+            target.push(triple);
+        }
         if !s.features.is_empty() {
             cargo.arg("--features").arg(s.features.join(","));
         }
@@ -254,7 +274,7 @@ impl<'a> Builder<'a> {
         self.run(&mut cargo)?;
         fs::create_dir_all(out.join("bin"))?;
         fs::copy(
-            self.work.join("target/release").join(&s.binary),
+            target.join("release").join(&s.binary),
             out.join("bin").join(&s.binary),
         )?;
         Ok(())

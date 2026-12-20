@@ -71,7 +71,9 @@ Keep each log under a distinct name and pass both paths to `scripts/compare-repl
 
 ## Host requirements for the first machine
 
-I tested on x86-64 Linux with 32-bit x86 execution enabled, unprivileged user namespaces and Bubblewrap. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.
+I tested on x86-64 Linux with 32-bit x86 execution and unprivileged user namespaces enabled. The scripts assume the merged `/usr` layout used by Arch Linux, with glibc startup objects in `/usr/lib` and the dynamic loader at `/lib64/ld-linux-x86-64.so.2`. A kernel that cannot execute 32-bit ELF files will stop at the first program.
+
+The [launcher](../scripts/isolate) uses the static Lithra CLI when available, then the release CLI. Set `LITHRA_LAUNCHER` to select another Lithra executable. Before the first CLI exists, the launcher uses Bash and the util-linux commands `unshare`, `mount` and `setpriv`.
 
 Install Bash, curl, GNU tar, gzip, bzip2, xz, GNU Make, binutils, Bison, Flex, Perl and the [listed utilities](../src/plan/forge/sandbox). Install Python, CMake, Ninja and pkg-config for the sandbox. The compiler builds use system headers and libraries including glibc, GMP, MPFR, MPC and zlib. The full Rust build also uses OpenSSL, libssh2 and libcurl. The full Rust experiment needs Git and Python 3.11 or newer. The first builds can occupy several cores for minutes. Forge also builds a second GCC and a Linux kernel.
 
@@ -128,7 +130,7 @@ The guest uses its own kernel, shell, headers, libraries, assembler and linker. 
 
 Once you have a builder, it can [make its successor](../scripts/seed/root/renew) offline. Each generation keeps the previous project snapshot. It rebuilds the SDK, Linux, glibc, arithmetic libraries, Python, Perl, CMake and the other tools. It removes both temporary compilers before packing the new machine.
 
-To upgrade an existing machine, use the same source cache you populated with `scripts/bootstrap --forge` and `scripts/toolroot`. The [local launcher](../scripts/renew) uses Bash, core utilities, Bubblewrap and the host Linux kernel. The build sees only the previous machine, pinned archives, recipes, kernel configuration and a private workspace.
+To upgrade an existing machine, use the same source cache you populated with `scripts/bootstrap --forge` and `scripts/toolroot`. The [local launcher](../scripts/renew) uses Bash, core utilities, the namespace launcher and the host Linux kernel. The build sees only the previous machine, pinned archives, recipes, kernel configuration and a private workspace.
 
 ```sh
 scripts/renew scratch/builder -o scratch/next
@@ -239,7 +241,7 @@ done
 
 ## Keep the compiler
 
-Run [the same recipe](../scripts/seed/root/rebuild) under Bubblewrap to publish the result directly to a directory. This shares the host kernel, so it requires 32-bit execution. The build can see its own processes, the prepared filesystem, offline cache, working directory, temporary files and device nodes. It refuses to start if a compiler is on its path.
+Run [the same recipe](../scripts/seed/root/rebuild) in Linux namespaces to publish the result directly to a directory. This shares the host kernel, so it requires 32-bit execution. The build can see its own processes, the prepared filesystem, offline cache, working directory, temporary files and device nodes. It refuses to start if a compiler is on its path.
 
 ```sh
 scripts/rebuild scratch/builder --gcc4 -o scratch/closed
@@ -324,7 +326,7 @@ scripts/rebuild scratch/builder --from-rustc scratch/rust90 --jobs 1 -o scratch/
 scratch/cli/bin/lithra plan forge
 ```
 
-The [build script](../scripts/seed/root/lithra) starts with an empty Cargo home. It verifies the crates against the machine's copy of Cargo.lock and builds the CLI offline. It runs the CLI and evaluates the Forge recipe before publishing the directory. The executable needs a compatible glibc runtime.
+The [build script](../scripts/seed/root/lithra) starts with an empty Cargo home. It verifies the crates against the machine's copy of Cargo.lock and builds the CLI offline. It runs the CLI and evaluates the Forge recipe before publishing the directory. The Rust 1.97.1 release build links statically. The earlier Rust 1.90 debug checkpoint still needs compatible glibc libraries.
 
 If you have a release build, [compare the two executables](../scripts/check-source-cli). This optional check runs both with an empty environment and a missing tool path. It compares all bundled plans, a changed option, a local recipe and three error cases.
 
@@ -395,6 +397,10 @@ The [Go bootstrap](../scripts/seed/native-go) runs without networking. GCC build
 The [dependency loader](../scripts/seed/native-inputs.py) checks the source archives for bat, fd, ripgrep and fzf against the Morrow recipes. It uses their Cargo.lock checksums and go.sum hashes to prepare local registries. Rerun SDK preparation when these dependencies change.
 
 On December 20, 2026, the x86-64 Linux check used GCC 10.5.0 and Rust 1.97.1 from a completed hex0 run. With an unusable host PATH, [the check](../scripts/check-native-sdk) compiled and ran C, Rust and Go programs offline. The fresh rebuild matched every output. The jq project also matched after enabling deterministic archive indexes. The original index in `libonig.a` recorded the time of the build.
+
+With the static CLI, pass `--standalone` to the check. It runs the build inside a second namespace with only the CLI, SDK, project, temporary storage, process files and device nodes. Each test program then runs as the only file in a fresh root. The check also tries to install a deliberately dynamic C binary and expects Lithra to reject it.
+
+On December 20, 2026, the SDK rebuilt without Bubblewrap matched the previous SDK digest. Both the musl CLI and the static CLI built by the source-built Rust 1.97.1 toolchain passed the standalone check. The [catalog check](../scripts/check-native-catalog) ran all 14 primary commands without a system library tree. It also checked a SQLite query and regex matching in jq and ripgrep.
 
 These checks reuse the compiler and build machine. They cover native package builds on one machine. The compiler comparisons below have separate procedures.
 

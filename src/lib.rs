@@ -25,3 +25,11 @@ mod tests {
 
 mod plan;
 pub use plan::{Dev, Plan, Receipt, Store, capsule, catalog, os};
+
+/// Start Lithra's namespace launcher in a fresh, single-threaded process.
+#[must_use]
+pub fn isolate_command() -> std::process::Command {
+    let mut command = std::process::Command::new("/proc/self/exe");
+    command.arg("isolate");
+    command
+}

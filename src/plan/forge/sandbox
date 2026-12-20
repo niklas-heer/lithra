@@ -1,7 +1,12 @@
 #!/bin/bash
 # Keep the host's compiler drivers, private headers and back ends out of the build.
 set -euo pipefail
-box=(bwrap --die-with-parent --new-session --unshare-all --clearenv
+if [[ -n ${LITHRA_LAUNCHER:-} ]]; then
+    launcher=("$LITHRA_LAUNCHER" isolate)
+else
+    launcher=("$LITHRA_ISOLATE")
+fi
+box=("${launcher[@]}" --die-with-parent --new-session --unshare-all --clearenv
     --dev /dev --proc /proc --tmpfs /tmp --dir /usr/bin
     --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib /lib64
     --symlink lib /usr/lib64 --ro-bind /usr/include /usr/include

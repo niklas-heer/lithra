@@ -8,6 +8,8 @@ use lithra::{Plan, Store};
 mod boot;
 mod dev;
 mod history;
+#[cfg(target_os = "linux")]
+mod isolate;
 mod machine;
 mod os;
 
@@ -278,7 +280,7 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
     }
     let out = cache.open()?.realize(plan).map_err(|e| e.to_string())?;
     let mut cmd = if plan.is_forge() {
-        let mut shell = Command::new("bwrap");
+        let mut shell = lithra::isolate_command();
         shell
             .args([
                 "--die-with-parent",
@@ -454,6 +456,15 @@ fn dispatch() -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "linux")]
+    if let Some(mode) = std::env::args_os().nth(1)
+        && (mode == "isolate" || mode == "__enter")
+    {
+        return isolate::run(mode == "__enter").unwrap_or_else(|e| {
+            eprintln!("lithra isolate: {e}");
+            ExitCode::FAILURE
+        });
+    }
     if let Err(error) = dispatch() {
         eprintln!("lithra: {error}");
         return ExitCode::FAILURE;

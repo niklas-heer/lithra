@@ -74,8 +74,32 @@ impl Sdk {
         Ok(())
     }
 
+    // Libtool can strip -static from both CC and LDFLAGS. Apply it in the
+    // driver so the final link always requests the SDK's static libraries.
+    pub(super) fn drivers(work: &Path) -> io::Result<()> {
+        use std::os::unix::fs::PermissionsExt as _;
+        let bin = work.join("drivers");
+        fs::create_dir(&bin)?;
+        for (name, tool) in [
+            ("cc", "gcc"),
+            ("gcc", "gcc"),
+            ("g++", "g++"),
+            ("c++", "g++"),
+        ] {
+            let path = bin.join(name);
+            fs::write(
+                &path,
+                format!("#!/bin/sh\nexec /out/modern/bin/{tool} \"$@\" -static\n"),
+            )?;
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn vendor_config(work: &Path) -> io::Result<()> {
         fs::create_dir(work.join(".cargo"))?;
+        // GCC was configured without shared libraries. Its unwinder lives in libgcc.a.
+        fs::write(work.join(".cargo/libgcc_eh.a"), "INPUT(-lgcc)\n")?;
         fs::write(
             work.join(".cargo/config.toml"),
             r#"
@@ -95,13 +119,7 @@ directory = "/vendor"
         cmd: &Command,
     ) -> io::Result<Command> {
         self.verify()?;
-        let launcher = Path::new("/usr/bin/bwrap");
-        if !launcher.is_file() {
-            return Err(Error::other(
-                "native SDK builds require Bubblewrap at /usr/bin/bwrap",
-            ));
-        }
-        let mut launch = Command::new(launcher);
+        let mut launch = crate::isolate_command();
         launch
             .env_clear()
             .args([
@@ -109,6 +127,10 @@ directory = "/vendor"
                 "--new-session",
                 "--unshare-all",
                 "--clearenv",
+                "--uid",
+                "1000",
+                "--gid",
+                "1000",
                 "--ro-bind",
             ])
             .arg(&self.root)
@@ -125,7 +147,10 @@ directory = "/vendor"
                 .arg(format!("/inputs/{index}"));
         }
         for (key, value) in [
-            ("PATH", "/out/modern/bin:/out/rust/bin:/go/bin:/usr/bin"),
+            (
+                "PATH",
+                "/work/drivers:/out/modern/bin:/out/rust/bin:/go/bin:/usr/bin",
+            ),
             ("HOME", "/tmp"),
             ("TMPDIR", "/tmp"),
             ("LC_ALL", "C"),
@@ -134,6 +159,11 @@ directory = "/vendor"
             ("CARGO_HOME", "/tmp/cargo"),
             ("CARGO_NET_OFFLINE", "true"),
             ("CARGO_BUILD_JOBS", "4"),
+            (
+                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS",
+                "-C target-feature=+crt-static -L native=/work/.cargo",
+            ),
+            ("LIBZ_SYS_STATIC", "1"),
             ("GOPROXY", "file:///proxy"),
             ("GOSUMDB", "off"),
             ("GOMAXPROCS", "4"),

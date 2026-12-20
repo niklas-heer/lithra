@@ -162,7 +162,7 @@ set -- "$store"/*-nix-*/bin/nix-instantiate
 test "$#" = 1 && test -x "$1" || exit 1
 nix="/nix/store/${1#"$store"/}"
 bench=$(cargo build --locked --release --bench config --message-format=json | python3 -c 'import json,sys; print(next(m["executable"] for m in map(json.loads,sys.stdin) if m.get("target",{}).get("name")=="config" and m.get("executable")))')
-bwrap --unshare-all --dev /dev --proc /proc --tmpfs /tmp \
+target/release/lithra isolate --unshare-all --dev /dev --proc /proc --tmpfs /tmp \
   --ro-bind "$store" /nix/store --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib /lib64 --symlink usr/bin /bin \
   --ro-bind "$PWD/examples" /work/examples --ro-bind "$PWD/benches/fixtures" /work/benches/fixtures \
   --ro-bind "$bench" /bench --ro-bind "$PWD/target/release/lithra" /lithra --chdir /work \

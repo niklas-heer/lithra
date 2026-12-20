@@ -1,6 +1,7 @@
 #!/bin/bash
 # Upgrade an existing builder, including machines that predate guest renewal.
 set -euo pipefail
+export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 machine=${1:?supply a build machine}
 shift
 cache=scratch/compiler-sources
@@ -26,7 +27,7 @@ work=$(mktemp -d "$(dirname "$(realpath -m "$out")")/.renew.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 extra=()
 if [[ -n $compiler ]]; then extra=(--ro-bind "$compiler/modern" /work/modern); fi
-bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
     --cap-add CAP_SYS_CHROOT --cap-add CAP_SYS_ADMIN --ro-bind "$machine/root" / \
     --dev /dev --proc /proc --tmpfs /tmp --ro-bind "$cache" /sources --bind "$work" /work \
     --ro-bind "$here/seed" /work/seed --ro-bind "$here/../src/plan/forge/bootstrap" /work/bootstrap \

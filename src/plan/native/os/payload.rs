@@ -180,7 +180,7 @@ fn compile(work: &Path, names: &[String]) -> io::Result<()> {
     eprintln!("  build  {}", names.join(", "));
     let log = work.join("build.log");
     let output = File::create(&log)?;
-    let status = Command::new("bwrap")
+    let status = crate::isolate_command()
         .args([
             "--die-with-parent",
             "--new-session",

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Bubblewrap creates namespaces. The kernel then runs only tools from the machine.
+# Run only tools from the machine inside private Linux namespaces.
 set -euo pipefail
+export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 machine=${1:?supply a build machine}
 shift
 cache=scratch/compiler-sources
@@ -50,7 +51,7 @@ if [[ -n $compiler ]]; then
     output=$work/cli
     command=(/recipe/root/lithra /work /sources "$jobs")
 fi
-bwrap --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
     --cap-add CAP_SYS_CHROOT --ro-bind "$machine/root" / --dev /dev --proc /proc --tmpfs /tmp \
     --ro-bind "$cache" /sources --bind "$work" /work \
     "${mounts[@]}" --chdir /work /bin/bash "${command[@]}"

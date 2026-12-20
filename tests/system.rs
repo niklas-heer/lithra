@@ -840,7 +840,9 @@ cargo() {
     echo "$@"
     if [[ " $* " == *' --release '* ]]; then
         test -z "${RUSTC_WRAPPER:-}"
-        output=target/release
+        [[ $CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS == *+crt-static* ]]
+        grep -Fxq 'INPUT(-lgcc)' .cargo/libgcc_eh.a
+        output=target/x86_64-unknown-linux-gnu/release
     else
         test -x "$RUSTC_WRAPPER"
         output=target/debug
@@ -849,7 +851,8 @@ cargo() {
     cp /bin/true "$output/lithra"
 }
 # The crate reader leaves its loop variable in the caller's shell.
-source() { project=$work; version=; }
+source() { project=$work; version=; mkdir -p .cargo; }
+readelf() { echo "No dynamic section"; }
 . "$1" "$PWD" /unused 2"#,
                 "guest-test",
                 concat!(env!("CARGO_MANIFEST_DIR"), "/scripts/seed/root/lithra"),
@@ -860,7 +863,7 @@ source() { project=$work; version=; }
     let current = run("1.97.1 (test)", "1.97.1");
     assert!(current.status.success(), "{current:?}");
     let flags = String::from_utf8_lossy(&current.stdout);
-    assert!(flags.contains("build --frozen --release"));
+    assert!(flags.contains("build --frozen --release --target x86_64-unknown-linux-gnu"));
     assert!(!flags.contains("--ignore-rust-version"));
     let first = run("1.90.0-stable-mrustc", "1.90.0");
     assert!(first.status.success(), "{first:?}");

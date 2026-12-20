@@ -34,8 +34,11 @@ pub pure fn package() -> lithra.Package {{
 ''')
 
 
+standalone = sys.argv[-1] == "--standalone"
+if standalone:
+    sys.argv.pop()
 if len(sys.argv) != 3:
-    sys.exit("Usage: scripts/check-native-sdk CLI SDK")
+    sys.exit("Usage: scripts/check-native-sdk CLI SDK [--standalone]")
 cli, sdk = (Path(arg).resolve(strict=True) for arg in sys.argv[1:])
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
@@ -44,7 +47,11 @@ with tempfile.TemporaryDirectory() as tmp:
     package("ctest", ("Configure", "Source"), {
         "configure": '''#!/bin/sh
 set -eu
-test "$PATH" = /out/modern/bin:/out/rust/bin:/go/bin:/usr/bin
+test "$(command -v cc)" = /work/drivers/cc
+test ! -e /usr/bin/bwrap
+test "$(id -u)" = 1000
+grep -q '^CapEff:[[:space:]]*0*$' /proc/self/status
+test ! -w /usr/bin
 test -z "${LEAK-}"
 test ! -e /missing
 test ! -e /usr/bin/gcc
@@ -82,6 +89,13 @@ pub pure fn dev() -> lithra.Dev {
     def run(*args):
         env = {"LITHRA_SDK": str(sdk), "PATH": "/missing", "LEAK": "yes", "CC": "/missing/cc",
                "CARGO_HOME": "/missing", "RUSTC": "/missing/rustc", "GOROOT": "/missing"}
+        if standalone and args[0] != "isolate":
+            # Even the process orchestrating the build has no system library tree.
+            args = ["isolate", "--uid", "1000", "--gid", "1000", "--proc", "/proc",
+                    "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", cli, "/lithra",
+                    "--ro-bind", sdk, "/sdk", "--bind", work, "/project", "--chdir", "/project",
+                    "--setenv", "LITHRA_SDK", "/sdk", "--setenv", "PATH", "/missing",
+                    "--setenv", "LEAK", "yes", "--", "/lithra", *args]
         return subprocess.check_output([cli, *args], cwd=work, env=env)
 
     dev = ["dev", "--recipes", ".", "--offline"]
@@ -99,4 +113,26 @@ pub pure fn dev() -> lithra.Dev {
     for name, result in [("ctest", b"C"), ("rstest", b"Rust"), ("gotest", b"Go")]:
         if run(*dev, "--locked", "dev.json", "--", name).strip() != result:
             sys.exit(f"unexpected output from {name}")
+        # Mount just this executable. There is no system loader or library tree.
+        binary, = (work / ".lithra/store").glob(f"*-dev/out/bin/{name}")
+        if run("isolate", "--ro-bind", binary, "/probe", "--", "/probe").strip() != result:
+            sys.exit(f"{name} needs a host runtime")
     print(run("verify", "dev.json", "--rebuild").decode().strip())
+
+    # Simulate a package ignoring the compiler driver and linking dynamically.
+    package("dynamic", ("Configure", "Source"), {
+        "configure": """#!/bin/sh
+cat > Makefile <<'MAKE'
+all:
+\t/out/modern/bin/gcc main.c -o dynamic
+install:
+\tmkdir -p "$(DESTDIR)/usr/bin"
+\tcp dynamic "$(DESTDIR)/usr/bin/"
+MAKE
+""",
+        "main.c": "int main(void) { return 0; }\n",
+    })
+    bad = subprocess.run([cli, "install", "dynamic", "--recipes", ".", "--offline"],
+                         cwd=work, capture_output=True, env={"LITHRA_SDK": str(sdk), "PATH": "/missing"})
+    if bad.returncode == 0 or b"needs a dynamic loader" not in bad.stderr:
+        sys.exit(f"expected a rejected dynamic binary, got {bad.stderr!r}")

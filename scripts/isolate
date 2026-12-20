@@ -1,0 +1,76 @@
+#!/bin/bash
+# Early bootstrap can run before a compiler or Lithra exists. Only that path
+# needs the host's util-linux tools. Ordinary builds use the embedded launcher.
+set -euo pipefail
+repo=$(dirname "$(dirname "$(realpath "$0")")")
+if [[ -n ${LITHRA_LAUNCHER:-} ]]; then
+    exec "$LITHRA_LAUNCHER" isolate "$@"
+fi
+for cli in "$repo"/target/{x86_64-unknown-linux-musl/release,release}/lithra; do
+    if [[ -x $cli ]]; then exec "$cli" isolate "$@"; fi
+done
+
+root=$(mktemp -d)
+trap 'rmdir "$root"' EXIT
+unshare --map-root-user --mount --pid --fork --kill-child --net --uts --ipc \
+    --propagation private --mount-proc bash -eu -s -- "$root" "$@" <<'SETUP'
+root=$1
+shift
+mount -t tmpfs -o nosuid,nodev tmpfs "$root"
+cwd=/
+vars=()
+caps=-all,+sys_chroot
+destination() {
+    [[ $1 == /* && $1 != *..* ]]
+    dest=$root$1
+    [[ $(realpath -m "$dest") == "$(realpath -ms "$dest")" ]]
+}
+while [[ $1 == --* ]]; do
+    case "$1" in
+        --die-with-parent|--new-session|--unshare-all|--clearenv) shift ;;
+        --uid|--gid) [[ $2 == 0 ]]; shift 2 ;;
+        --cap-add)
+            case "$2" in
+                CAP_SYS_CHROOT) ;;
+                CAP_SYS_ADMIN) caps+=,+sys_admin ;;
+                *) exit 2 ;;
+            esac
+            shift 2 ;;
+        --setenv) vars+=("$2=$3"); shift 3 ;;
+        --chdir) cwd=$2; shift 2 ;;
+        --dir) destination "$2"; mkdir -p "$dest"; shift 2 ;;
+        --symlink) destination "$3"; ln -s "$2" "$dest"; shift 3 ;;
+        --bind|--ro-bind)
+            destination "$3"
+            if [[ -d $2 ]]; then
+                mkdir -p "$dest"
+            elif [[ ! -e $dest ]]; then
+                mkdir -p "$(dirname "$dest")"
+                touch "$dest"
+            fi
+            mount --bind "$2" "$dest"
+            if [[ $1 == --ro-bind ]]; then mount -o remount,bind,ro,nosuid,nodev "$dest"; fi
+            shift 3 ;;
+        --tmpfs|--dev|--proc)
+            destination "$2"
+            mkdir -p "$dest"
+            case "$1" in
+                --tmpfs) mount -t tmpfs tmpfs "$dest" ;;
+                --proc) mount -t proc proc "$dest" ;;
+                --dev)
+                    mount -t tmpfs -o mode=755 tmpfs "$dest"
+                    for file in null zero random urandom tty full; do
+                        touch "$dest/$file"
+                        mount --bind "/dev/$file" "$dest/$file"
+                    done
+                    ln -s /proc/self/fd "$dest/fd"
+                    mkdir "$dest/shm" ;;
+            esac
+            shift 2 ;;
+        --) shift; break ;;
+        *) echo "Unsupported bootstrap mount option $1" >&2; exit 2 ;;
+    esac
+done
+exec setpriv --no-new-privs --bounding-set="$caps" env -i "${vars[@]}" \
+    /usr/bin/unshare --root "$root" --wd "$cwd" -- "$@"
+SETUP

@@ -29,7 +29,7 @@ forge_image() {
     echo 'Building the kernel and guest with only the Forge SDK'
     mkdir -p "$work/root/bin" "$work/image"
     cp "$work/out/sdk"/{sdk.tar.gz,busybox} "$work/inputs/"
-    bwrap --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+    "$LITHRA_ISOLATE" --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
         --cap-add CAP_SYS_CHROOT --clearenv --bind "$work/root" / \
         --ro-bind "$work/inputs" /inputs --ro-bind "$work/inputs/busybox" /bin/busybox \
         --bind "$work/image" /output --proc /proc --dev /dev --chdir / \

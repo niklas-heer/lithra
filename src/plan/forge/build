@@ -1,5 +1,5 @@
 #!/bin/busybox sh
-# Runs in a fresh filesystem, either inside Bubblewrap or in the booted seed.
+# Runs in a fresh filesystem, either in private namespaces or in the booted seed.
 set -euo pipefail
 umask 022
 export PATH=/sdk/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME=/root LC_ALL=C TZ=UTC

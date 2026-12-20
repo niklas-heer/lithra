@@ -14,7 +14,7 @@ Boot with QEMU and recompile the kernel and userspace in memory.
     -nic none -nographic -no-reboot -kernel guest/boot/vmlinuz \
     -initrd seed.img -append 'console=ttyS0 quiet panic=-1 lithra.rebuild'
 
-For the default recipe, these shortcuts run the compiler check in Bubblewrap,
+For the default recipe, these shortcuts run the compiler check in private namespaces,
 boot the small guest in QEMU, or rebuild the system inside QEMU.
 
   ./lithra run forge --offline -- recompile

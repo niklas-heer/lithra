@@ -13,7 +13,7 @@ echo 'Building the first compiler from hexadecimal source'
         mkdir -p dev
         run=(chroot "$PWD")
     else
-        run=(bwrap --die-with-parent --new-session --unshare-all --clearenv --bind "$PWD" / --dev /dev --chdir /)
+        run=("$LITHRA_ISOLATE" --die-with-parent --new-session --unshare-all --clearenv --bind "$PWD" / --dev /dev --chdir /)
     fi
     "${run[@]}" "/$seed" x86/kaem-minimal.hex0 x86/artifact/kaem-optional-seed
     "${run[@]}" /x86/artifact/kaem-optional-seed

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Publish a fresh FAT volume. No block device or caller path reaches the formatter.
 set -euo pipefail
+export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 if [[ ( $# != 3 && $# != 6 ) || ( $# == 6 && $4 != --sign ) || $2 != -o ||
       ! -s $1/EFI/BOOT/BOOTX64.EFI || ! -x $1/root/sdk/bin/busybox ||
       -z $3 || -e $3 || -L $3 ]]; then
@@ -17,7 +18,7 @@ if (( $# == 6 )); then
     sbverify --cert "$6" "$work/signed.efi"
     efi=$work/signed.efi
 fi
-bwrap --clearenv --die-with-parent --unshare-all --new-session --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --clearenv --die-with-parent --unshare-all --new-session --uid 0 --gid 0 \
     --ro-bind "$1/root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$work" /work \
     --ro-bind "$efi" /tmp/BOOTX64.EFI --ro-bind "$here/efi.py" /tmp/efi.py \
     --setenv PATH /usr/bin --chdir /work /usr/bin/python3 -IB /tmp/efi.py

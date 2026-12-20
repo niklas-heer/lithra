@@ -61,7 +61,7 @@ See the [systems guide](docs/systems.md) for a graphical desktop, source builds,
 
 ## Make a machine that can make another
 
-Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge with Bubblewrap and downloads about 306 MiB. If you already built Forge, add `--offline`.
+Start with the [static CLI](#build-and-boot-the-source-system) on x86-64 Linux. The first `pack` builds Forge in Linux namespaces and downloads about 306 MiB. If you already built Forge, add `--offline`.
 
 ```sh
 lithra pack -o ember
@@ -104,7 +104,7 @@ The [machine record](src/lithra.mr) maps program names to C source. The guest co
 
 ## Build and boot the source system
 
-Use x86-64 Linux with Bubblewrap (`bwrap`) and unprivileged user namespaces. Booting also requires `qemu-system-x86_64`. KVM speeds up the full rebuild.
+Use x86-64 Linux with unprivileged user namespaces. Booting also requires `qemu-system-x86_64`. KVM speeds up the full rebuild.
 
 For the **first build**, provide GCC and G++, static C and C++ libraries and Linux headers. Forge also uses Bash, Make, Perl, rsync, GNU tar, gzip, bzip2, xz and standard build utilities under `/usr`. It compiles a musl toolchain from 21 verified source archives. Neither a distribution package repository nor Nix is involved. Studio also needs Rust, Cargo and the musl target. The five-tool guest adds Go. The VNC terminal needs CMake.
 
@@ -282,8 +282,9 @@ Omit `lithra.check` for an interactive shell in `/seed`. Run `lithra restore pla
 The `toolbox` recipe builds command-line tools for the local machine. Its versions can differ from the guest’s. Use a prebuilt Lithra CLI or build the CLI itself with Rust 1.97.1. You can inspect every recipe before preparing any compilers.
 
 ```sh
-cargo build --release --locked
-export PATH="$PWD/target/release:$PATH"
+rustup target add x86_64-unknown-linux-musl
+mise run build-static
+export PATH="$PWD/target/x86_64-unknown-linux-musl/release:$PATH"
 lithra list
 lithra plan toolbox --tree
 ```
@@ -303,17 +304,20 @@ toolbox 1  [toolkit]
 
 On x86-64 Linux, use a trusted copy of the native SDK or build one from the [completed Rust bootstrap](docs/bootstrap.md#continue-through-rust). The SDK contains GCC, Rust, Cargo, Go, build utilities, system libraries and the registry sources for the bundled packages. You can move it between compatible machines. Preserve file modes and symbolic links.
 
-If you already have the bootstrap outputs, run these commands from the checkout with a current Lithra CLI. Use `--lithra PATH` on the first command if the CLI lives outside `target/release`.
+With the bootstrap outputs and the static CLI above, run these commands from the checkout.
 
 ```sh
-scripts/native-sdk scratch/builder --from-rustc scratch/from-source -o .lithra/sdk
+cli="$PWD/target/x86_64-unknown-linux-musl/release/lithra"
+scripts/native-sdk scratch/builder --from-rustc scratch/from-source --lithra "$cli" -o .lithra/sdk
 export LITHRA_SDK="$PWD/.lithra/sdk"
-scripts/check-native-sdk target/release/lithra "$LITHRA_SDK"
+scripts/check-native-sdk "$cli" "$LITHRA_SDK" --standalone
 ```
 
-The [setup script](scripts/native-sdk) uses Bash, core utilities, Bubblewrap, Python 3.12 or newer and curl. Allow about 2.3 GiB for the finished SDK plus temporary build space. Its first run fetches pinned source archives. Repeat it with `--offline` and a new output directory to reuse the downloads in `scratch/native-sources`. Use `--cache DIR` to share that cache.
+The [setup script](scripts/native-sdk) uses Bash, core utilities, Python 3.12 or newer and curl. Allow about 2.3 GiB for the finished SDK plus temporary build space. Its first run fetches pinned source archives. Repeat it with `--offline` and a new output directory to reuse the downloads in `scratch/native-sources`. Use `--cache DIR` to share that cache.
 
-For ordinary native builds you need Lithra, the SDK and `/usr/bin/bwrap` with working Linux user namespaces. Lithra looks in `$LITHRA_SDK` first, then in the selected store’s `sdk` directory if the variable is unset. You can leave the variable unset when building in this checkout with the default store.
+The static CLI creates its own Linux namespaces. Native builds need the SDK, a writable project directory, `/proc`, basic device nodes and a kernel that allows unprivileged user namespaces. You can build offline with an empty host PATH once the source archives are cached. The standalone check builds C, Rust and Go programs in that environment, runs each executable alone and compares a fresh rebuild.
+
+Lithra looks in `$LITHRA_SDK` first, then in the selected store’s `sdk` directory if the variable is unset. You can leave the variable unset when building in this checkout with the default store.
 
 A missing SDK stops the build. For an older store or an unsupported platform, unset `LITHRA_SDK` and set `LITHRA_HOST_TOOLS=1` to opt into the previous host builder. That mode runs build scripts with your environment and network access. The full toolbox then needs a C/C++ toolchain, Make, pkg-config, Rust, Cargo, Go and zlib development files.
 
@@ -382,7 +386,7 @@ tar -xzf toolbox.tar.gz -C unpacked
 ./unpacked/bin/rg --version
 ```
 
-The recipient needs a compatible OS, CPU and runtime libraries. The archive includes binaries, available manual pages, the resolved plan and top-level upstream license files for the explicit packages. Lithra prints a SHA-256 digest and refuses to overwrite an existing archive.
+The recipient needs a compatible OS and CPU. SDK-built catalog commands link statically. Programs from the optional host builder may need matching runtime libraries. The archive includes binaries, available manual pages, the resolved plan and top-level upstream license files for the explicit packages. Lithra prints a SHA-256 digest and refuses to overwrite an existing archive.
 
 To rebuild from a saved plan, use Lithra on the destination machine. Restore validates the graph and uses the pinned source URLs and hashes in the JSON file. It can run without the original recipes.
 
@@ -410,9 +414,11 @@ Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JS
 
 The project’s `.lithra` store keeps verified archives and completed builds. Each build key includes resolved recipes, dependency output hashes, builder version, OS, CPU architecture and the selected SDK digest. Lithra checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store. Keep the store in place while using its links.
 
-**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. Installed programs can require compatible runtime libraries. For example, bat and SQLite link against glibc and zlib.
+**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
 
-See the decisions on the [local store](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md) and [isolated builds](decisions/2026-12-20_153308740_isolate-native-builds-from-host-toolchains.md).
+The 14 primary catalog commands run without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$cli"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
+
+See the decisions on the [local store](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md), [isolated builds](decisions/2026-12-20_153308740_isolate-native-builds-from-host-toolchains.md) and [static commands](decisions/2026-12-20_155824502_run-builds-in-linux-namespaces-and-link-native-commands-statically.md).
 
 ## Measure repeat installs
 

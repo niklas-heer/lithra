@@ -5,7 +5,7 @@ if [[ ${2:-} == --inside ]]; then
     cd "$1"
     python3 -I /recipe/root/newc.py | gzip -n -1
 else
-    bwrap --die-with-parent --unshare-all --new-session --clearenv --uid 0 --gid 0 \
+    "$LITHRA_ISOLATE" --die-with-parent --unshare-all --new-session --clearenv --uid 0 --gid 0 \
         --ro-bind "$1" / --chdir / --setenv PATH /usr/bin \
         /bin/bash /recipe/root/archive / --inside
 fi

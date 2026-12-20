@@ -47,7 +47,11 @@ impl Compiler {
         let sandbox = work.join("sandbox");
         fs::write(&sandbox, SANDBOX)?;
         let mut command = Command::new("/bin/bash");
-        command.arg(sandbox).arg("--compiler").arg(&self.root);
+        command
+            .env("LITHRA_LAUNCHER", std::env::current_exe()?)
+            .arg(sandbox)
+            .arg("--compiler")
+            .arg(&self.root);
         Ok(command)
     }
 }
@@ -123,7 +127,7 @@ impl Forge {
 }
 
 fn host_command() -> Command {
-    let mut command = Command::new("bwrap");
+    let mut command = crate::isolate_command();
     command.args([
         "--die-with-parent",
         "--new-session",

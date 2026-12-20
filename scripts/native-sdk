@@ -46,7 +46,7 @@ a1a48b23afb206f95e7bbaa9b898d965f90826f6f1d1fc0c1d784ada0cd300fd go1.17.13 go1.1
 e1cce9379a24e895714a412c7ddd157d2614d9edbe83a84449b6e1840b4f1226 go1.23.12 go1.23.12.src
 SOURCES
 cp "$here/native-go" "$work/sources/build"
-bwrap --die-with-parent --unshare-all --new-session --clearenv \
+"$cli" isolate --uid 1000 --gid 1000 --die-with-parent --unshare-all --new-session --clearenv \
     --ro-bind "$root" / --proc /proc --dev /dev --tmpfs /tmp \
     --bind "$root/go" /go --bind "$work/build" /work --ro-bind "$work/sources" /sources \
     /bin/bash /sources/build

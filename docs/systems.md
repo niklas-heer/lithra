@@ -43,7 +43,7 @@ lithra os -f examples/project/system.mr --offline reproduce
 lithra os -f examples/project/system.mr --offline boot --check
 ```
 
-Each build step runs in a fresh shell in a Bubblewrap namespace with no external network. The builder mounts only declared project files at `/src`. Steps share `/out`, which becomes `/opt/project` in the guest. The build key includes source contents. A hostname change can reuse the development environment.
+Each build step runs in a fresh shell in a private Linux namespace with no external network. The builder mounts only declared project files at `/src`. Steps share `/out`, which becomes `/opt/project` in the guest. The build key includes source contents. A hostname change can reuse the development environment.
 
 `reproduce` starts with the verified compiled kernel and programs. It runs project build steps in a fresh store and compares SHA-256 digests of the kernel and initramfs. The [Forge rebuild](../README.md#rebuild-the-kernel-inside-the-guest) also compiles Linux and userspace in the guest.
 

@@ -1,0 +1,13 @@
+# Inspect the installed commands with the SDK's own binutils before publication.
+set -eu
+shopt -s nullglob globstar dotglob
+for file in "$1"/{bin,sbin,libexec}/**/*; do
+    [[ -f $file && -x $file ]] || continue
+    magic=$(/usr/bin/head -c 4 "$file")
+    [[ $magic == $'\x7fELF' ]] || continue
+    headers=$(/usr/bin/readelf -W -l -d "$file")
+    if [[ $headers == *INTERP* || $headers == *'(NEEDED)'* ]]; then
+        echo "native executable needs a dynamic loader or shared library: $file" >&2
+        exit 1
+    fi
+done

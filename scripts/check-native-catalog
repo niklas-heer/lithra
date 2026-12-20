@@ -1,0 +1,35 @@
+#!/bin/bash
+# Exercise the offline catalog with no host programs or libraries in either root.
+set -euo pipefail
+cli=$(realpath -e "${1:?supply a static Lithra CLI}")
+store=$(realpath -e "${2:-.lithra}")
+sdk=$(realpath -e "${LITHRA_SDK:-$store/sdk}")
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat >"$work/dev.mr" <<'PLAN'
+import lithra
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(packages: [
+        "toolbox", "rsync", "sqlite3", "bash", "gawk", "tar", "gzip", "grep", "make", "sed",
+    ])
+}
+PLAN
+env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 --proc /proc --dev /dev \
+    --tmpfs /tmp --ro-bind "$cli" /lithra --ro-bind "$sdk" /sdk --bind "$store" /store \
+    --ro-bind "$work" /project --chdir /project --setenv LITHRA_SDK /sdk --setenv PATH /missing \
+    -- /lithra dev --store /store --offline -- bash --noprofile --norc -ec '
+        exec /lithra isolate --proc /proc --dev /dev --tmpfs /tmp \
+            --ro-bind "$LITHRA_ROOT/bin" /bin --ro-bind /lithra /lithra \
+            --setenv PATH /bin --setenv HOME /tmp -- /bin/bash --noprofile --norc -es
+    ' <<'CHECK'
+test ! -e /lib && test ! -e /lib64 && test ! -e /usr && test ! -e /sdk || exit 1
+/lithra list >/tmp/catalog
+for name in bash make tar gzip grep sed gawk jq rg fd fzf bat rsync sqlite3; do
+    "$name" --version >/dev/null
+    echo "Ran $name"
+done
+test "$(sqlite3 :memory: 'select 6*7')" = 42
+echo xy | rg -q -P 'x(?=y)'
+jq -en '"test" | test("^te")' >/dev/null
+echo 'The CLI and all 14 catalog commands ran without a library tree.'
+CHECK

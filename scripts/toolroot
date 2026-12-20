@@ -1,6 +1,7 @@
 #!/bin/bash
 # Prepare the one-time build machine from a Forge bootstrap and pinned sources.
 set -euo pipefail
+export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 umask 022
 here=$(dirname "$(realpath "$0")")/seed
 cache=scratch/compiler-sources
@@ -44,7 +45,7 @@ cp -a "$root"/sdk/usr/include/{linux,asm,asm-generic} "$root/usr/include/"
 echo 'Building a kernel that can run the original x86 seed'
 mkdir -p "$work/kernel"/{bin,usr/bin,dev,tmp,proc,sys,work,out}
 cp "$root/sdk/bin/busybox" "$work/kernel/bin/"
-bwrap --unshare-all --new-session --die-with-parent --clearenv --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --unshare-all --new-session --die-with-parent --clearenv --uid 0 --gid 0 \
     --bind "$work/kernel" / --ro-bind "$root/sdk" /sdk --ro-bind "$work/sources/linux" /linux.src \
     --ro-bind "$seed/boot/config" /base.config --ro-bind "$here/root/kernel" /run \
     --dev /dev --proc /proc --chdir / /bin/busybox sh /run
@@ -59,7 +60,7 @@ rm -rf "$work/build"
 # GCC fixed headers are for the initial build host, not this glibc.
 find "$root"/compiler/lib/gcc/*/*/include-fixed -mindepth 1 ! -name limits.h ! -name syslimits.h -delete
 echo 'Building the remaining tools inside the new filesystem'
-bwrap --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
     --bind "$root" / --dev /dev --proc /proc --tmpfs /tmp \
     --bind "$work/workspace" /work --ro-bind "$work/sources" /sources \
     --ro-bind "$here" /recipe --chdir /work /bin/bash /recipe/root/tools \
@@ -69,7 +70,7 @@ mkdir -p "$root/recipe"
 cp -a "$here/." "$root/recipe/"
 cp "$here/../../src/plan/forge/bootstrap" "$work/output/boot/config" "$root/recipe/root/"
 bash "$here/project" >"$root/recipe/project.tar"
-bwrap --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
+"$LITHRA_ISOLATE" --die-with-parent --new-session --unshare-all --clearenv --uid 0 --gid 0 \
     --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --chdir /tmp \
     --setenv PATH /usr/bin --setenv HOME /tmp --setenv target rust \
     /bin/bash -eu -o pipefail -c '

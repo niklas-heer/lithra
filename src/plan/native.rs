@@ -189,7 +189,7 @@ impl Store {
                 super::forge::hash_builder(&mut key)?;
             }
             if let Some(sdk) = sdk {
-                key.update(b"native-sdk-v1/");
+                key.update(b"native-sdk-static-v2/");
                 key.update(sdk.id());
             }
             key.update(&plan_json);

@@ -222,7 +222,7 @@ fn checked(cmd: &mut Command) -> io::Result<()> {
 }
 
 fn sandbox(root: &Path, writable: bool) -> Command {
-    let mut c = Command::new("bwrap");
+    let mut c = crate::isolate_command();
     c.args([
         "--die-with-parent",
         "--new-session",

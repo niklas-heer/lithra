@@ -1,6 +1,7 @@
 #!/bin/bash
 # This entry point must work before either Cargo or Lithra exists.
 set -euo pipefail
+export LITHRA_ISOLATE="$(dirname "$(realpath "$0")")/isolate"
 umask 022
 here=$(dirname "$(realpath "$0")")/seed
 offline=false
@@ -75,7 +76,7 @@ bash "$here/../../src/plan/forge/sandbox" "${extra[@]}" \
 mkdir "$work/test"
 echo '#include <stdio.h>
 int main(void) { return puts("Lithra") < 0; }' >"$work/test/main.c"
-root=(bwrap --die-with-parent --unshare-all --clearenv --dev /dev --tmpfs /tmp
+root=("$LITHRA_ISOLATE" --die-with-parent --unshare-all --clearenv --dev /dev --tmpfs /tmp
     --ro-bind "$work/out/usr" /usr --bind "$work/test" /test --chdir /test)
 "${root[@]}" /usr/bin/tcc -static main.c -o hello
 test "$("${root[@]}" /test/hello)" = Lithra

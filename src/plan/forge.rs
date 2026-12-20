@@ -137,7 +137,7 @@ impl Forge {
     pub(super) fn assemble(&self, store: &Store, work: &Path, out: &Path) -> io::Result<()> {
         if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
             return Err(Error::other(
-                "forge requires an x86-64 Linux host with Bubblewrap",
+                "forge requires an x86-64 Linux host with user namespaces",
             ));
         }
         let inputs = work.join("inputs");
@@ -149,7 +149,7 @@ impl Forge {
         let shell = inputs.join("busybox");
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755))?;
         let log = work.join("build.log");
-        let status = Command::new("bwrap")
+        let status = crate::isolate_command()
             .args([
                 "--die-with-parent",
                 "--new-session",
@@ -189,7 +189,7 @@ impl Forge {
             .stdout(io::stderr())
             .stderr(File::create(&log)?)
             .status()
-            .map_err(|e| Error::other(format!("cannot start Bubblewrap (bwrap): {e}")))?;
+            .map_err(|e| Error::other(format!("cannot start the namespace launcher: {e}")))?;
         if !status.success() {
             let errors = fs::read_to_string(log)?;
             let mut tail: Vec<_> = errors.lines().rev().take(24).collect();

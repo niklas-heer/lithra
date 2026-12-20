@@ -26,6 +26,10 @@ tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27"
 ureq = { version = "3.4.2", default-features = false, features = ["rustls"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["hostname", "mount", "sched", "user", "fs"] }
+rustix = { version = "1.1.6", features = ["thread", "process"] }
+
 [[bench]]
 name = "startup"
 harness = false
