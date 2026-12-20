@@ -73,6 +73,32 @@ Merge compares evaluated settings against the base. It combines package, source 
 
 `switch` boots the candidate, runs service readiness probes and checks, then atomically replaces the local `current` symlink. `rollback` verifies and swaps the two most recent generations. Use `-o NAME` with both commands to manage separate profiles. Booting a profile works even with a broken working recipe.
 
+### Recover a saved system
+
+Each distinct image gets a stable number for that profile. The star marks the active image. You can compare and restore saved images even after losing the recipe or lock file.
+
+```sh
+lithra os history
+lithra os changes 1 2
+lithra os rollback --to 1
+lithra os boot --profile current --check
+lithra os rollback
+```
+
+Replace the numbers with entries from your history. Omit the second number to compare with the active system. Lithra verifies the saved files before switching. The last command returns to the image you just left. A rollback leaves persistent home directories alone.
+
+### Verify a boot image
+
+```sh
+lithra os receipt 1 > studio.json
+lithra os verify studio.json 1
+lithra os verify studio.json 1 --sources
+```
+
+Omit the generation number to use the active profile. A receipt records the evaluated system, lock, build key and SHA-256 hashes of the kernel and initramfs. Verification compares them with the saved image. Add `--sources` to check every pinned archive in the local store. A missing archive fails that check.
+
+Use a trusted reference receipt. For publisher authentication, use the [signed cache](#share-a-signed-image). To build the working project again and compare boot files, use `lithra os --offline reproduce`.
+
 ## Keep homes across upgrades
 
 Create an ext4 disk outside the project. The command needs `mkfs.ext4` and refuses to replace an existing file. The default size is 256 MiB.

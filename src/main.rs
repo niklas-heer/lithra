@@ -7,6 +7,7 @@ use lithra::{Plan, Store};
 
 mod boot;
 mod dev;
+mod history;
 mod machine;
 mod os;
 
@@ -123,8 +124,22 @@ enum Action {
         #[command(flatten)]
         target: Target,
     },
-    /// Switch back to the previous verified installation.
-    Rollback(Target),
+    /// List verified generations of a result link.
+    History(Target),
+    /// Compare saved plans by generation number.
+    Changes {
+        #[command(flatten)]
+        changes: history::Generations,
+        #[command(flatten)]
+        target: Target,
+    },
+    /// Switch to the previous or a numbered verified installation.
+    Rollback {
+        #[arg(long)]
+        to: Option<usize>,
+        #[command(flatten)]
+        target: Target,
+    },
 }
 
 #[derive(Args)]
@@ -165,6 +180,16 @@ struct Target {
 }
 
 impl Target {
+    fn rollback_to(&self, n: usize) -> Result<(), String> {
+        let path = self
+            .cache
+            .open()?
+            .rollback_to(&self.out_link, n)
+            .map_err(|e| e.to_string())?;
+        println!("{} -> {}", self.out_link.display(), path.display());
+        Ok(())
+    }
+
     fn activate(&self, plan: Option<&Plan>) -> Result<(), String> {
         let store = self.cache.open()?;
         let path = plan
@@ -398,7 +423,17 @@ fn run(action: Action) -> Result<(), String> {
         Action::Restore { plan, target } => {
             target.activate(Some(&read_plan(&plan)?))?;
         }
-        Action::Rollback(target) => target.activate(None)?,
+        Action::History(target) => {
+            history::list(&target.cache.open()?, &target.out_link).map_err(|e| e.to_string())?;
+        }
+        Action::Changes { changes, target } => changes
+            .native(&target.cache.open()?, &target.out_link)
+            .map_err(|e| e.to_string())?,
+        Action::Rollback { target, to: None } => target.activate(None)?,
+        Action::Rollback {
+            target,
+            to: Some(n),
+        } => target.rollback_to(n)?,
     }
     Ok(())
 }

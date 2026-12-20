@@ -1,5 +1,5 @@
 mod boot;
-mod changes;
+pub mod changes;
 mod state;
 use super::Cache;
 use clap::{Args, Subcommand};
@@ -80,8 +80,38 @@ enum Action {
         #[arg(short = 'o', long, default_value = "current")]
         profile: PathBuf,
     },
-    /// Restore the previous verified boot profile.
+    /// List previously selected systems. The active generation has a star.
+    History {
+        #[arg(short = 'o', long, default_value = "current")]
+        profile: PathBuf,
+    },
+    /// Compare configurations and package pins from saved generations.
+    Changes {
+        #[arg(short = 'o', long, default_value = "current")]
+        profile: PathBuf,
+        #[command(flatten)]
+        changes: crate::history::Generations,
+    },
+    /// Print the evaluated system, source pins and boot hashes as JSON.
+    Receipt {
+        #[arg(short = 'o', long, default_value = "current")]
+        profile: PathBuf,
+        generation: Option<usize>,
+    },
+    /// Verify the selected system against a saved receipt.
+    Verify {
+        receipt: PathBuf,
+        #[arg(short = 'o', long, default_value = "current")]
+        profile: PathBuf,
+        generation: Option<usize>,
+        /// Also check every source archive in the local download cache.
+        #[arg(long)]
+        sources: bool,
+    },
+    /// Restore the previous or a numbered verified boot profile.
     Rollback {
+        #[arg(long)]
+        to: Option<usize>,
         #[arg(short = 'o', long, default_value = "current")]
         profile: PathBuf,
     },
@@ -117,6 +147,17 @@ enum Action {
 }
 
 impl Os {
+    fn init(&self) -> io::Result<()> {
+        let schema = self.file.with_file_name("lithra.mr");
+        if self.file == schema || self.file.try_exists()? {
+            return Err(Error::other("choose a new system file"));
+        }
+        changes::editor(&self.file)?;
+        fs::File::create_new(&self.file)?.write_all(include_bytes!("../examples/studio.mr"))?;
+        println!("Created {}. Run lithra os lock next.", self.file.display());
+        Ok(())
+    }
+
     pub fn run(self) -> io::Result<()> {
         match self.action {
             Action::State { path, mib } => return state::create(&path, mib),
@@ -137,28 +178,45 @@ impl Os {
                     state.as_deref().map(|path| (path, nvme)),
                 );
             }
-            Action::Rollback { profile } => {
-                let path = self
+            Action::History { profile } => {
+                return crate::history::list(&self.cache.open().map_err(Error::other)?, &profile);
+            }
+            Action::Changes { changes, profile } => {
+                return changes.system(&self.cache.open().map_err(Error::other)?, &profile);
+            }
+            Action::Receipt {
+                profile,
+                generation,
+            } => {
+                let record = self
                     .cache
                     .open()
                     .map_err(Error::other)?
-                    .rollback(&profile)?;
+                    .system_receipt(&profile, generation, false)?;
+                println!("{}", serde_json::to_string_pretty(&record)?);
+                return Ok(());
+            }
+            Action::Verify {
+                receipt,
+                profile,
+                generation,
+                sources,
+            } => {
+                return verify_receipt(&self.cache, &receipt, &profile, generation, sources);
+            }
+            Action::Rollback { profile, to } => {
+                let store = self.cache.open().map_err(Error::other)?;
+                let path = if let Some(n) = to {
+                    store.rollback_to(&profile, n)?
+                } else {
+                    store.rollback(&profile)?
+                };
                 println!("{} -> {}", profile.display(), path.display());
                 return Ok(());
             }
             #[cfg(feature = "editor")]
             Action::Lsp => return morrow_lsp::run_stdio(),
-            Action::Init => {
-                let schema = self.file.with_file_name("lithra.mr");
-                if self.file == schema || self.file.try_exists()? {
-                    return Err(Error::other("choose a new system file"));
-                }
-                changes::editor(&self.file)?;
-                fs::File::create_new(&self.file)?
-                    .write_all(include_bytes!("../examples/studio.mr"))?;
-                println!("Created {}. Run lithra os lock next.", self.file.display());
-                return Ok(());
-            }
+            Action::Init => return self.init(),
             Action::Search { term } => {
                 print!(
                     "{}",
@@ -326,4 +384,23 @@ fn boot(
             "console=ttyS0 quiet panic=-1"
         });
     super::boot::run_vm(&mut vm, check, false)
+}
+
+fn verify_receipt(
+    cache: &Cache,
+    receipt: &Path,
+    profile: &Path,
+    generation: Option<usize>,
+    sources: bool,
+) -> io::Result<()> {
+    let expected: serde_json::Value = serde_json::from_slice(&fs::read(receipt)?)?;
+    let record = cache
+        .open()
+        .map_err(Error::other)?
+        .system_receipt(profile, generation, sources)?;
+    if record != expected {
+        return Err(Error::other("system receipt mismatch"));
+    }
+    println!("Verified system configuration, source pins and boot files.");
+    Ok(())
 }

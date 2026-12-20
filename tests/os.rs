@@ -291,3 +291,73 @@ fn unknown_source_recipe_leaves_an_existing_lock_untouched() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("unknown source package"));
     assert_eq!(fs::read_to_string(dir.join("system.lock")).unwrap(), LOCK);
 }
+
+#[test]
+fn compare_and_restore_verified_boot_profiles_without_a_working_recipe() {
+    use lithra::{
+        Store,
+        os::{Project, System},
+    };
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use sha2::{Digest, Sha256};
+
+    let tmp = tempdir().unwrap();
+    let dir = tmp.path();
+    let recipe = dir.join("system.mr");
+    let public = dir.join("verify.pub");
+    let key = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
+    fs::write(&public, key.public_key().as_ref()).unwrap();
+    fs::write(dir.join("system.lock"), LOCK).unwrap();
+    let store = Store::open(&dir.join(".lithra"), true).unwrap();
+    for host in ["alpha", "beta", "gamma"] {
+        fs::write(&recipe, EXAMPLE.replace("studio", host)).unwrap();
+        let project = Project::open(&recipe, System::read(&recipe).unwrap()).unwrap();
+        let image = dir.join(project.key());
+        fs::create_dir(&image).unwrap();
+        let mut message = format!("lithra boot cache v1\n{}\n", project.key()).into_bytes();
+        for name in ["vmlinuz", "initramfs.gz"] {
+            let bytes = format!("{name} for {host}");
+            fs::write(image.join(name), &bytes).unwrap();
+            message.extend_from_slice(&Sha256::digest(bytes.as_bytes()));
+        }
+        fs::write(image.join("signature"), key.sign(&message).as_ref()).unwrap();
+        project
+            .pull(&store, dir.to_str().unwrap(), &public)
+            .unwrap();
+        project.activate(&store, &dir.join("current")).unwrap();
+    }
+    drop(store);
+    fs::remove_file(recipe).unwrap();
+    fs::remove_file(dir.join("system.lock")).unwrap();
+    let list = os(dir, &["history"]);
+    assert!(
+        String::from_utf8_lossy(&list.stdout).contains("* 3  gamma"),
+        "{list:?}"
+    );
+    let diff = os(dir, &["changes", "1", "3"]);
+    assert!(
+        String::from_utf8_lossy(&diff.stdout).contains("hostname"),
+        "{diff:?}"
+    );
+    let record = os(dir, &["receipt", "1"]);
+    assert!(record.status.success(), "{record:?}");
+    fs::write(dir.join("one.json"), record.stdout).unwrap();
+    assert!(!os(dir, &["verify", "one.json"]).status.success());
+    assert!(os(dir, &["verify", "one.json", "1"]).status.success());
+    assert!(
+        !os(dir, &["verify", "one.json", "1", "--sources"])
+            .status
+            .success()
+    );
+    assert!(os(dir, &["rollback", "--to", "1"]).status.success());
+    assert!(os(dir, &["verify", "one.json"]).status.success());
+    let first = fs::read_link(dir.join("current")).unwrap();
+    assert!(os(dir, &["rollback"]).status.success());
+    fs::write(first.join("vmlinuz"), b"changed").unwrap();
+    assert!(!os(dir, &["rollback", "--to", "1"]).status.success());
+    assert!(!os(dir, &["verify", "one.json", "1"]).status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("current/vmlinuz")).unwrap(),
+        "vmlinuz for gamma"
+    );
+}

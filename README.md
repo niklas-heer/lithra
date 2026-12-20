@@ -351,6 +351,8 @@ lithra rollback
 
 Lithra switches the local `result` symlink only after a successful build. Rollback swaps the current and previous installations. Use `-o NAME` with both commands to manage a separate link. Your shell profile stays unchanged.
 
+Each distinct installation gets a number for that link. Use `lithra history` to find the active installation marked with `*`. Compare generation 1 with the active one using `lithra changes 1`, or compare two saved plans with `lithra changes 1 2`. Run `lithra rollback --to 1` to restore the verified output without reading the working recipes. A plain `lithra rollback` undoes the switch.
+
 ## Share a build
 
 ```sh

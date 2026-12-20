@@ -13,6 +13,7 @@ use std::{
 };
 mod archive;
 mod build;
+mod history;
 pub mod os;
 mod receipt;
 pub(in crate::plan) use archive::checksum;
@@ -344,6 +345,7 @@ impl Store {
         let tmp = tempfile::tempdir_in(parent(link))?;
         let new = tmp.path().join("current");
         symlink(out, &new)?;
+        self.record(link, current, out)?;
         if let Some(current) = current {
             let state = tempfile::tempdir_in(&self.root)?;
             let old = state.path().join("previous");

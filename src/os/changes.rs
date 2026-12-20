@@ -175,9 +175,14 @@ pub(super) fn merge(ours: &System, branch: &Path, output: &Path) -> io::Result<(
 
 pub(super) fn diff(file: &Path, a: &System, branch: &Path) -> io::Result<()> {
     let b = System::read(branch)?;
+    let locks = Lock::read(file, a).ok().zip(Lock::read(branch, &b).ok());
+    between(a, &b, locks.as_ref().map(|(x, y)| (x, y)))
+}
+
+pub fn between(a: &System, b: &System, locks: Option<(&Lock, &Lock)>) -> io::Result<()> {
     let old = serde_json::to_value(a)?;
-    let new = serde_json::to_value(&b)?;
-    if a == &b {
+    let new = serde_json::to_value(b)?;
+    if a == b {
         println!("No configuration changes.");
     }
     for (key, before) in old
@@ -188,7 +193,7 @@ pub(super) fn diff(file: &Path, a: &System, branch: &Path) -> io::Result<()> {
             && before != after
         {
             if key == "services" {
-                let (left_services, right_services) = (services(a), services(&b));
+                let (left_services, right_services) = (services(a), services(b));
                 let mut seen = BTreeSet::new();
                 for name in left_services
                     .keys()
@@ -210,7 +215,7 @@ pub(super) fn diff(file: &Path, a: &System, branch: &Path) -> io::Result<()> {
             }
         }
     }
-    if let (Ok(left), Ok(right)) = (Lock::read(file, a), Lock::read(branch, &b)) {
+    if let Some((left, right)) = locks {
         let mut bytes = 0u64;
         for pin in &left.packages {
             if !right.packages.iter().any(|p| p.name == pin.name) {

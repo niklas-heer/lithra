@@ -390,6 +390,39 @@ pub pure fn dev() -> lithra.Dev {
 }
 
 #[test]
+fn numbered_history_survives_recipe_loss_and_is_scoped_to_the_link() {
+    let p = Project::new().unwrap();
+    p.ok(INSTALL).unwrap();
+    let first = fs::read_link(p.path("result")).unwrap();
+    for flag in ["second", "third", "third"] {
+        p.ok(&[INSTALL, &["--set", &format!("archive.flag=\"{flag}\"")]].concat())
+            .unwrap();
+    }
+    let last = fs::read_link(p.path("result")).unwrap();
+    fs::remove_file(p.path("kit.mr")).unwrap();
+    let history = String::from_utf8(p.ok(&["history"]).unwrap().stdout).unwrap();
+    assert_eq!(history.lines().count(), 3);
+    assert!(history.contains("* 3"));
+    let changes = p.ok(&["changes", "1", "3"]).unwrap();
+    assert!(String::from_utf8_lossy(&changes.stdout).contains("~ archive"));
+    p.fails(
+        &["rollback", "--to", "1", "-o", "other"],
+        "unknown generation",
+    )
+    .unwrap();
+    p.fails(&["rollback", "--to", "0"], "unknown generation")
+        .unwrap();
+    p.ok(&["rollback", "--to", "1"]).unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), first);
+    p.ok(&["rollback"]).unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), last);
+    fs::write(first.join("bin/message"), "damaged").unwrap();
+    p.fails(&["rollback", "--to", "1"], "damaged output")
+        .unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), last);
+}
+
+#[test]
 fn new_native_tools_resolve_together_without_building_an_os() {
     let p = Project::new().unwrap();
     let tools = [
@@ -419,4 +452,24 @@ fn new_native_tools_resolve_together_without_building_an_os() {
         .unwrap();
         p.fails(&["dev", "--plan"], reason).unwrap();
     }
+}
+
+#[test]
+fn history_imports_two_link_profiles_before_an_upgrade() {
+    let p = Project::new().unwrap();
+    p.ok(INSTALL).unwrap();
+    let first = fs::read_link(p.path("result")).unwrap();
+    p.ok(&[INSTALL, &["--set", "archive.flag=\"next\""]].concat())
+        .unwrap();
+    for file in fs::read_dir(p.path(".lithra/previous")).unwrap() {
+        let path = file.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "json") {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let history = String::from_utf8(p.ok(&["history"]).unwrap().stdout).unwrap();
+    assert_eq!(history.lines().count(), 2);
+    assert!(history.contains("* 2"));
+    p.ok(&["rollback", "--to", "1"]).unwrap();
+    assert_eq!(fs::read_link(p.path("result")).unwrap(), first);
 }

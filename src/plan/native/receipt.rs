@@ -154,6 +154,47 @@ impl Receipt {
 }
 
 impl Store {
+    /// Describe a verified OS generation even when its recipe no longer exists.
+    ///
+    /// # Errors
+    /// Requires a valid boot profile and, when requested, all pinned downloads.
+    pub fn system_receipt(
+        &self,
+        link: &Path,
+        number: Option<usize>,
+        sources: bool,
+    ) -> io::Result<serde_json::Value> {
+        use super::os::{Lock, System};
+        let out = self.generation(link, number)?;
+        let system: System = serde_json::from_slice(&fs::read(out.join("system.json"))?)?;
+        let lock: Lock = serde_json::from_slice(&fs::read(out.join("system.lock"))?)?;
+        let key = out
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix("-os"))
+            .ok_or_else(|| Error::other("expected a system generation"))?;
+        if sources {
+            for pin in &lock.packages {
+                self.check_source(&pin.name, &pin.sha256)?;
+            }
+        }
+        let mut files = BTreeMap::new();
+        for name in ["vmlinuz", "initramfs.gz"] {
+            files.insert(
+                name,
+                format!("sha256-{}", STANDARD.encode(file_hash(&out.join(name))?)),
+            );
+        }
+        Ok(serde_json::json!({
+            "format": 1,
+            "system_key": key,
+            "system": system,
+            "lock": lock,
+            "files": files,
+        }))
+    }
+
     fn check_source(&self, name: &str, hash: &str) -> io::Result<PathBuf> {
         let key = ID.encode(Sha256::digest(hash));
         let archive = self.root.join("downloads").join(key);
