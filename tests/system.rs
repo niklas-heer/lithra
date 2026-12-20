@@ -977,20 +977,15 @@ fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
     assert!(!check(&format!("{serial}LITHRA SEED FAILED\n")));
 }
 
-#[test]
 #[cfg(target_os = "linux")]
-fn compares_rust_machine_images_and_unpacked_roots() {
-    use std::fmt::Write as _;
-    use std::os::unix::fs::{PermissionsExt, symlink};
-    let temp = tempfile::tempdir().unwrap();
+fn rust_machines() -> io::Result<tempfile::TempDir> {
+    use std::os::unix::fs::symlink;
+    let temp = tempfile::tempdir()?;
     let root = temp.path();
-    let manifest = include_str!("fixtures/boots/rust-builder/repeated/machine.sha256");
-    let paths = manifest
-        .lines()
-        .map(|line| line.split_once("  ").unwrap().1);
+
     for name in ["a", "b"] {
         let machine = root.join(name);
-        for file in paths.clone().chain([
+        for file in rust_machine_paths().chain([
             "root/recipe/root/config",
             "root/recipe/rust",
             "root/init",
@@ -999,23 +994,88 @@ fn compares_rust_machine_images_and_unpacked_roots() {
             "root/usr/lib/extra\nfile",
         ]) {
             let path = machine.join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "abc").unwrap();
+            fs::create_dir_all(
+                path.parent()
+                    .ok_or_else(|| io::Error::other("missing parent"))?,
+            )?;
+            fs::write(path, "abc")?;
         }
-        symlink("work/src", machine.join("root/build")).unwrap();
+        symlink("work/src", machine.join("root/build"))?;
     }
-    let compare = |second: &str| {
-        Command::new(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/scripts/compare-rust-machines"
-        ))
-        .env_clear()
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(root)
-        .args(["a", second])
-        .output()
-        .unwrap()
+    Ok(temp)
+}
+
+#[cfg(target_os = "linux")]
+fn rust_machine_paths() -> impl Iterator<Item = &'static str> {
+    include_str!("fixtures/boots/rust-builder/repeated/machine.sha256")
+        .lines()
+        .filter_map(|line| line.split_once("  ").map(|(_, path)| path))
+}
+
+#[cfg(target_os = "linux")]
+fn compare_machines(root: &Path, first: &str, second: &str) -> io::Result<std::process::Output> {
+    Command::new(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/scripts/compare-rust-machines"
+    ))
+    .env_clear()
+    .env("PATH", "/usr/bin:/bin")
+    .current_dir(root)
+    .args([first, second])
+    .output()
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn machine_report_covers_content_permissions_and_link_targets_across_hosts() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = rust_machines().unwrap();
+    let root = temp.path();
+    let report = |name| {
+        let result = compare_machines(root, "--manifest", name).unwrap();
+        assert!(result.status.success());
+        String::from_utf8(result.stdout).unwrap()
     };
+    let original = report("a");
+    assert_eq!(original, report("b"));
+    assert_eq!(original.lines().count(), 9);
+    let changed = |label: &str| {
+        let current = report("b");
+        let differences = original
+            .lines()
+            .zip(current.lines())
+            .filter(|(left, right)| left != right)
+            .map(|(_, right)| right.split_once("  ").unwrap().1)
+            .collect::<Vec<_>>();
+        assert_eq!(differences, [label]);
+    };
+    let file = root.join("b/root/usr/lib/extra\nfile");
+    fs::write(&file, "abd").unwrap();
+    changed("contents");
+    fs::write(&file, "abc").unwrap();
+    let link = root.join("b/root/build");
+    fs::remove_file(&link).unwrap();
+    symlink("work/src\n", link).unwrap();
+    changed("targets");
+    fs::set_permissions(
+        root.join("a/root/usr/lib/extra\nfile"),
+        fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    assert_ne!(original, report("a"));
+    fs::remove_file(root.join("a/boot/vmlinuz")).unwrap();
+    let missing = compare_machines(root, "--manifest", "a").unwrap();
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn compares_rust_machine_images_and_unpacked_roots() {
+    use std::fmt::Write as _;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let temp = rust_machines().unwrap();
+    let root = temp.path();
+    let compare = |second: &str| compare_machines(root, "a", second).unwrap();
     let matched = compare("b");
     assert!(
         matched.status.success(),
@@ -1023,7 +1083,7 @@ fn compares_rust_machine_images_and_unpacked_roots() {
         String::from_utf8_lossy(&matched.stderr)
     );
     let mut expected = String::new();
-    for path in paths {
+    for path in rust_machine_paths() {
         writeln!(expected, "{}  {path}", sha256_hex(b"abc").unwrap()).unwrap();
     }
     assert_eq!(matched.stdout, expected.as_bytes());

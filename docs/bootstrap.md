@@ -145,6 +145,27 @@ The [comparison script](../scripts/compare-rust-machines) checks every file byte
 
 Lithra copies project files with mode `0644` or `0755` according to the owner execute bit that Git tracks. It leaves the checkout untouched. This keeps local read and write permissions out of the project archive. Changing the source, lockfile or recipes can still change the image.
 
+### Compare Rust machines on separate hosts
+
+Use the same clean checkout and source pins on both x86-64 Linux hosts. Build each machine independently. Only the small reports need to travel between hosts.
+
+```sh
+lithra bootstrap --through rust-builder --fetch-only --cache sources
+lithra bootstrap --through rust-builder --project . --cache sources --offline -o from-hex0
+scripts/compare-rust-machines --manifest from-hex0 > local.manifest
+diff -u tests/fixtures/boots/rust-builder/repeated/thinkpad.manifest local.manifest
+```
+
+The [ThinkPad report](../tests/fixtures/boots/rust-builder/repeated/thinkpad.manifest) covers the project inputs at `ad9f231`. Both local builds above produced it. For a different project snapshot, compare reports from that snapshot. A matching report verifies the outputs by SHA-256. It cannot establish that the builds ran independently. Keep each host's build log and record the revision and starting point.
+
+The first six lines identify the boot files, project archive and input lists. Three more SHA-256 hashes cover the unpacked machine, including the boot directory.
+
+- `machine.tree` covers relative paths, types and permission bits.
+- `contents` covers the SHA-256 and relative path of every regular file.
+- `targets` covers symlink targets in link path order, without following them.
+
+The script uses GNU tools, byte ordering and NUL separators. Host ownership, timestamps and inode numbers do not enter the report. If the reports differ, [compare the two directories](#compare-two-rust-machines) on one host to locate the changed files.
+
 ### Compile a Rust program from source
 
 To test the machine without building LLVM or the release compilers, add the pinned mrustc and Rust 1.90 source archives. The first command uses host utilities for the download. The second runs offline with the machine's own tools.
