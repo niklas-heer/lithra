@@ -188,6 +188,8 @@ scripts/boot-builder scratch/rust-builder
 
 [A ThinkPad and a Fly.io Machine](docs/bootstrap.md#compare-rust-machines-on-separate-hosts) independently built the Rust build environment from hex0. All 10,716 files matched byte for byte, including the kernel and compressed initramfs. A [third build from standalone TinyCC](docs/bootstrap.md#compare-two-rust-machines) produced the same files.
 
+The two hosts also [built Rust 1.97.1 independently](docs/bootstrap.md#compare-rust-releases-across-hosts) from the same source-built Rust 1.96.1 checkpoint. All 78 installed files matched byte for byte, including the compiler, Cargo, rustdoc and the standard library.
+
 If you have a checkout and no Lithra binary, use the [script](docs/bootstrap.md#start-without-lithra) to build the first C and C++ compilers and prepare a build machine.
 
 ```sh

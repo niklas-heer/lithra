@@ -977,6 +977,56 @@ fn rust_boot_log_requires_one_cold_boot_and_every_compiler_in_order() {
     assert!(!check(&format!("{serial}LITHRA SEED FAILED\n")));
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+fn rust_release_comparison_checks_installed_libraries_and_rejects_shared_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    let driver = "lib/librustc_driver-123.so";
+    for name in ["a", "b"] {
+        for file in [
+            "bin/rustc",
+            "bin/rustdoc",
+            "bin/cargo",
+            driver,
+            "lib/rustlib/x86_64-unknown-linux-gnu/bin/llc",
+            "lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld",
+            "lib/rustlib/x86_64-unknown-linux-gnu/lib/libcore-123.rlib",
+            "lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-123.rlib",
+        ] {
+            let path = root.join(name).join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "abc").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let compare = || {
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-rust-machines"
+        ))
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .args(["--release", "a", "b"])
+        .output()
+    };
+    let report = compare().unwrap();
+    assert!(report.status.success());
+    assert_eq!(String::from_utf8(report.stdout).unwrap().lines().count(), 8);
+    let a = root.join("a").join(driver);
+    let b = root.join("b").join(driver);
+    fs::write(&b, "abd").unwrap();
+    assert!(!compare().unwrap().status.success());
+    fs::remove_file(&b).unwrap();
+    fs::hard_link(&a, &b).unwrap();
+    assert!(!compare().unwrap().status.success());
+    fs::remove_file(a).unwrap();
+    fs::remove_file(b).unwrap();
+    assert!(!compare().unwrap().status.success());
+}
+
 #[cfg(target_os = "linux")]
 fn rust_machines() -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::symlink;

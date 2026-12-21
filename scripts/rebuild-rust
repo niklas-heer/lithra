@@ -1,0 +1,34 @@
+#!/bin/bash
+# Rebuild the complete final Rust release from a trusted source-built predecessor.
+set -euo pipefail
+export LC_ALL=C
+[[ $# == 5 ]] || {
+    echo 'Usage: scripts/rebuild-rust MACHINE MODERN RUST_1.96.1 RUST_1.97.1_TARBALL OUTPUT' >&2
+    exit 2
+}
+here=$(dirname "$(realpath "$0")")
+root=$1/root
+jobs=${SEED_JOBS:-4}
+[[ $jobs =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ -x $root/sdk/bin/bash && -x $2/bin/gcc && -x $3/bin/rustc && -x $3/bin/cargo && -f $4 ]] || {
+    echo 'Missing builder, GCC, Rust checkpoint or source archive' >&2
+    exit 1
+}
+pin=$(awk '$2 == "rustc-1.97.1" {print $1}' "$here/seed/sources")
+[[ $pin =~ ^[0-9a-f]{64}$ ]]
+hash=$(sha256sum <"$4")
+[[ ${hash%% *} == "$pin" ]] || { echo 'Rust 1.97.1 source checksum mismatch' >&2; exit 1; }
+echo "$pin  rustc-1.97.1-src.tar.gz"
+mkdir -- "$5"
+work=$(realpath "$5")
+mkdir -p "$work/out/modern" "$work/src/toolchains/1.96.1"
+touch "$work/src/rustc-1.97.1-src.tar.gz"
+"$here/isolate" --clearenv --die-with-parent --new-session --unshare-all --uid 0 --gid 0 \
+    --ro-bind "$root" / --dev /dev --proc /proc --tmpfs /tmp --bind "$work" /work \
+    --ro-bind "$2" /work/out/modern --ro-bind "$3" /work/src/toolchains/1.96.1 \
+    --ro-bind "$4" /work/src/rustc-1.97.1-src.tar.gz --ro-bind "$here/seed/releases" /recipe/releases \
+    --setenv PARLEVEL "$jobs" --setenv LLVM_TARGETS X86 --setenv SOURCE_DATE_EPOCH 1704067200 \
+    --setenv HOME /tmp --setenv LC_ALL C --setenv TZ UTC --setenv PATH /out/modern/bin:/usr/bin \
+    --setenv CC /out/modern/bin/gcc --setenv CXX /out/modern/bin/g++ \
+    --chdir /work /bin/bash -c 'umask 022; exec bash /recipe/releases final'
+echo 'LITHRA RUST RELEASE PASSED'

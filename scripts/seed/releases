@@ -19,6 +19,11 @@ probe() {
     test "$(./smoke)" = 'Lithra 28'
 }
 previous=
+if [[ ${1:-rust} == final ]]; then
+    previous=/build/toolchains/1.96.1
+    probe "$previous" 1.96.1
+    test ! -e /build/toolchains/1.97.1
+fi
 for archive in /build/rustc-*-src.tar.gz; do
     version=${archive#/build/rustc-}
     version=${version%-src.tar.gz}
@@ -111,6 +116,10 @@ test "$previous" = /build/toolchains/1.97.1
 cp -a "$previous/." /out/rust/
 export PATH=/out/rust/bin:$PATH
 probe /out/rust 1.97.1
+if [[ ${1:-rust} == final ]]; then
+    rustdoc --version
+    exit 0
+fi
 cd /build/project
 cargo build --frozen --release --jobs "$PARLEVEL" --bin lithra >&2
 mkdir -p /out/lithra/bin

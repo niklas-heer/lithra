@@ -1,0 +1,30 @@
+#!/bin/bash
+# Test a relocated release in a fresh, offline build without writable inputs.
+set -euo pipefail
+[[ $# == 3 ]] || { echo 'Usage: scripts/check-rust-release MACHINE MODERN RUST' >&2; exit 2; }
+here=$(dirname "$(realpath "$0")")
+"$here/isolate" --clearenv --unshare-all --uid 0 --gid 0 \
+    --ro-bind "$1/root" / --dev /dev --proc /proc --tmpfs /tmp \
+    --tmpfs /work --ro-bind "$2" /work/out/modern --ro-bind "$3" /work/out/rust \
+    --setenv PATH /out/rust/bin:/out/modern/bin:/usr/bin --setenv HOME /tmp \
+    --setenv CARGO_HOME /tmp/cargo --setenv CARGO_NET_OFFLINE true \
+    --setenv LC_ALL C --setenv TZ UTC --setenv SOURCE_DATE_EPOCH 1704067200 \
+    --chdir /tmp /bin/bash -eu -o pipefail -c '
+for tool in rustc cargo rustdoc; do "$tool" --version | grep -F "$tool 1.97.1 "; done
+mkdir src
+printf "%s\n" "[package]" "name = \"sum\"" "version = \"0.1.0\"" "edition = \"2024\"" >Cargo.toml
+cat >src/lib.rs <<RUST
+/// ~~~rust
+/// assert_eq!(sum::total(), 28);
+/// ~~~
+pub fn total() -> i32 { (1..=7).sum() }
+RUST
+echo "fn main() { println!(\"Lithra {}\", sum::total()); }" >src/main.rs
+cargo test --offline --doc >doctest.log
+cat doctest.log
+grep -Fq "test result: ok. 1 passed" doctest.log
+cargo build --offline --locked --release
+test "$(target/release/sum)" = "Lithra 28"
+target/release/sum
+sha256sum target/release/sum
+'

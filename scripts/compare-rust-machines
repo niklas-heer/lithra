@@ -1,9 +1,11 @@
 #!/bin/bash
-# Compare two trusted, unpacked --through rust-builder outputs on Linux.
+# Compare trusted, unpacked Rust builders or final Rust installations on Linux.
 set -euo pipefail
 export LC_ALL=C
 fail() { echo "$*" >&2; exit 1; }
-[[ $# == 2 ]] || fail 'Usage: scripts/compare-rust-machines MACHINE_A MACHINE_B | --manifest MACHINE'
+release=false
+if [[ ${1:-} == --release ]]; then release=true; shift; fi
+[[ $# == 2 ]] || fail 'Usage: scripts/compare-rust-machines [--release] FIRST SECOND | --manifest MACHINE'
 work=$(mktemp -d)
 work=$(realpath "$work")
 trap 'rm -rf "$work"' EXIT
@@ -12,13 +14,25 @@ files=(boot/{config,vmlinuz,initramfs.gz} root/recipe/{project.tar,project.crate
 inspect() (
     local label=$1
     cd -- "$2"
-    for dir in boot root root/recipe root/recipe/root root/usr root/usr/bin; do
-        [[ -d $dir && ! -L $dir ]] || fail "$label: expected directory $dir"
-    done
-    for file in "${files[@]}" root/recipe/root/config root/recipe/rust root/init root/usr/bin/{cmake,ninja}; do
-        [[ -f $file && ! -L $file && -s $file ]] || fail "$label: missing or invalid $file"
-    done
-    cmp boot/config root/recipe/root/config >&2
+    if $release; then
+        local target=lib/rustlib/x86_64-unknown-linux-gnu link
+        link=$(find . -type l -print -quit)
+        [[ -z $link ]] || fail "$label: unexpected link in standalone release: $link"
+        for file in bin/{rustc,rustdoc,cargo} "$target"/bin/{llc,rust-lld}; do
+            [[ -f $file && -s $file && -x $file ]] || fail "$label: missing executable $file"
+        done
+        for file in lib/librustc_driver-*.so "$target"/lib/lib{std,core}-*.rlib; do
+            [[ -f $file && -s $file ]] || fail "$label: missing compiler library $file"
+        done
+    else
+        for dir in boot root root/recipe root/recipe/root root/usr root/usr/bin; do
+            [[ -d $dir && ! -L $dir ]] || fail "$label: expected directory $dir"
+        done
+        for file in "${files[@]}" root/recipe/root/config root/recipe/rust root/init root/usr/bin/{cmake,ninja}; do
+            [[ -f $file && ! -L $file && -s $file ]] || fail "$label: missing or invalid $file"
+        done
+        cmp boot/config root/recipe/root/config >&2
+    fi
     # Keep path records unambiguous even for whitespace and embedded newlines.
     find . -mindepth 1 -printf '%y %m %P\0' | sort -z >"$work/$label.tree"
     special=$(find . ! -type f ! -type d ! -type l -print -quit)
@@ -29,6 +43,7 @@ inspect() (
 # Separate hosts can compare this small report without sharing their roots.
 # Use the same byte order for paths and targets, independent of the host locale.
 if [[ $1 == --manifest ]]; then
+    if $release; then fail 'Supply two release directories'; fi
     inspect machine "$2"
     cd -- "$2"
     find . -type f -print0 | sort -z | xargs -0 sha256sum -z -- >"$work/contents"
@@ -46,4 +61,8 @@ cmp -s "$work/first.tree" "$work/second.tree" || fail 'Paths, types or modes dif
 # GNU diff compares the bytes and symlink targets without opening guest links.
 diff -qr --no-dereference -- "$1" "$2" >&2
 echo "Matched $(grep -zc '^f ' "$work/first.tree") files byte for byte and $(grep -zc '^l ' "$work/first.tree") symlinks." >&2
-(cd -- "$1" && sha256sum -- "${files[@]}")
+if $release; then
+    (cd -- "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum --)
+else
+    (cd -- "$1" && sha256sum -- "${files[@]}")
+fi

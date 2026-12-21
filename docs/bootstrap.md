@@ -155,7 +155,7 @@ Both builds used the same static Lithra launcher, 39 pinned source archives and 
 
 I booted the downloaded Fly image locally in QEMU without disks or networking. It rebuilt TinyCC from hex0. On a second boot with a saved compiler disk attached read-only, GCC and mrustc compiled the C++ and Rust probes. Both programs ran successfully.
 
-This comparison covers the compiler-free environment that can build Rust. The [Rust compiler comparison](#compare-two-full-rust-builds) was a separate experiment on one host.
+This comparison covers the compiler-free environment that can build Rust. A [separate experiment](#compare-rust-releases-across-hosts) compared the complete Rust 1.97.1 release on the same two host types.
 
 To repeat the recorded comparison, use a clean checkout of `43c8464` on x86-64 Linux and build the static CLI with `mise run build-static`. Put `target/x86_64-unknown-linux-musl/release` on PATH. The ThinkPad and Fly project inputs were identical at `ad9f231` and `43c8464`.
 
@@ -261,7 +261,7 @@ The guest started with GCC 4.7.4, GCC 10.5.0 and Rust 1.97.1 from an earlier hex
 - Each GCC compiled its runtime library, coverage library and nine startup objects. All 22 files also matched the [two full builds](../tests/fixtures/boots/full/outputs.sha256). GCC 10 records header paths in debug data. The [guest script](../scripts/replay-init) maps the include path back to the original spelling, including the `/./` component.
 - Rust compiled `rustc_lexer`, its three dependencies and a program that runs the lexer on its own source. The program checked that the tokens covered every byte. The four libraries, executable and list of 8,403 tokens matched across machines.
 
-The GCC and Rust compiler executables were inputs. Comparing these outputs leaves the complete compiler builds, Cargo and Lithra untested across physical machines.
+The Mac replay used existing GCC and Rust compiler executables. The [GCC checkpoint](#check-the-temporary-gcc-compilers-across-hosts) and [full Rust release](#compare-rust-releases-across-hosts) comparisons ran separately on x86-64 Linux hosts.
 
 ### Check the recorded results
 
@@ -712,6 +712,34 @@ The [full manifest](../tests/fixtures/boots/full/outputs.sha256) uses the projec
 ```
 
 A newer checkout can change the project archive and Lithra executable. I separately built `31f7240` with Morrow 1.5.0 in two offline namespaces using the two saved toolchains. Both CLI builds matched byte for byte with SHA-256 `439069c8a0485129f697ea8b6fd1742956bced84878715521d0e4fdb7c01a061`. Both passed [the CLI comparison](../scripts/check-source-cli).
+
+### Compare Rust releases across hosts
+
+On December 20 and 21, 2026, a [ThinkPad](../tests/fixtures/boots/rust-release/thinkpad.log) and a [Fly.io Machine](../tests/fixtures/boots/rust-release/fly.log) independently built Rust 1.97.1 for x86-64 Linux. I downloaded the Fly installation and [compared both directories](../tests/fixtures/boots/rust-release/comparison.log). All [78 files](../tests/fixtures/boots/rust-release/outputs.sha256) matched byte for byte, totaling 775,140,185 bytes. Paths and permissions matched too. The files include the stage 2 compiler, its driver library, Cargo, rustdoc, the standard library and LLVM tools.
+
+Both hosts used the same [compiler-free builder](#compare-rust-machines-on-separate-hosts). I supplied the same source-built Rust and Cargo 1.96.1 and GCC 10.5.0 to each host. Each ran four build jobs inside isolated Linux namespaces with no network. The hosts shared no output directory or build cache. Each rebuilt LLVM, the LLD linker and both Rust compiler stages from the pinned 1.97.1 source archive. The [release recipe](../scripts/seed/releases) disables link-time optimization for this compiler.
+
+I compared the packaged inputs with the local originals. Fly verified the contents of all 11,737 files before starting the build. Its log records the hashes of the file list with checksums and the list of paths, types, permissions and link targets. Both installations passed the documentation test and produced the same executable for the sample package.
+
+To repeat the experiment, keep the workspace from [Continue through Rust](#continue-through-rust). Use identical copies of the builder, GCC, 1.96.1 toolchain, source archive and scripts on both x86-64 Linux hosts. The [selected input hashes](../tests/fixtures/boots/rust-release/selected-inputs.sha256) identify the versions used here. On each host, run the following commands with a fresh output path.
+
+```sh
+scripts/rebuild-rust scratch/builder scratch/from-source/modern \
+    scratch/long-build/src/toolchains/1.96.1 \
+    scratch/long-build/src/rustc-1.97.1-src.tar.gz scratch/release
+scripts/check-rust-release scratch/builder scratch/from-source/modern scratch/release/out/rust
+```
+
+[The rebuild](../scripts/rebuild-rust) checks the source hash and runs a test program with each compiler. [The offline check](../scripts/check-rust-release) mounts the finished release read-only, runs a documentation test and compiles a Rust 2024 package with Cargo. It checks that the program prints `Lithra 28` and reports the executable hash.
+
+Copy the second installation to `scratch/other-rust` with permissions intact. Compare the directories on one host. The last command checks the recorded hashes. A different builder or checkpoint can change them.
+
+```sh
+scripts/compare-rust-machines --release scratch/release/out/rust scratch/other-rust >release.sha256
+cmp release.sha256 tests/fixtures/boots/rust-release/outputs.sha256
+```
+
+The test covers the installed release. This run reused the compiler chain through 1.96.1. [The two complete boots from hex0](#compare-two-full-rust-builds) ran on a single host with a different builder. Compared with the new ThinkPad run, 61 of their 78 release files matched and 17 differed. Those differences were confined to ELF symbol and string tables and the local symbol count. Neither comparison strips or rewrites any file.
 
 ## Boot a Rust compiler with no network
 
