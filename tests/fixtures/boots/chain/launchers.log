@@ -1,0 +1,20 @@
+ThinkPad toolchain tested on the ThinkPad
+LITHRA CLI PASSED
+c865e3825f7dd70ba44f2f9858f7f94ebf937d981603056882b1ee5a4c46fe01  ./cli/bin/lithra
+Building the 32-bit compiler from hex0
+Building the 64-bit compiler and bootstrap runtime
+Building musl and TinyCC with ../initial
+Building musl and TinyCC with ../stage2
+Verified all 234 TinyCC and musl seed files. Published tinycc in /out/seed
+Initial bootstrap matches the full bootstrap manifest.
+Mon Dec 21 07:04:14 UTC 2026
+Fly toolchain tested on the ThinkPad
+LITHRA CLI PASSED
+c865e3825f7dd70ba44f2f9858f7f94ebf937d981603056882b1ee5a4c46fe01  ./cli/bin/lithra
+Building the 32-bit compiler from hex0
+Building the 64-bit compiler and bootstrap runtime
+Building musl and TinyCC with ../initial
+Building musl and TinyCC with ../stage2
+Verified all 234 TinyCC and musl seed files. Published tinycc in /out/seed
+Initial bootstrap matches the full bootstrap manifest.
+Mon Dec 21 10:30:29 UTC 2026

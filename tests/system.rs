@@ -1027,6 +1027,92 @@ fn rust_release_comparison_checks_installed_libraries_and_rejects_shared_files()
     assert!(!compare().unwrap().status.success());
 }
 
+#[test]
+#[cfg(target_os = "linux")]
+fn compares_every_retained_release_and_requires_independent_chains() {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = rust_machines().unwrap();
+    let root = temp.path();
+    for host in ["a", "b"] {
+        let run = root.join(host);
+        let machine = run.join("machine");
+        fs::create_dir(&machine).unwrap();
+        for name in ["root", "boot"] {
+            fs::rename(run.join(name), machine.join(name)).unwrap();
+        }
+        let manifest = compare_machines(&run, "--manifest", "machine").unwrap();
+        assert!(manifest.status.success());
+        fs::write(run.join("machine.manifest"), manifest.stdout).unwrap();
+        let write = |path: &Path| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "abc").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        };
+        for file in [
+            "usr/bin/tcc",
+            "bin/gcc",
+            "bin/g++",
+            "modern/bin/gcc",
+            "modern/bin/g++",
+            "rust/bin/mrustc",
+            "lithra/bin/lithra",
+        ] {
+            write(&run.join("installed").join(file));
+        }
+        for version in [
+            "1.90.0", "1.91.1", "1.92.0", "1.93.1", "1.94.1", "1.95.0", "1.96.1", "1.97.1",
+        ] {
+            let path = run.join("build/src/toolchains").join(version);
+            for file in [
+                "bin/rustc",
+                "bin/cargo",
+                "bin/rustdoc",
+                "bin/rustc_binary",
+                "lib/librustc_driver-123.so",
+                "lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-123.rlib",
+            ] {
+                write(&path.join(file));
+                if version == "1.97.1" {
+                    write(&run.join("installed/rust").join(file));
+                }
+            }
+        }
+    }
+    let compare = || {
+        Command::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/scripts/compare-chains"
+        ))
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .args(["a", "b"])
+        .output()
+        .unwrap()
+    };
+    let report = compare();
+    assert!(
+        report.status.success(),
+        "{}",
+        String::from_utf8_lossy(&report.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(report.stdout).unwrap().lines().count(),
+        12
+    );
+    let mid = "build/src/toolchains/1.94.1/bin/rustc";
+    let next = root.join("b").join(mid);
+    fs::write(&next, "abd").unwrap();
+    assert!(!compare().status.success());
+    fs::remove_file(&next).unwrap();
+    fs::hard_link(root.join("a").join(mid), &next).unwrap();
+    assert!(!compare().status.success());
+    for name in ["a", "b"] {
+        fs::remove_file(root.join(name).join(mid)).unwrap();
+    }
+    assert!(!compare().status.success());
+}
+
 #[cfg(target_os = "linux")]
 fn rust_machines() -> io::Result<tempfile::TempDir> {
     use std::os::unix::fs::symlink;

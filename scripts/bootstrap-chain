@@ -1,0 +1,37 @@
+#!/bin/bash
+# Run both offline bootstraps with no seed, compiler checkpoint or build cache.
+set -euo pipefail
+export LC_ALL=C
+umask 022
+[[ $# == 4 ]] || {
+    echo 'Usage: scripts/bootstrap-chain STATIC_LITHRA PROJECT SOURCES NEW_DIRECTORY' >&2
+    exit 2
+}
+here=$(dirname "$(realpath "$0")")
+LITHRA_LAUNCHER=$(realpath "$1")
+export LITHRA_LAUNCHER
+project=$(realpath "$2")
+sources=$(realpath "$3")
+jobs=${SEED_JOBS:-4}
+[[ $jobs =~ ^[1-9][0-9]*$ && -x $LITHRA_LAUNCHER && -d $sources ]] || exit 2
+mkdir -- "$4"
+output=$(realpath "$4")
+cd "$output"
+date -u
+uname -srm
+grep -m1 '^model name' /proc/cpuinfo
+sha256sum <"$LITHRA_LAUNCHER"
+echo "Building the Rust machine from hex0"
+env -i PATH=/missing "$LITHRA_LAUNCHER" isolate --uid 1000 --gid 1000 \
+    --proc /proc --dev /dev --tmpfs /tmp --ro-bind "$LITHRA_LAUNCHER" /lithra \
+    --ro-bind "$project" /project --ro-bind "$sources" /sources --bind "$output" /out \
+    --setenv PATH /missing -- /lithra bootstrap --through rust-builder --cache /sources \
+    --offline --project /project -o /out/machine
+"$here/compare-rust-machines" --manifest machine >machine.manifest
+cat machine.manifest
+date -u
+echo "Building the compiler chain from hex0 with $jobs jobs"
+"$here/rebuild" machine --rust --jobs "$jobs" --cache "$sources" --work build -o installed
+"$here/check-rust-release" machine installed/modern installed/rust
+date -u
+echo 'LITHRA FULL CHAIN PASSED'

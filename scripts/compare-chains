@@ -1,0 +1,73 @@
+#!/bin/bash
+# Compare the retained outputs of two trusted, independent bootstrap-chain runs.
+set -euo pipefail
+export LC_ALL=C
+fail() { echo "$*" >&2; exit 1; }
+[[ $# == 2 ]] || fail 'Usage: scripts/compare-chains FIRST SECOND'
+here=$(dirname "$(realpath "$0")")
+a=$(realpath "$1")
+b=$(realpath "$2")
+work=$(realpath "$(mktemp -d)")
+trap 'rm -rf "$work"' EXIT
+
+# Keep the release inventory tied to the source pins, not to whichever
+# directories happen to survive in a pair of incomplete workspaces.
+tools=build/src/toolchains
+stages=(machine installed)
+while read -r hash name url; do
+    if [[ $name == rustc-* ]]; then stages+=("$tools/${name#rustc-}"); fi
+done <"$here/seed/sources"
+last=${stages[-1]}
+[[ $last == "$tools/1.97.1" ]] || fail 'Unexpected final release'
+
+inspect() (
+    local label=$1 path stage
+    cd -- "$2"
+    for stage in "${stages[@]}"; do
+        [[ -d $stage && ! -L $stage ]] || fail "$label: missing $stage"
+    done
+    executable() {
+        local file
+        for file in "$@"; do
+            [[ -f $file && ! -L $file && -s $file && -x $file ]] || fail "$label: invalid executable $file"
+        done
+    }
+    executable installed/{usr/bin/tcc,bin/{gcc,g++},modern/bin/{gcc,g++},rust/bin/mrustc,lithra/bin/lithra}
+    for path in "${stages[@]:2}"; do
+        executable "$path"/bin/{rustc,cargo}
+        if [[ $path == "$tools/1.90.0" ]]; then
+            executable "$path/bin/rustc_binary"
+        else
+            executable "$path/bin/rustdoc"
+            for lib in "$path"/lib/librustc_driver-*.so "$path"/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-*.rlib; do
+                [[ -f $lib && ! -L $lib && -s $lib ]] || fail "$label: invalid compiler library $lib"
+            done
+        fi
+    done
+    "$here/compare-rust-machines" --manifest machine >"$work/$label.machine"
+    cmp -- machine.manifest "$work/$label.machine" >&2
+    # The installed Rust directory also carries the initial C++ compiler for Rust.
+    diff -qr --no-dereference --exclude=mrustc "$last" installed/rust >&2
+    find "${stages[@]}" -printf '%y %m %p\0' | sort -z >"$work/$label.tree"
+    find "${stages[@]}" -type f -printf '%D:%i\n' | sort -u >"$work/$label.inodes"
+    special=$(find "${stages[@]}" ! -type f ! -type d ! -type l -print -quit)
+    [[ -z $special ]] || fail "$label: unexpected file type at $special"
+)
+inspect first "$a"
+inspect second "$b"
+comm -12 "$work/first.inodes" "$work/second.inodes" >"$work/shared"
+[[ ! -s $work/shared ]] || fail 'Runs share regular files'
+cmp -s "$work/first.tree" "$work/second.tree" || fail 'Paths, types or modes differ'
+for stage in "${stages[@]}"; do
+    diff -qr --no-dereference -- "$a/$stage" "$b/$stage" >&2
+done
+# This report covers every compared file and the metadata not captured by sha256sum.
+cd -- "$a"
+find "${stages[@]}" -type l -print0 | sort -z | xargs -0 -r readlink -z -- >"$work/targets"
+cp "$work/first.tree" "$work/tree"
+(cd "$work"; sha256sum tree targets)
+for stage in "${stages[@]}"; do
+    find "$stage" -type f -print0 | sort -z | xargs -0 sha256sum -- >"$work/files"
+    hash=$(sha256sum <"$work/files")
+    printf '%s  %s (%s files)\n' "${hash%% *}" "$stage" "$(wc -l <"$work/files")"
+done

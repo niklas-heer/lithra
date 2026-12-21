@@ -678,6 +678,77 @@ scripts/boot-builder scratch/portable --lithra
 
 The [older musl guest](../scripts/self-host) has a separate boot process and a different compiler.
 
+### Compare complete bootstraps across hosts
+
+On December 21, 2026, two x86-64 hosts built Rust 1.97.1 and Lithra from hex0. Each host first built its own Linux environment. The [Ryzen 7 PRO ThinkPad](../tests/fixtures/boots/chain/thinkpad.log) finished in 6 hours 14 minutes. The [AMD EPYC Fly.io Machine](../tests/fixtures/boots/chain/fly.log) took 9 hours 14 minutes.
+
+I downloaded the Fly outputs and [compared all 13,419 files](../tests/fixtures/boots/chain/chain.report) byte for byte. All 7,855,688,309 bytes, file modes and 490 symlink targets matched.
+
+| Compared paths | Regular files |
+| --- | ---: |
+| [Linux machine](../tests/fixtures/boots/chain/machine.manifest), including kernel and initramfs | 10,716 |
+| Installed TinyCC, GCC, mrustc, Rust and Lithra | 1,979 |
+| Eight retained Rust toolchains, including a second copy of the final release | 724 |
+
+The [78 files from Rust 1.97.1](../tests/fixtures/boots/rust-release/outputs.sha256) also matched the earlier [checkpoint experiment](#compare-rust-releases-across-hosts). Both complete builds ran the same Rust 2024 package and produced identical executables.
+
+Both hosts ran [the same script](../scripts/bootstrap-chain) offline. Each started with an empty directory, the same static Lithra launcher, a project snapshot and 199 source archives, including 151 locked crates. Neither build received a compiler checkpoint, a saved TinyCC seed or the other host's output.
+
+1. Lithra built a Linux kernel and a compiler-free filesystem from hex0, a small program written in hexadecimal. The build had no host tools on its search path.
+2. Inside that filesystem, Lithra started again from hex0. TinyCC built GCC 4.7.4, which built GCC 10.5.0. That compiler built mrustc, the C++ implementation of Rust.
+3. mrustc built Rust 1.90.0. Each release built the next through 1.97.1. Every compiler ran a test program. The final compiler built Lithra, which evaluated the Forge recipe. Cargo and rustdoc also passed the [offline package test](../scripts/check-rust-release).
+
+The [selected input hashes](../tests/fixtures/boots/chain/selected-inputs.sha256) identify the launcher, lockfile and scripts. The Fly host checked all 355 inputs before compilation. The logs summarize the crate checks and replace temporary directory names with `.tmp`.
+
+Both builds ran in Linux namespaces. They relied on the host kernel, hardware, static launcher and pinned inputs. Host tools staged the files, started the jobs and collected the outputs. The experiment covers the installed files and saved toolchains. It excludes logs, temporary build trees, disk metadata, host ownership and timestamps on unpacked files.
+
+#### Repeat the full comparison
+
+Start with a clean checkout and a [static CLI](#build-tinycc-without-host-utilities). Prepare the inputs once. Use Bash and a new directory so the snapshot contains only the project files the builder needs.
+
+```bash
+set -eo pipefail
+mkdir -p scratch/chain/project
+git archive HEAD Cargo.lock Cargo.toml LICENSE src benches examples scripts/seed |
+    tar -xf - -C scratch/chain/project
+cp target/x86_64-unknown-linux-musl/release/lithra scratch/chain/lithra
+scratch/chain/lithra bootstrap --through rust-builder --fetch-only --cache scratch/chain/sources
+scripts/bootstrap --rust --fetch-only --cache scratch/chain/sources
+```
+
+Copy these inputs and the same scripts to both x86-64 Linux hosts. Allow several hours and tens of gigabytes of free disk space per host. Use a new output directory on each. Keep the log outside that directory.
+
+```bash
+set -eo pipefail
+SEED_JOBS=8 scripts/bootstrap-chain scratch/chain/lithra scratch/chain/project \
+    scratch/chain/sources scratch/run |& tee scratch/chain.log
+```
+
+Wait for `LITHRA FULL CHAIN PASSED` on both hosts. From the second run, copy `machine`, `machine.manifest`, `installed` and `build/src/toolchains/1.*` to `scratch/other`. Preserve the directory structure, permissions and symlinks. Use GNU tools on Linux for the comparison.
+
+```bash
+scripts/compare-chains scratch/run scratch/other > scratch/chain.report
+cat scratch/chain.report
+```
+
+[The comparator](../scripts/compare-chains) rejects shared files and missing releases. It compares paths, types, permissions, symlink targets and every regular file byte for byte. It then prints a compact report with a digest for each stage. Keep the logs alongside the report. Matching outputs alone cannot establish how the two builds started. See [why we retain intermediate compilers](../decisions/2026-12-21_102912848_compare-every-retained-bootstrap-stage.md).
+
+The recorded report applies to this project snapshot. Changing the source can change the project archive, initramfs and Lithra executable. For another revision, compare two fresh builds of that revision.
+
+#### Restart from each toolchain
+
+I ran [one more check](../tests/fixtures/boots/chain/launchers.log) on the ThinkPad with each host's finished toolchain. Each built the same standalone Lithra executable. Both executables then rebuilt all 234 TinyCC and musl seed files from hex0.
+
+```bash
+set -eo pipefail
+for run in scratch/run scratch/other; do
+    scripts/rebuild "$run/machine" --from-rustc "$run/installed" --jobs 8 \
+        --cache scratch/chain/sources -o "$run/cli"
+    scripts/check-initial "$run/cli/bin/lithra" scratch/chain/sources
+done
+cmp scratch/run/cli/bin/lithra scratch/other/cli/bin/lithra
+```
+
 ### Compare two full Rust builds
 
 Two uninterrupted offline boots built the same 1,979 files from hex0, totaling 967,084,452 bytes. I compared the complete `/out` trees after shutdown. All regular files, paths, permissions and the `modern/bin/cc` symlink matched. That includes all [1,899 files at the GCC stage](#compare-two-gcc-builds), all 79 Rust files and the Lithra executable.
@@ -688,7 +759,7 @@ I used the original builder filesystem for one guest and its [rebuilt successor]
 
 The [initial Rust manifest](../tests/fixtures/boots/outputs.sha256) covered 81 files. I found 27 differences in GCC outside that manifest. After the GCC fixes, another pair matched across both C++ compilers but differed in one Rust library. LLVM gave 61 local symbols in `librustc_driver` different numeric suffixes. The loaded code and data matched.
 
-The [release recipe](../scripts/seed/releases) now disables link-time optimization for Rust 1.97.1. It keeps the compiler's symbol table intact. This changes the toolchain and downstream executable hashes and may affect performance. The setting applies to the compiler build. It leaves downstream Cargo profiles alone.
+The [release recipe](../scripts/seed/releases) disabled link-time optimization for Rust 1.97.1 in those runs. It now applies the same setting to every release built with `x.py`, starting at 1.91.1. It keeps the compiler's symbol table intact. This changes the toolchain and downstream executable hashes and may affect performance. The setting applies to the compiler build. It leaves downstream Cargo profiles alone.
 
 To repeat the comparison, prepare the same builder and pinned cache as for [one boot](#run-the-whole-compiler-chain-in-one-boot). Start with two unused disk paths. Allow time for both builds to finish. Run the following in Bash with GNU core utilities and `debugfs`.
 
@@ -739,7 +810,7 @@ scripts/compare-rust-machines --release scratch/release/out/rust scratch/other-r
 cmp release.sha256 tests/fixtures/boots/rust-release/outputs.sha256
 ```
 
-The test covers the installed release. This run reused the compiler chain through 1.96.1. [The two complete boots from hex0](#compare-two-full-rust-builds) ran on a single host with a different builder. Compared with the new ThinkPad run, 61 of their 78 release files matched and 17 differed. Those differences were confined to ELF symbol and string tables and the local symbol count. Neither comparison strips or rewrites any file.
+This test reused the compiler chain through 1.96.1. The [full cross-host comparison](#compare-complete-bootstraps-across-hosts) started both builds from hex0. [The two complete boots from hex0](#compare-two-full-rust-builds) ran on a single host with a different builder. Compared with the new ThinkPad run, 61 of their 78 release files matched and 17 differed. Those differences were confined to ELF symbol and string tables and the local symbol count. Neither comparison strips or rewrites any file.
 
 ## Boot a Rust compiler with no network
 

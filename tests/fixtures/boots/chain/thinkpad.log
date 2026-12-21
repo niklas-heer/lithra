@@ -1,0 +1,185 @@
+Mon Dec 21 00:40:53 UTC 2026
+Linux 7.3.6-17-omarchy x86_64
+model name	: AMD Ryzen 7 PRO 7840U w/ Radeon 780M Graphics
+8f9b315d7dcb300e9960ac2f6a80f1b86fd458391a1a53cff4f0f5a5851a341f  -
+Building the Rust machine from hex0
+Building the 32-bit compiler from hex0
+Building the 64-bit compiler and bootstrap runtime
+Building musl and TinyCC with ../initial
+Building musl and TinyCC with ../stage2
+Building bzip2 and BusyBox with the verified TinyCC seed
+Building Make
+Building binutils
+Building bash
+Building m4
+Building gmp
+Building mpfr
+Building mpc
+Building gawk
+GNU Make 4.4.1
+GNU bash, version 5.3.0(1)-release (x86_64-pc-linux-musl)
+GNU assembler (GNU Binutils) 2.44
+GNU ld (GNU Binutils) 2.44
+Building GCC 4.7.4 and musl
+g++ (GCC) 4.7.4
+Building GCC 10.5.0
+g++ (GCC) 10.5.0
+Verified all 234 TinyCC and musl seed files. Published gcc in /out/.tmp/checkpoint
+Building bison
+Building flex
+Building sed
+Building grep
+Building zlib and libelf for the kernel tools
+Building GNU find and diff
+Compiling the Linux kernel with GCC 10.5
+Building temporary Python for glibc
+Building static coreutils
+Building static BusyBox for the Rust machine
+Building glibc
+built with glibc
+Building gmp
+Building mpfr
+Building mpc
+Building isl
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+/sources/gcc: OK
+/sources/gcc10: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+Building GCC 4.7.4 and its C++ standard library with TinyCC
+g++ (GCC) 4.7.4
+Copyright (C) 2012 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+10.5.0
+LITHRA BOOTSTRAP PASSED (gcc)
+Building zlib
+Building xz
+Building gzip
+Building tar
+Building diffutils
+Building patch
+Building bzip2
+Building pkgconf
+Building perl
+Building openssl
+Building ssh2
+Building curl
+Building python
+Building ninja
+Building cmake
+cmake version 3.31.6
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+1.12.1
+Checking the Rust builder from hex0
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+LITHRA BOOTSTRAP PASSED (tinycc)
+Published Rust builder in /out/machine
+45971fae557a28ac2f78fb51390ed493da04620691ce248e30838a51949e5c2e  boot/config
+7855cdb8c2cd6068ec3e52ea8670573a11d5efed4f253006a5a346cbb23af26b  boot/vmlinuz
+d5e0073e2a512747c1bcbb758a9bd34d742aebd896887034c3eb03489dddd1b4  boot/initramfs.gz
+ae014421c42a96ed147e42ec25ad49f036f4f50adf5c407595e42773a2824c8d  root/recipe/project.tar
+52cdf14f27808ee9f16b3ed9b23677ff7cb8021e7ca96c1a1ee853db7c4c2d15  root/recipe/project.crates
+c224e3210691dfda1c3bb77ea23927cf33ecf6ba86ce7f99c3635305591f2382  root/recipe/sources
+92411b9e74c6681afd30ff9c81bc5eb7e4c154f861548126ba307fb13fe43973  machine.tree
+496490d8c0fc63d7db5ddc57850b30711c0fe31617da93d3aa61ba7bf4f836ea  contents
+f3524dab5880bd505e0c35bd5d23e83769d872f524fc034d74b8c3490698e93f  targets
+Mon Dec 21 01:26:20 UTC 2026
+Building the compiler chain from hex0 with 8 jobs
+cmake version 3.31.6
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+1.12.1
+/sources/alt: OK
+/sources/tinycc: OK
+/sources/musl: OK
+/sources/gcc: OK
+/sources/gcc10: OK
+/sources/mrustc: OK
+/sources/rustc-1.90.0: OK
+/sources/rustc-1.91.1: OK
+/sources/rustc-1.92.0: OK
+/sources/rustc-1.93.1: OK
+/sources/rustc-1.94.1: OK
+/sources/rustc-1.95.0: OK
+/sources/rustc-1.96.1: OK
+/sources/rustc-1.97.1: OK
+151 locked crate checksums OK
+Building the first compiler from hexadecimal source
+Building the x86-64 cross compiler
+Building native TinyCC
+Building static musl and TinyCC
+5595d6aa1b0dcdaa04a085d81ff7bafd92ba507d7d979d62ae80ef863f1f5117  /out/usr/bin/tcc
+Building GCC 4.7.4 and its C++ standard library with TinyCC
+g++ (GCC) 4.7.4
+Copyright (C) 2012 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+10.5.0
+Building the first Rust compiler with C++
+rustc 1.90.100 (mrustc v0.12.0 archive:2d14b09)
+release: 1.90.100
+- Build time: Mon,  1 Jan 2024 00:00:00 +0000
+- Commit: 2d14b09a7e75166bec4413f48f61e3b3cd4de8ca
+Compiling the Rust 1.90 standard library and running its first program
+Building rustc, Cargo and LLVM from Rust 1.90 sources
+rustc 1.90.0-stable-mrustc
+cargo 1.90.0 (840b83a10 2025-07-30)
+Building Rust 1.91.1 with /build/toolchains/1.90.0
+rustc 1.91.1 (ed61e7d7e 2025-11-07) (built from a source tarball)
+cargo 1.91.1 (ea2d97820 2025-10-10) (built from a source tarball)
+Building Rust 1.92.0 with /build/toolchains/1.91.1
+rustc 1.92.0 (ded5c06cf 2025-12-08) (built from a source tarball)
+cargo 1.92.0 (344c4567c 2025-10-21) (built from a source tarball)
+Building Rust 1.93.1 with /build/toolchains/1.92.0
+rustc 1.93.1 (01f6ddf75 2026-02-11) (built from a source tarball)
+cargo 1.93.1 (083ac5135 2025-12-15) (built from a source tarball)
+Building Rust 1.94.1 with /build/toolchains/1.93.1
+rustc 1.94.1 (e408947bf 2026-03-25) (built from a source tarball)
+cargo 1.94.1 (29ea6fb6a 2026-03-24) (built from a source tarball)
+Building Rust 1.95.0 with /build/toolchains/1.94.1
+rustc 1.95.0 (59807616e 2026-04-14) (built from a source tarball)
+cargo 1.95.0 (f2d3ce0bd 2026-03-21) (built from a source tarball)
+Building Rust 1.96.1 with /build/toolchains/1.95.0
+rustc 1.96.1 (31fca3adb 2026-06-26) (built from a source tarball)
+cargo 1.96.1 (356927216 2026-06-26) (built from a source tarball)
+Building Rust 1.97.1 with /build/toolchains/1.96.1
+rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+cargo 1.97.1 (c980f4866 2026-06-30) (built from a source tarball)
+rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+cargo 1.97.1 (c980f4866 2026-06-30) (built from a source tarball)
+LITHRA BOOTSTRAP PASSED (rust)
+rustc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+cargo 1.97.1 (c980f4866 2026-06-30) (built from a source tarball)
+rustdoc 1.97.1 (8bab26f4f 2026-07-14) (built from a source tarball)
+   Compiling sum v0.1.0 (/tmp)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.09s
+   Doc-tests sum
+
+running 1 test
+test src/lib.rs - total (line 1) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+all doctests ran in 0.16s; merged doctests compilation took 0.16s
+   Compiling sum v0.1.0 (/tmp)
+    Finished `release` profile [optimized] target(s) in 0.09s
+Lithra 28
+007212c6024ae2e24423fe481ffe806cae394bff20349479a5e0102895f44de4  target/release/sum
+Mon Dec 21 06:54:49 UTC 2026
+LITHRA FULL CHAIN PASSED
