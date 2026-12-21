@@ -2,6 +2,8 @@
 
 [Step through the round trip](https://lithra.nheer.io/#demo) to see Ember build Nova and Nova rebuild Ember. Flip one bit in the reconstructed image to see why Lithra would refuse to save Nova. You can also read both recipes and explore all 21 source archives in [Forge](../src/recipes/forge.mr).
 
+The [examples](https://lithra.nheer.io/#examples) cover checking a teammate’s build, testing a service update and teaching offline. The [two-computer comparison](https://lithra.nheer.io/#proof) describes a separate [full bootstrap experiment](../docs/bootstrap.md#compare-complete-bootstraps-across-hosts). The site build reads the file counts from its [comparison report](../tests/fixtures/boots/chain/chain.report).
+
 ## What the simulation checks
 
 The browser compares two miniature images byte for byte. It simulates the boots and compiler rebuilds. It never runs QEMU or executes guest programs. For the full test, follow the [Linux instructions](../README.md#make-a-machine-that-can-make-another).

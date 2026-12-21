@@ -55,9 +55,9 @@ one("#more").onclick = () => { offset += pageSize; compareImages(); };
 
 const steps = [
   [one("#title").textContent, one("#description").textContent, one("#next").textContent],
-  ["Ember builds Nova", "Ember boots in QEMU and rebuilds TinyCC and its runtime. It uses nova.mr to assemble the child in RAM. The host checks the recipe and digest.", "Rebuild Ember →"],
-  ["Nova rebuilds Ember", "Nova boots in a fresh VM and compiles a program that prints a triangle of stars. It uses ember.mr to reconstruct the parent.", "Compare bytes →"],
-  ["Did every byte survive?", "The browser compares two small test images. They use short labels in place of compiled programs, plus the full Ember recipe and a BLAKE3 digest. Flip a bit to break the match.", "Start over ↺"],
+  ["Ember builds Nova", "Ember starts up, rebuilds its own C compiler and follows Nova’s recipe. Nova now has the tools to build another machine, even without a network connection.", "Rebuild Ember →"],
+  ["Nova rebuilds Ember", "Nova starts in a fresh virtual machine. It tests its compiler by building a program that draws a triangle of stars. Then it follows Ember’s recipe to make a new copy of Ember.", "Compare bytes →"],
+  ["Did every byte survive?", "Two machines can look and behave alike even when their files differ. Flip one bit in the rebuilt copy to see what Lithra would catch before saving Nova.", "Start over ↺"],
 ];
 const stages = [["Packed", "Waiting"], ["First boot", "Assembled"], ["Rebuilt", "Cold boot"], ["Original", "Child"]];
 let current = 0;

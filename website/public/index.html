@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lithra · A Linux machine in one file</title>
-  <meta name="description" content="See Ember build Nova and Nova rebuild Ember. Check every byte of two miniature machine images, then explore the source archives behind Forge.">
+  <title>Lithra · Share a Linux machine you can rebuild</title>
+  <meta name="description" content="Pack Linux into one file, boot it offline and check the rebuild byte for byte. See how a laptop and a cloud server built identical Rust compilers from source.">
   <link rel="canonical" href="https://lithra.nheer.io/">
   <meta property="og:url" content="https://lithra.nheer.io/">
-  <meta property="og:title" content="Lithra · A Linux machine in one file">
-  <meta property="og:description" content="Can a Linux machine rebuild its parent? Follow Ember and Nova through two boots.">
+  <meta property="og:title" content="Lithra · Share a Linux machine you can rebuild">
+  <meta property="og:description" content="Boot Linux offline from one file. See how two computers rebuilt the same Rust compiler without starting from a prebuilt compiler.">
   <link rel="icon" href="/icon.svg">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
@@ -16,19 +16,22 @@
 <body>
   <header class="wrap">
     <a class="brand" href="/"><img src="/icon.svg" width="32" height="32" alt="">Lithra</a>
-    <nav aria-label="Main"><a href="#inputs">Inputs</a><a href="#run">Run locally</a><a data-event="github" href="https://github.com/niklas-heer/lithra">GitHub ↗</a></nav>
+    <nav aria-label="Main"><a href="#examples">Examples</a><a href="#run">Run locally</a><a data-event="github" href="https://github.com/niklas-heer/lithra">GitHub ↗</a></nav>
   </header>
   <main class="wrap">
     <div class="intro">
       <div>
         <p class="eyebrow"><span class="light"></span> Linux experiment &nbsp; / &nbsp; v{{version}}</p>
-        <h1>A Linux machine<br>in one file<span>.</span></h1>
+        <h1>Build it here.<br>Rebuild it there<span>.</span></h1>
       </div>
-      <p>Ember boots, rebuilds its C compiler and makes a second machine called Nova. Can Nova rebuild Ember down to the last byte?</p>
+      <div class="pitch">
+        <p>Share a working Linux setup in one file. A teammate can boot it offline and check that it rebuilds byte for byte. They can even edit it from the inside.</p>
+        <a href="#proof">Two computers, {{files}} identical files ↓</a>
+      </div>
     </div>
     <section id="demo" aria-label="Interactive round trip">
       <div class="case">
-        <div class="rim"><span><span class="lamp"></span> Round trip</span><span>Simulation &nbsp; / &nbsp; x86-64</span></div>
+        <div class="rim"><span><span class="lamp"></span> Rebuild Ember</span><span>Simulation &nbsp; / &nbsp; x86-64</span></div>
         <div class="display" data-phase="0">
           <div class="stars" aria-hidden="true"></div>
           <div class="scene">
@@ -50,7 +53,7 @@
           <div class="step">
             <div aria-live="polite" aria-atomic="true">
               <h2 id="title">Pack Ember</h2>
-              <p id="description">Lithra packs the Linux kernel, tools, TinyCC and Ember’s recipe into a single executable. Boot Ember to build Nova.</p>
+              <p id="description">Ember is a tiny Linux machine. It carries a C compiler and its own build instructions, called a recipe. Can we use it to build Nova and get Ember back?</p>
             </div>
             <button class="primary" id="next">Build Nova →</button>
           </div>
@@ -65,7 +68,7 @@
           <noscript>Turn on JavaScript to step through the demo, or use the commands below to run Lithra on Linux.</noscript>
         </div>
       </div>
-      <p class="caption">This simulation compares <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/src/machine.rs">miniature test images</a> with the real recipes. Your browser runs no virtual machines.</p>
+      <p class="caption">This browser demo simulates both boots and compares <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/src/machine.rs">miniature test images</a> with the real recipes. <a href="#inputs">Explore the ingredients ↓</a></p>
       <div class="recipes">
         <details>
           <summary>Inspect ember.mr</summary>
@@ -79,10 +82,56 @@
         </details>
       </div>
     </section>
+    <section id="examples">
+      <p class="eyebrow">01 &nbsp; / &nbsp; Examples</p>
+      <h2>When would I use Lithra?</h2>
+      <div class="scenarios">
+        <article>
+          <h3>“It only fails on your laptop.”</h3>
+          <p>You both have the same version of <code>jq</code>, a tool that reads JSON. Did you get the same build? Ask your teammate for a Lithra receipt. It records a digital fingerprint for each package they built.</p>
+          <p>Lithra checks your local copy offline. Rebuild from a trusted receipt and Lithra names the first package that differs.</p>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra#check-the-exact-tools-a-project-used">Check a receipt ↗</a>
+        </article>
+        <article>
+          <h3>“Will the service still start?”</h3>
+          <p>Try a new version of a tool in your development shell. Lithra uses the same list of packages and versions to build a Linux system.</p>
+          <p>In the Studio example, Lithra boots the update and requests a web page. If the response is wrong, your previous system stays selected.</p>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/docs/systems.md">Test an update ↗</a>
+        </article>
+        <article>
+          <h3>“The workshop has no Wi-Fi.”</h3>
+          <p>Pack Ember before class. Give everyone a copy on a USB drive. Each student needs an x86-64 Linux computer with QEMU to run it.</p>
+          <p>Students can change the welcome message and save their own bootable file. They can start over from your original at any time.</p>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra#change-it-from-the-inside">Edit a running machine ↗</a>
+        </article>
+      </div>
+    </section>
+    <section id="proof">
+      <p class="eyebrow">02 &nbsp; / &nbsp; Real builds &nbsp; / &nbsp; 21 Dec 2026</p>
+      <h2>Two computers. {{files}} identical files.</h2>
+      <div class="evidence">
+        <div>
+          <p>We gave a <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/tests/fixtures/boots/chain/thinkpad.log">ThinkPad</a> and a <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/tests/fixtures/boots/chain/fly.log">Fly.io server</a> the same Lithra launcher, project files and 199 source archives. Both ran x86-64 Linux. Each built its own Linux system, compilers and Lithra offline.</p>
+          <p>What if the build only works because of a compiler on the laptop? To rule that out, both computers built their compilers from <code>hex0</code>, a tiny program written in hexadecimal. Neither got a prebuilt compiler or files from the other build.</p>
+          <p>We compared the files we kept from both builds, including the Linux kernel and the Rust 1.97.1 compiler. Every byte matched.</p>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/docs/bootstrap.md#compare-complete-bootstraps-across-hosts">How to repeat the experiment ↗</a>
+        </div>
+        <div class="tally">
+          <h3>Files compared</h3>
+          <dl>
+            <div><dt>Linux system</dt><dd>{{machine}}</dd></div>
+            <div><dt>Installed tools</dt><dd>{{installed}}</dd></div>
+            <div><dt>Eight Rust toolchains</dt><dd>{{toolchains}}</dd></div>
+            <div><dt>Differences</dt><dd>0</dd></div>
+          </dl>
+          <a data-event="docs" href="https://github.com/niklas-heer/lithra/blob/main/tests/fixtures/boots/chain/chain.report">Read the comparison report ↗</a>
+        </div>
+      </div>
+    </section>
     <section id="inputs">
-      <p class="eyebrow">01 &nbsp; / &nbsp; Dependencies</p>
+      <p class="eyebrow">03 &nbsp; / &nbsp; Dependencies</p>
       <h2>What goes into Ember?</h2>
-      <p>Forge builds the kernel and tools from 21 source archives. Select an input to see what it contributes and which version the recipe pins.</p>
+      <p>Forge is the recipe for Ember’s Linux kernel and tools. It lists 21 source archives. Select an input to see what it contributes and which version the recipe pins.</p>
       <div class="graph">
         <div class="tree">
           <div class="roots" role="group" aria-label="Select a Forge input">
@@ -108,9 +157,9 @@
     </section>
     <section id="run">
       <div>
-        <p class="eyebrow">02 &nbsp; / &nbsp; On your machine</p>
-        <h2>Run both boots.</h2>
-        <p>Start on x86-64 Linux with unprivileged user namespaces, the static Lithra CLI, QEMU and the <a data-event="docs" href="https://github.com/niklas-heer/lithra#build-and-boot-the-source-system">host build tools</a>. The first build downloads about 306 MiB and needs at least 8 GiB of working space.</p>
+        <p class="eyebrow">04 &nbsp; / &nbsp; On your machine</p>
+        <h2>Build Ember and Nova.</h2>
+        <p>Start on x86-64 Linux with unprivileged user namespaces. Install the static Lithra CLI, QEMU and the <a data-event="docs" href="https://github.com/niklas-heer/lithra#build-and-boot-the-source-system">host build tools</a>. The first build downloads about 306 MiB and needs at least 8 GiB of working space.</p>
       </div>
       <div class="commands">
         <div class="rim"><span>Shell</span><button id="copy">Copy commands</button></div>
@@ -119,7 +168,7 @@
         <p id="copy-status" role="status"></p>
       </div>
     </section>
-    <p class="after">Each guest gets 384 MiB of RAM, with no disk or network. Lithra saves Nova only when the rebuilt Ember matches the original executable byte for byte. <a data-event="docs" href="https://github.com/niklas-heer/lithra#change-it-from-the-inside">Edit your own machine ↗</a></p>
+    <p class="after">Each guest gets 384 MiB of RAM, with no disk or network. Lithra saves Nova only when the rebuilt Ember matches the original executable byte for byte. Only run machine files from people you trust. <a data-event="docs" href="https://github.com/niklas-heer/lithra#change-it-from-the-inside">Edit your own machine ↗</a></p>
   </main>
   <footer class="wrap">
     <p>Daily totals count views, demo actions, command copies and link clicks. No cookies or visitor IDs. We respect Do Not Track and Global Privacy Control.</p>

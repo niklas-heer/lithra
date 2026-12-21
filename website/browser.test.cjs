@@ -108,6 +108,11 @@ async function desktop(browser) {
     "https://github.com/niklas-heer/lithra#build-and-boot-the-source-system"])
     assert.ok(await page.locator('a[href="' + href + '"]').count(), href);
   assert.equal(await page.innerText("#title"), "Pack Ember");
+  assert.equal(await page.locator("#examples article a").count(), 3);
+  assert.match(await page.innerText("#proof h2"), /13,419 identical files/);
+  assert.deepEqual(await page.locator("#proof dd").allTextContents(), ["10,716", "1,979", "724", "0"]);
+  for (const href of await page.locator('a[href^="#"]').evaluateAll(links => links.map(a => a.hash)))
+    assert.equal(await page.locator(href).count(), 1, href);
   assert.equal(await page.innerText("#source"), "lithra pack -o ember\n./ember demo -o nova");
   await accessibility(page);
   await page.focus("#next");
@@ -141,7 +146,7 @@ async function desktop(browser) {
     for (const pin of ["tinycc", "bootstrap"]) {
       await page.click('[data-pin="' + pin + '"]');
       const overflow = await page.evaluate(() => Array.from(document.querySelectorAll(
-        "body, .intro, h1, header, .rim, #demo, .scene, .controls, .steps, .step, .compare, .hex, .tree, .detail, .commands, pre, footer"
+        "body, .intro, h1, header, .scenarios, .evidence, .tally, .rim, #demo, .scene, .controls, .steps, .step, .compare, .hex, .tree, .detail, .commands, pre, footer"
       )).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.id || el.className || el.nodeName));
       assert.deepEqual(overflow, [], width + " " + pin + " " + overflow);
     }

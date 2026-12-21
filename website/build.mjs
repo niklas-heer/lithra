@@ -28,9 +28,21 @@ const pins = [...forge.matchAll(/lithra\.Pin\(\s*name: "([^"]+)", version: "([^"
 if (pins.length !== 21 || pins[4].name !== "tinycc" || pins[5].name !== "gcc")
   throw Error("Update the Forge graph for the new inputs");
 const version = literal(read("Cargo.toml"), /^version = "([^"]+)"/m);
+// Keep the published counts tied to the two-host experiment.
+const report = read("tests/fixtures/boots/chain/chain.report");
+const machine = Number(literal(report, /  machine \((\d+) files\)$/m));
+const installed = Number(literal(report, /  installed \((\d+) files\)$/m));
+const releases = [...report.matchAll(/  build\/src\/toolchains\/([\d.]+) \((\d+) files\)$/gm)];
+if (releases.length !== 8 || releases.at(-1)[1] !== "1.97.1")
+  throw Error("Review the homepage against the new bootstrap report");
+const toolchains = releases.reduce((total, match) => total + Number(match[2]), 0);
+const counts = { machine, installed, toolchains, files: machine + installed + toolchains };
+const homepage = read("website/public/index.html").replaceAll("{{version}}", version)
+  .replace(/{{(\w+)}}/g, (_, key) => counts[key].toLocaleString("en-US"));
+
 rmSync(path("dist"), { recursive: true, force: true });
 cpSync(path("public"), path("dist"), { recursive: true });
 writeFileSync(path("dist/data.js"),
   "export const machines = " + JSON.stringify(machines) + ";\nexport const pins = " + JSON.stringify(pins) + ";\n");
-writeFileSync(path("dist/index.html"), read("website/public/index.html").replaceAll("{{version}}", version));
+writeFileSync(path("dist/index.html"), homepage);
 console.log("Built Lithra " + version + " in website/dist");
