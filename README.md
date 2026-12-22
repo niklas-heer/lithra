@@ -43,6 +43,16 @@ lithra why nodejs
 
 The first task lists the scripts without running them. The second runs Node’s built-in test runner. You manage dependencies in your working directory. When you [package a JavaScript command](docs/packaging.md#package-a-nodejs-command), Lithra can install its locked npm dependencies and compile supported Node-API addons. The exported command carries its own runtime.
 
+For TypeScript, copy [typescript.mr](examples/typescript.mr) to `dev.mr` in an empty directory. These checks use the compiler and formatter from the recipe.
+
+```sh
+echo 'const answer: number = 42;' >answer.ts
+lithra dev --task typecheck -- answer.ts
+lithra dev --task format -- answer.ts
+```
+
+Change `42` to `"42"` and run the first check again. TypeScript reports the mismatch. The same recipe provides ESLint and two [SQLite tools for project notes](docs/catalog.md#keep-project-notes-in-sqlite).
+
 ## Try a Python project
 
 The [development example](examples/dev-tools.mr) includes Git, curl, Python 3, jq, ripgrep, tree and SQLite. Start with a trusted signed cache or the native SDK. From the repository root, try the following commands.

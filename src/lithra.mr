@@ -34,6 +34,8 @@ pub record Script {
     sha256: String,
     binary: String,
     entry: String,
+    /// Digest of a production lock supplied by the catalog for a registry release.
+    npm_lock: String = "",
     /// Optional list of top-level files and directories to ship.
     files: List<String> = [],
 }

@@ -103,6 +103,8 @@ pub(super) struct ScriptView {
     pub sha256: String,
     pub binary: String,
     pub entry: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub npm_lock: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
 }

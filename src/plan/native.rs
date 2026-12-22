@@ -161,8 +161,18 @@ struct WaveMiss<'a> {
     inputs: Vec<PathBuf>,
 }
 
-pub(super) fn store_key(
+impl Selection<'_> {
+    fn node_commands(&self) -> impl Iterator<Item = &str> {
+        self.packages.iter().filter_map(|p| match &p.build {
+            Build::Node(script) => Some(script.binary.as_str()),
+            _ => None,
+        })
+    }
+}
+
+fn store_key(
     pkg: &Package,
+    selection: &Selection<'_>,
     sdk_id: Option<&str>,
     plan_json: &[u8],
     dep_digests: &[&str],
@@ -183,6 +193,9 @@ pub(super) fn store_key(
     if let Some(sdk_id) = sdk_id {
         key.update(b"native-sdk-static-v2/");
         key.update(sdk_id);
+    }
+    if matches!(pkg.build, Build::Toolkit) && selection.node_commands().next().is_some() {
+        key.update(b"shared-node-v1/");
     }
     if pkg.uses_npm() {
         key.update(b"npm-ci-v1/");
@@ -363,7 +376,7 @@ impl Store {
                 inputs.push(input_out.clone());
                 dep_digests.push(input_digest.as_str());
             }
-            let key = store_key(pkg, sdk_id, &plan_json, &dep_digests)?;
+            let key = store_key(pkg, &selection, sdk_id, &plan_json, &dep_digests)?;
             let entry = store_dir.join(&key);
             let out = entry.join("out");
             if entry.try_exists()? {

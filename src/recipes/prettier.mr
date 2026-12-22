@@ -1,0 +1,13 @@
+import lithra
+
+/// Format JavaScript, TypeScript, Markdown and more.
+pub pure fn package() -> lithra.Package {
+    let version = "3.10.3"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/prettier/-/prettier-{version}.tgz",
+        sha256: "sha256-/6O3VhmI7PAFv3NoTCoENkRw8RyMEoNCJLyJFdeXRnw=",
+        binary: "prettier",
+        entry: "bin/prettier.cjs",
+    )
+    lithra.Package(name: "prettier", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+}

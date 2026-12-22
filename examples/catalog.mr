@@ -3,6 +3,7 @@ import lithra
 /// Build the native tools together and check for conflicting command names.
 pub pure fn dev() -> lithra.Dev {
     lithra.Dev(packages: [
+        "typescript", "eslint", "prettier", "pman", "sqlite-studio",
         "nodejs", "npm", "cmake", "meson", "ninja",
         "toolbox", "rsync", "sqlite3", "bash", "gawk", "tar", "gzip", "grep", "make", "sed",
         "git", "curl", "python3", "lua", "pkgconf", "coreutils", "findutils", "diffutils",

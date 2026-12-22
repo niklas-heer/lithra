@@ -1940,7 +1940,7 @@ fn collect_push_items<'a>(
                 .ok_or_else(|| Error::other("missing dependency digest"))?;
             dep_digests.push(*d);
         }
-        let key = store_key(pkg, sdk_id, &plan_json, &dep_digests)?;
+        let key = store_key(pkg, &selection, sdk_id, &plan_json, &dep_digests)?;
         digests.insert(pkg.name.as_str(), digest.as_str());
         items.push(PushItem {
             key,

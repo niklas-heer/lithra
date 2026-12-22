@@ -66,6 +66,12 @@ Include a version 2 or 3 `package-lock.json` or `npm-shrinkwrap.json` beside `pa
 
 Lithra downloads each distinct production tarball from `https://registry.npmjs.org/` and checks its SHA-512 or SHA-256 integrity value. The SDK runs `npm ci` offline with lifecycle scripts disabled. Lithra skips dev dependencies and executable links in `node_modules/.bin`. Include any transpiled JavaScript in the archive. Workspace links, Git, local paths and private registries are unsupported. Without a lockfile, include any required modules in the archive.
 
+#### How the catalog pins ESLint
+
+The published ESLint archive has no lockfile. The [ESLint recipe](../src/recipes/eslint.mr) pins both the archive and a [production lock](../src/locks/eslint.json) embedded in the CLI. This second pin is for catalog releases. For your own packages, include the lockfile in the archive.
+
+To update the catalog, copy only `name`, `version` and `dependencies` from the release manifest into an empty directory’s `package.json`. Use the catalog npm to run `npm install --package-lock-only --legacy-peer-deps --ignore-scripts --no-audit --no-fund`. This avoids pulling in another copy of ESLint through plugin peer dependencies. Review the resolved versions, URLs and integrity values. Update the embedded file and both SHA-256 pins, then rebuild the CLI and run the offline catalog check.
+
 #### Compile a native addon
 
 Include `binding.gyp` and the C or C++ sources in the project or a locked dependency. A project with its own `binding.gyp` gets the npm recipe even without a lockfile. Lithra runs npm’s `node-gyp` with the SDK compiler, Python and headers from the pinned Node.js source. Review the build files before packaging. Gyp actions can execute code even with npm scripts disabled.

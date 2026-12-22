@@ -325,6 +325,7 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         field(lines, "sha256", &a.sha256, &b.sha256);
         field(lines, "binary", &a.binary, &b.binary);
         field(lines, "entry", &a.entry, &b.entry);
+        field(lines, "npm_lock", &a.npm_lock, &b.npm_lock);
         field(lines, "files", &a.files, &b.files);
     } else if let (Build::CMake(a), Build::CMake(b)) | (Build::Meson(a), Build::Meson(b)) =
         (&old.build, &new.build)
@@ -369,11 +370,13 @@ impl Plan {
             bytes: u64,
         }
         let sizes: Vec<Pin<'_>> = serde_json::from_str(include_str!("native/os/catalog.json"))?;
-        let sources = self
-            .packages
-            .iter()
-            .filter_map(|p| p.build.archive().map(|(_, hash)| hash))
-            .collect::<BTreeSet<_>>();
+        let mut sources = BTreeSet::new();
+        for package in &self.packages {
+            if let Some((_, hash)) = package.build.archive() {
+                sources.insert(hash.to_owned());
+            }
+            sources.extend(package.catalog_hashes()?);
+        }
         let mut bytes = 0u64;
         let mut unknown = 0usize;
         let mut present = 0usize;

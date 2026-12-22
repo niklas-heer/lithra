@@ -9,6 +9,8 @@ Use `lithra shell git curl python3 jq` to try a few tools without editing a proj
 | Check out code and transfer files | `git`, `curl`, `rsync` |
 | Run scripts and query data | `bash`, `python3`, `lua`, `jq`, `sqlite3`, `bc` |
 | Run JavaScript and manage packages | `nodejs`, `npm` |
+| Check types, lint JavaScript and format code | `typescript` (provides `tsc`), `eslint`, `prettier` |
+| Keep project notes and browse SQLite data | `pman`, `sqlite-studio` |
 | Search and read files | `ripgrep`, `fd`, `fzf`, `bat`, `tree`, `grep`, `gawk`, `sed` |
 | Work with files and processes | `coreutils`, `findutils`, `diffutils`, `patch`, `which`, `time` |
 | Build software | `cmake`, `meson`, `ninja`, `make`, `pkgconf`, `bison`, `m4`, `gperf` |
@@ -16,6 +18,36 @@ Use `lithra shell git curl python3 jq` to try a few tools without editing a proj
 | Link libraries in a native recipe | `mbedtls`, `zlib`, `pcre2`, `oniguruma` |
 
 Run `lithra list` to check versions. The [catalog project](../examples/catalog.mr) selects every native tool. The `toolbox` shortcut combines fd, ripgrep, jq, bat and fzf. Select either the shortcut or its individual commands to avoid duplicate names.
+
+## Check JavaScript and TypeScript
+
+Copy [typescript.mr](../examples/typescript.mr) to `dev.mr` in an empty directory. The first run needs a trusted cache or the native SDK and access to the pinned sources.
+
+```sh
+echo 'const answer: number = 42;' >answer.ts
+echo 'module.exports = [{ rules: { "no-debugger": "error" } }];' >eslint.config.cjs
+lithra dev --task typecheck -- answer.ts
+lithra dev --task format -- answer.ts
+lithra dev -- tsc --target es2022 answer.ts
+lithra dev --task lint -- answer.js
+```
+
+The example checks TypeScript with `tsc` and lints the generated JavaScript. For an existing project with a `tsconfig.json`, run `lithra dev --task typecheck` without a filename. Install any project-specific ESLint plugins and TypeScript declarations in your project. The formatter checks files without editing them. Run `lithra dev -- prettier --write answer.ts` to apply changes.
+
+Lithra pins the JavaScript compiler from TypeScript 6.0.3. TypeScript 7 uses a platform-specific binary. Standalone exports include Node.js. Combined toolkits share one copy when the runtime bytes and permissions match.
+
+## Keep project notes in SQLite
+
+Use the same recipe. Set `PMAN_HOME` to a private directory outside version control. The commands below use a temporary directory for the example.
+
+```sh
+export PMAN_HOME="$(mktemp -d)"
+lithra dev --task note -- 'Verify the offline export'
+lithra dev -- pman recall offline --all
+lithra dev --task browse -- "$PMAN_HOME/pman.db"
+```
+
+Open the local address that SQLite Studio prints. Browse the `notes` table and press Ctrl+C in the terminal to stop the server. The task opens the database read-only and leaves the browser launch to you. Both tools use Node’s built-in SQLite support. Node 22 may print an experimental feature warning.
 
 ## What to check before migrating
 
@@ -47,4 +79,4 @@ Verify the archive against a checksum from a trusted source before running the i
 ./lithra dev --offline -f catalog.mr -- node -p '6 * 7'
 ```
 
-Both commands after setup should print `42`. The first uses Python and SQLite. The second runs Lua from the full catalog. You can edit `dev.mr` to choose a smaller set. The archive covers the default recipes. Changing a build option can require a new build.
+The three commands after setup should print `42`. The archive also includes `typescript.mr`. Try `./lithra dev --offline -f typescript.mr -- tsc --version`. You can edit `dev.mr` to choose a smaller set. The archive covers the default recipes. Changing a build option can require a new build.

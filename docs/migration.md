@@ -72,7 +72,7 @@ pub pure fn dev() -> lithra.Dev {
 }
 ```
 
-Run the script with `lithra dev --task count -- file.json`. Run `lithra dev -- node --version` to check the selected Node.js version. Both `nodejs` and `nodejs_22` map to Node.js 22. Add `npm` separately if you use it. Lithra also recognizes `cmake`, `meson` and `ninja`.
+Run the script with `lithra dev --task count -- file.json`. Run `lithra dev -- node --version` to check the selected Node.js version. Both `nodejs` and `nodejs_22` map to Node.js 22. Add `npm` separately if you use it. Lithra accepts `typescript`, `eslint` and `prettier` both directly and under `nodePackages`. The `typescript` recipe provides `tsc`. Lithra also recognizes `cmake`, `meson` and `ninja`.
 
 Lithra evaluates the new file and resolves every package before writing it. If no tool has a recipe, it reports the list and writes nothing. Add `--strict` to stop whenever anything needs manual work.
 

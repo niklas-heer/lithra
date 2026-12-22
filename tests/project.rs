@@ -146,3 +146,47 @@ fn offline_catalog_covers_every_native_recipe() {
     assert!(ok(dir, &["search", "sha256sum"]).contains("dev.mr     coreutils"));
     assert!(!dir.join(".lithra").exists());
 }
+
+#[test]
+fn eslint_plan_counts_registry_inputs_and_validates_the_catalog_lock() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use sha2::{Digest as _, Sha256};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("dev.mr"),
+        "import lithra\npub pure fn dev() -> lithra.Dev { lithra.Dev(packages: [\"eslint\"]) }",
+    )
+    .unwrap();
+    let plan = ok(dir, &["plan"]);
+    assert!(plan.contains("0/79 present locally"), "{plan}");
+    let lock = include_bytes!("../src/locks/eslint.json");
+    let digest = format!("sha256-{}", STANDARD.encode(Sha256::digest(lock)));
+    assert!(ok(dir, &["plan", "--json"]).contains(&digest));
+    for name in ["npm", "nodejs"] {
+        fs::write(
+            dir.join(format!("{name}.mr")),
+            lithra::bundled_recipe(name).unwrap(),
+        )
+        .unwrap();
+    }
+    let source = lithra::bundled_recipe("eslint").unwrap();
+    for (recipe, message) in [
+        (source.replace(&digest, "unknown"), "unknown npm lock"),
+        (source.replace("10.17.0", "0.1.0"), "lock is for version"),
+        (
+            source.replace(", \"npm\"", ""),
+            "requires a Node recipe with npm",
+        ),
+    ] {
+        fs::write(dir.join("eslint.mr"), recipe).unwrap();
+        let out = cli(dir, &["plan", "eslint", "--recipes", "."]);
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(message),
+            "{out:?}"
+        );
+    }
+    assert!(!dir.join(".lithra").exists());
+}

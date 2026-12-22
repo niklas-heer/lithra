@@ -1,4 +1,4 @@
-//! A pinned project archive binds the lockfile. Only its registry tarballs may be fetched.
+//! Only fetch registry tarballs bound by the project archive or an explicit catalog lock.
 use super::{Build, Error, File, Package, Path, fs, io};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
@@ -12,7 +12,42 @@ const LOCKS: [&str; 2] = ["npm-shrinkwrap.json", "package-lock.json"];
 const MAX_LOCK: u64 = 32 * 1024 * 1024;
 
 impl Package {
-    pub(super) fn uses_npm(&self) -> bool {
+    // A registry release can omit its source repository's lockfile. Keep the
+    // production lock in the CLI and its digest in plans, receipts and keys.
+    pub(in crate::plan) fn catalog_lock(&self) -> Result<Option<&'static [u8]>, String> {
+        use sha2::{Digest as _, Sha256};
+        #[derive(Deserialize)]
+        struct Release<'a> {
+            version: &'a str,
+        }
+        let Build::Node(spec) = &self.build else {
+            return Ok(None);
+        };
+        if spec.npm_lock.is_empty() {
+            return Ok(None);
+        }
+        let bytes = include_bytes!("../../locks/eslint.json");
+        if spec.npm_lock != format!("sha256-{}", STANDARD.encode(Sha256::digest(bytes))) {
+            return Err(format!("unknown npm lock for {}", self.name));
+        }
+        let release: Release<'_> = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
+        if self.version != release.version {
+            return Err(format!(
+                "catalog npm lock is for version {}, not {}",
+                release.version, self.version
+            ));
+        }
+        Ok(Some(bytes))
+    }
+
+    pub(in crate::plan) fn catalog_hashes(&self) -> io::Result<Vec<String>> {
+        let Some(lock) = self.catalog_lock().map_err(Error::other)? else {
+            return Ok(vec![]);
+        };
+        Ok(parse(lock)?.into_iter().map(|pin| pin.hash).collect())
+    }
+
+    pub(in crate::plan) fn uses_npm(&self) -> bool {
         matches!(self.build, Build::Node(_)) && self.dependencies.iter().any(|d| d == "npm")
     }
 }
@@ -66,7 +101,7 @@ fn supports(values: &[String], target: &str) -> bool {
             || values.iter().any(|v| v == target || v == "any"))
 }
 
-fn parse(bytes: &[u8]) -> io::Result<Vec<Pin>> {
+pub(super) fn parse(bytes: &[u8]) -> io::Result<Vec<Pin>> {
     let lock: Lock = serde_json::from_slice(bytes)
         .map_err(|e| Error::other(format!("invalid npm lockfile (expected v2 or v3): {e}")))?;
     if !matches!(lock.version, 2 | 3) || !lock.packages.contains_key("") {

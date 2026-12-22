@@ -1,0 +1,13 @@
+import lithra
+
+/// Keep project notes and tasks in a local SQLite database.
+pub pure fn package() -> lithra.Package {
+    let version = "1.0.0"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/pman-cli/-/pman-cli-{version}.tgz",
+        sha256: "sha256-LN1tl8dRvP6DjV9v77ccUKJJiyHQTRHsKVotbVMg3fA=",
+        binary: "pman",
+        entry: "dist/cli.js",
+    )
+    lithra.Package(name: "pman", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+}

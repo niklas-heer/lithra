@@ -22,7 +22,7 @@ mkdir "$kit"
 install -m 755 "$cli" "$kit/lithra"
 cp "$root/LICENSE" "$kit/"
 if [[ $profile == catalog ]]; then
-    cp "$root/examples/catalog.mr" "$kit/"
+    cp "$root/examples/"{catalog,typescript}.mr "$kit/"
     cp "$root/examples/dev-tools.mr" "$kit/dev.mr"
     selection=(--dev "$kit/catalog.mr" --skip-toolkits)
     "$cli" capture -f "$kit/catalog.mr" --store "$store" --offline -o "$work/all.lithra"
@@ -45,6 +45,7 @@ After verifying the archive, run these commands here on x86-64 Linux.
   ./lithra cache add cache --public cache.pub --offline
   ./lithra dev --offline --task check
   ./lithra dev --offline -- git --version
+  ./lithra dev --offline -f typescript.mr -- tsc --version
   ./lithra dev --offline -f catalog.mr -- lua -e 'print(6 * 7)'
 
 The first task uses Python and SQLite. It should print 42.
@@ -79,7 +80,9 @@ tar -xzf "$work/starter.tar.gz" -C "$work/verify"
         # Exercise libc name lookup on the host as well as running in an empty root.
         env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- node -e \
             'require("node:dns").lookup("localhost", error => { if (error) throw error })'
-        for tool in npm cmake meson ninja; do
+        echo 'const answer: number = 42;' >answer.ts
+        env -i PATH=/missing ./lithra dev --offline -f typescript.mr --task typecheck -- answer.ts
+        for tool in tsc prettier eslint pman sqlite-studio npm cmake meson ninja; do
             env -i PATH=/missing HOME="$PWD" ./lithra dev --offline -f catalog.mr -- "$tool" --version
         done
     else

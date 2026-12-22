@@ -308,7 +308,11 @@ impl Store {
         target: Option<&Self>,
     ) -> io::Result<()> {
         if pkg.uses_npm() {
-            for pin in super::npm::from_archive(archive)? {
+            let pins = match pkg.catalog_lock().map_err(Error::other)? {
+                Some(lock) => super::npm::parse(lock)?,
+                None => super::npm::from_archive(archive)?,
+            };
+            for pin in pins {
                 let path = if fetch {
                     self.fetch(&pin.url, &pin.hash)?
                 } else {

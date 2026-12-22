@@ -1,0 +1,13 @@
+import lithra
+
+/// Check types and compile TypeScript with tsc.
+pub pure fn package() -> lithra.Package {
+    let version = "6.0.3"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/typescript/-/typescript-{version}.tgz",
+        sha256: "sha256-M80O4b6qjJ6dFanag2xi3epMNKQtfC00nbyA2UFl0io=",
+        binary: "tsc",
+        entry: "bin/tsc",
+    )
+    lithra.Package(name: "typescript", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+}

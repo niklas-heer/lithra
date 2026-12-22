@@ -548,6 +548,9 @@ fn describe_initial_options(build: &BuildView) -> Vec<String> {
         BuildView::Python(src) | BuildView::Node(src) => {
             out.push(format!("binary: {}", src.binary));
             out.push(format!("entry: {}", src.entry));
+            if !src.npm_lock.is_empty() {
+                out.push(format!("npm_lock: {}", src.npm_lock));
+            }
             if !src.files.is_empty() {
                 out.push(format!("files: {:?}", src.files));
             }
@@ -616,6 +619,9 @@ fn diff_build(before: &BuildView, after: &BuildView) -> (Vec<String>, Vec<String
             }
             if a.files != b.files {
                 options.push(format!("files: {:?} -> {:?}", a.files, b.files));
+            }
+            if a.npm_lock != b.npm_lock {
+                sources.push(format!("npm_lock: {} -> {}", a.npm_lock, b.npm_lock));
             }
             if a.entry != b.entry {
                 options.push(format!("entry: {} -> {}", a.entry, b.entry));

@@ -23,13 +23,43 @@ test ! -e /lib && test ! -e /lib64 && test ! -e /usr && test ! -e /sdk || exit 1
 /lithra list >/tmp/catalog
 for name in bash make tar gzip grep sed gawk jq rg fd fzf bat rsync sqlite3 \
     git curl python3 pkg-config ls find diff patch tree which bc bison m4 gperf xz zstd \
-    node npm cmake ctest cpack meson ninja; do
+    node npm tsc prettier eslint pman sqlite-studio cmake ctest cpack meson ninja; do
     "$name" --version >/dev/null
     echo "Ran $name"
 done
 test "$(node -e 'console.log(6 * 7)')" = 42
 test "$(node -p 'new Intl.NumberFormat("de-DE").format(12345)')" = 12.345
 test "$(node -e 'console.log(require("node:crypto").getHashes().includes("sha256"))')" = true
+# The CLI packages share the public runtime inside this toolkit.
+for tool in tsc prettier eslint pman sqlite-studio npm; do
+    test "/tools/lib/lithra-apps/$tool/bin/node" -ef /tools/bin/node
+done
+echo 'const answer:number=42; console.log(answer)' >answer.ts
+prettier --write answer.ts
+prettier --check answer.ts
+tsc --ignoreConfig --skipLibCheck --target es2022 answer.ts
+test "$(node answer.js)" = 42
+echo 'module.exports = [{ rules: { "no-debugger": "error" } }]' >eslint.config.cjs
+eslint answer.js
+echo 'debugger;' >bad.js
+if eslint bad.js >lint.log; then exit 1; fi
+grep -F no-debugger lint.log
+
+# Persist data in one command, then read the same database with two others.
+export PMAN_HOME=/tmp/notes
+pman n 'Verify offline export' --json | jq -e '.note.id == 1'
+pman recall offline --all --json | jq -e '.notes[0].text == "Verify offline export"'
+test "$(sqlite3 notes/pman.db 'select count(*) from notes')" = 1
+node --input-type=module <<'JS'
+import {DatabaseManager} from '/tools/lib/lithra-apps/sqlite-studio/source/dist/server/db-registry.js'
+const manager = new DatabaseManager({cwd: '/tmp', initialPaths: ['notes/pman.db'],
+    host: '127.0.0.1', readonly: true, create: false})
+manager.init()
+const {db} = manager.getActiveDb()
+const note = db.prepare('select text from notes').get()
+if (note.text !== 'Verify offline export') throw new Error('missing note')
+manager.closeAll()
+JS
 echo 'include(CMakePrintHelpers)' >check.cmake
 cmake -P check.cmake
 echo '{"name":"example","version":"1.0.0"}' >package.json

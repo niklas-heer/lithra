@@ -1,0 +1,13 @@
+import lithra
+
+/// Browse and edit SQLite databases in a local web interface.
+pub pure fn package() -> lithra.Package {
+    let version = "0.1.0"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/sqlite-studio/-/sqlite-studio-{version}.tgz",
+        sha256: "sha256-yI9UpsYUqCx5cvpOliD4QPv+XEwyWB93mTZXP3p+7rM=",
+        binary: "sqlite-studio",
+        entry: "dist/cli/index.js",
+    )
+    lithra.Package(name: "sqlite-studio", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+}

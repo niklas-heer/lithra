@@ -72,6 +72,8 @@ struct Script {
     sha256: String,
     binary: String,
     entry: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    npm_lock: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     files: Vec<String>,
 }
@@ -311,6 +313,7 @@ const CATALOG: &[(&str, &str)] = &[
     ("coreutils", include_str!("recipes/coreutils.mr")),
     ("curl", include_str!("recipes/curl.mr")),
     ("diffutils", include_str!("recipes/diffutils.mr")),
+    ("eslint", include_str!("recipes/eslint.mr")),
     ("fd", include_str!("recipes/fd.mr")),
     ("findutils", include_str!("recipes/findutils.mr")),
     ("forge", include_str!("recipes/forge.mr")),
@@ -333,16 +336,20 @@ const CATALOG: &[(&str, &str)] = &[
     ("patch", include_str!("recipes/patch.mr")),
     ("pcre2", include_str!("recipes/pcre2.mr")),
     ("pkgconf", include_str!("recipes/pkgconf.mr")),
+    ("pman", include_str!("recipes/pman.mr")),
+    ("prettier", include_str!("recipes/prettier.mr")),
     ("python3", include_str!("recipes/python3.mr")),
     ("ripgrep", include_str!("recipes/ripgrep.mr")),
     ("rsync", include_str!("recipes/rsync.mr")),
     ("sed", include_str!("recipes/sed.mr")),
+    ("sqlite-studio", include_str!("recipes/sqlite-studio.mr")),
     ("sqlite3", include_str!("recipes/sqlite3.mr")),
     ("system", include_str!("recipes/system.mr")),
     ("tar", include_str!("recipes/tar.mr")),
     ("time", include_str!("recipes/time.mr")),
     ("toolbox", include_str!("recipes/toolbox.mr")),
     ("tree", include_str!("recipes/tree.mr")),
+    ("typescript", include_str!("recipes/typescript.mr")),
     ("unzip", include_str!("recipes/unzip.mr")),
     ("which", include_str!("recipes/which.mr")),
     ("xz", include_str!("recipes/xz.mr")),
@@ -363,6 +370,9 @@ const NIX_ALIASES: &[(&str, &str)] = &[
     ("gnutar", "tar"),
     ("lua5_4", "lua"),
     ("nodejs_22", "nodejs"),
+    ("nodePackages.eslint", "eslint"),
+    ("nodePackages.prettier", "prettier"),
+    ("nodePackages.typescript", "typescript"),
     ("pkg-config", "pkgconf"),
     ("python313", "python3"),
     ("sqlite", "sqlite3"),
@@ -533,6 +543,14 @@ impl Package {
             && self.dependencies.first().map(String::as_str) != Some(name)
         {
             return Err(format!("expected {name} as the first dependency"));
+        }
+        if let Build::Node(s) | Build::Python(s) = &self.build
+            && !s.npm_lock.is_empty()
+        {
+            if !self.uses_npm() {
+                return Err("a catalog npm lock requires a Node recipe with npm".into());
+            }
+            self.catalog_lock()?;
         }
         self.build.validate()
     }

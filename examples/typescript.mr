@@ -1,0 +1,15 @@
+import lithra
+
+/// Check TypeScript and JavaScript, and keep project notes in SQLite.
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(
+        packages: ["nodejs", "typescript", "eslint", "prettier", "pman", "sqlite-studio"],
+        tasks: [
+            lithra.Task(name: "typecheck", command: ["tsc", "--noEmit"]),
+            lithra.Task(name: "lint", command: ["eslint"]),
+            lithra.Task(name: "format", command: ["prettier", "--check"]),
+            lithra.Task(name: "note", command: ["pman", "n"]),
+            lithra.Task(name: "browse", command: ["sqlite-studio", "--readonly", "--no-open"]),
+        ],
+    )
+}

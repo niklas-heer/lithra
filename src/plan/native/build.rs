@@ -102,7 +102,7 @@ impl Store {
             return system.assemble(self, out);
         }
         let Some((url, hash)) = build.archive() else {
-            return toolkit(inputs, out);
+            return toolkit(miss, out);
         };
         let archive = File::open(self.fetch(url, hash)?)?;
         let mut builder = Builder::unpack(archive, work, inputs, sdk)?;
@@ -408,7 +408,12 @@ impl<'a> Builder<'a> {
             ));
         }
         let modules = format!("/inputs/{index}/lib/lithra-apps/npm/source");
-        let pins = super::npm::from_dir(&self.source)?;
+        let pins = if let Some(lock) = miss.pkg.catalog_lock().map_err(Error::other)? {
+            fs::write(self.work.join("catalog-lock.json"), lock)?;
+            super::npm::parse(lock)?
+        } else {
+            super::npm::from_dir(&self.source)?
+        };
         let mut files = Vec::new();
         for (i, pin) in pins.iter().enumerate() {
             let path = store.fetch(&pin.url, &pin.hash)?;
@@ -620,8 +625,8 @@ fn check_modules(source: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn toolkit(inputs: &[PathBuf], out: &Path) -> io::Result<()> {
-    for input in inputs {
+fn toolkit(miss: &super::WaveMiss<'_>, out: &Path) -> io::Result<()> {
+    for input in &miss.inputs {
         // Preserve relocatable runtime data while leaving build headers and
         // static archives out of the development environment.
         for sub in [
@@ -659,6 +664,41 @@ fn toolkit(inputs: &[PathBuf], out: &Path) -> io::Result<()> {
     }
     if !out.join("bin").is_dir() {
         return Err(Error::other("toolkit has no executables"));
+    }
+    let selection = miss.plan.selection(&miss.pkg.name);
+    share_node(out, selection.node_commands())
+}
+
+// Individual packages carry their runtime. A toolkit needs only one copy
+// per distinct executable. A Node-API addon must retain the exact binary.
+fn share_node<'a>(out: &Path, commands: impl Iterator<Item = &'a str>) -> io::Result<()> {
+    use std::{collections::BTreeMap, os::unix::fs::PermissionsExt as _};
+    let mut private = commands
+        .map(|name| Path::new("lib/lithra-apps").join(name).join("bin/node"))
+        .filter(|p| out.join(p).is_file())
+        .collect::<Vec<_>>();
+    if private.is_empty() {
+        return Ok(());
+    }
+    private.sort();
+    private.dedup();
+    let mut seen = BTreeMap::new();
+    let public = PathBuf::from("bin/node");
+    if out.join(&public).is_file() {
+        private.insert(0, public);
+    }
+    for rel in private {
+        let path = out.join(&rel);
+        let mode = path.metadata()?.permissions().mode();
+        let mut hash = blake3::Hasher::new();
+        hash.update_reader(File::open(&path)?)?;
+        let key = (mode, *hash.finalize().as_bytes());
+        if let Some(first) = seen.get(&key) {
+            fs::remove_file(&path)?;
+            super::symlink(Path::new("../../../..").join(first), path)?;
+        } else {
+            seen.insert(key, rel);
+        }
     }
     Ok(())
 }

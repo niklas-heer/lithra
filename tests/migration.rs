@@ -340,7 +340,7 @@ fn migrate_javascript_and_native_build_tools_together() {
         r"{
           outputs = { pkgs }: {
             devShell = pkgs.mkShell {
-              nativeBuildInputs = with pkgs; [ nodejs_22 nodejs npm cmake meson ninja ];
+              nativeBuildInputs = with pkgs; [ nodejs_22 nodejs npm cmake meson ninja nodePackages.typescript nodePackages.eslint nodePackages.prettier ];
             };
           };
         }",
@@ -348,7 +348,9 @@ fn migrate_javascript_and_native_build_tools_together() {
     project.ok(&["migrate", "--strict"]);
     let text = fs::read_to_string(project.path("dev.mr")).unwrap();
     assert!(
-        text.contains(r#"["nodejs", "npm", "cmake", "meson", "ninja"]"#),
+        text.contains(
+            r#"["nodejs", "npm", "cmake", "meson", "ninja", "typescript", "eslint", "prettier"]"#
+        ),
         "{text}"
     );
     assert!(!project.path(".lithra").exists());

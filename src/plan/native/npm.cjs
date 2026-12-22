@@ -13,7 +13,9 @@ const exists = file => fs.existsSync(file)
 const run = (args, opts = {}) => execFileSync(node, args, {stdio: 'inherit', ...opts})
 
 async function install() {
-    const lock = ['npm-shrinkwrap.json', 'package-lock.json'].find(exists)
+    const catalog = '/work/catalog-lock.json'
+    const bundled = ['npm-shrinkwrap.json', 'package-lock.json'].find(exists)
+    const lock = exists(catalog) ? catalog : bundled
     if (lock) {
         const project = read('package.json')
         const root = read(lock).packages['']
@@ -32,9 +34,25 @@ async function install() {
                     algorithms: [integrity.split('-')[0]], integrity
                 }))
         }
-        run([npm + '/bin/npm-cli.js', 'ci', '--offline', '--ignore-scripts',
+        const args = [npm + '/bin/npm-cli.js', 'ci', '--offline', '--ignore-scripts',
             '--omit=dev', '--no-fund', '--no-audit', '--no-update-notifier',
-            '--cache', cache, '--no-bin-links'])
+            '--cache', cache, '--no-bin-links']
+        if (lock === catalog) {
+            // Published CLIs can retain monorepo workspaces and devDependencies.
+            // Install just the locked production manifest in a clean directory.
+            const equal = require('node:util').isDeepStrictEqual
+            if (bundled || ['name', 'version', 'dependencies', 'optionalDependencies'].some(
+                field => !equal(root[field], project[field]))) {
+                throw Error('catalog npm lock does not match this release')
+            }
+            const cwd = '/work/production'
+            fs.mkdirSync(cwd)
+            fs.writeFileSync(cwd + '/package.json', JSON.stringify(root))
+            fs.copyFileSync(lock, cwd + '/package-lock.json')
+            // Match lock generation. ESLint plugins have a peer on ESLint itself.
+            run([...args, '--legacy-peer-deps'], {cwd})
+            fs.renameSync(cwd + '/node_modules', 'node_modules')
+        } else run(args)
         fs.rmSync('node_modules/.package-lock.json', {force: true})
     }
 

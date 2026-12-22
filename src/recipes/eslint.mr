@@ -1,0 +1,14 @@
+import lithra
+
+/// Find JavaScript mistakes using project lint rules.
+pub pure fn package() -> lithra.Package {
+    let version = "10.17.0"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/eslint/-/eslint-{version}.tgz",
+        sha256: "sha256-oWKIToA1Pwp5McOLVYhRBHAKVjuQ6dCZTACp58QGckg=",
+        binary: "eslint",
+        entry: "bin/eslint.js",
+        npm_lock: "sha256-oA5OTINbJHJxTrKCYp33+2w8mVaKA2qX+cHonWA7aL8=",
+    )
+    lithra.Package(name: "eslint", version, dependencies: ["nodejs", "npm"], build: lithra.Build::Node(source))
+}
