@@ -7,6 +7,7 @@ use lithra::{Plan, Store};
 
 mod binary_cache;
 mod boot;
+mod debugging;
 mod dev;
 mod history;
 #[cfg(target_os = "linux")]
@@ -40,6 +41,12 @@ enum Action {
     Package(package::Package),
     /// Share signed native builds and reuse verified tools.
     Cache(binary_cache::Cache),
+    /// Pack a reproducible debugging environment.
+    Capture(debugging::Capture),
+    /// Inspect a captured environment or explicitly run its tools.
+    Open(debugging::Open),
+    /// Explain differences between two native build receipts.
+    Compare(debugging::Compare),
     /// Develop, test and switch a Morrow Linux system.
     Os(os::Os),
     /// Turn Forge and a Morrow recipe into one bootable Linux executable.
@@ -509,6 +516,9 @@ fn run(action: Action) -> Result<(), String> {
     match action {
         Action::Project(action) => action.run()?,
         Action::Migrate(args) => migrate::run(args)?,
+        Action::Capture(args) => args.run()?,
+        Action::Open(args) => args.run()?,
+        Action::Compare(args) => args.run()?,
         Action::Cache(args) => binary_cache::run(args)?,
         Action::Package(args) => package::run(args)?,
         Action::Os(os) => os.run().map_err(|e| e.to_string())?,

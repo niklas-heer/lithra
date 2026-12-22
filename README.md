@@ -64,6 +64,10 @@ The receipt records the host OS and architecture, SDK digest, evaluated tasks, p
 
 Only use `--rebuild` with trusted receipts and sources. It executes the recorded builds in a fresh temporary store using cached archives. It compares all outputs and reports the first package that differs. Receipts are unsigned. Get the reference copy from someone you trust.
 
+### Reproduce a problem on another machine
+
+`lithra compare colleague.json local.json` explains differences between two receipts without building anything. To share the actual tools with someone on a compatible machine, run `lithra capture -o bug.lithra` in a trusted source build. Inspect the result with `lithra open bug.lithra`. Run `lithra open bug.lithra --task hello` only if you trust the sender. [Check the contents before sharing](docs/debugging.md). The project file, recipes and built tools can contain private information.
+
 ### Make an offline starter
 
 On x86-64 Linux with a prepared SDK and the sample's sources in the store, run `mise run starter`. It builds a static CLI and tests a new `scratch/lithra-starter.tar.gz` with an empty environment and no SDK. The archive contains the CLI, example project and a signed local cache for jq and its dependencies. The temporary signing key stays outside the archive. Verify the archive checksum through a trusted channel before running the included CLI or trusting its cache key.
