@@ -1,0 +1,53 @@
+import lithra
+
+/// Run Python scripts with SQLite, TLS and a portable standard library.
+pub pure fn package() -> lithra.Package {
+    let version = "3.13.7"
+    let source = lithra.Makefile(
+        url: f"https://www.python.org/ftp/python/{version}/Python-{version}.tar.xz",
+        sha256: "sha256-VGL5CZ39MOI43vg8cdkYl9jKpf9uvHpQ8U1IAs2qp5o=",
+        configure: [
+            "--prefix=/usr",
+            "--disable-shared",
+            "--without-ensurepip",
+            "--disable-test-modules",
+            "MODULE_BUILDTYPE=static",
+            "LIBSQLITE3_CFLAGS=-I/inputs/0/include",
+            "LIBSQLITE3_LIBS=-lsqlite3 -lm",
+            "ZLIB_CFLAGS=-I/inputs/1/include",
+            "ZLIB_LIBS=/inputs/1/lib/libz.a",
+            "CFLAGS=-O2 -g0",
+        ],
+        args: ["python", "pybuilddir.txt"],
+        // Package the standard library with stable entry times. Imports never write to the store.
+        finish: [
+            "./python",
+            "-I",
+            "-B",
+            "-S",
+            "-c",
+            "from pathlib import Path\n" +
+            "from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED\n" +
+            "Path('dynload').mkdir()\n" +
+            "lib = Path('Lib')\n" +
+            "config = Path(Path('pybuilddir.txt').read_text().strip())\n" +
+            "with ZipFile('stdlib.zip', 'w') as archive:\n" +
+            "    for root in (lib, config):\n" +
+            "        for path in sorted(root.rglob('*.py')):\n" +
+            "            rel = path.relative_to(root)\n" +
+            "            if rel.parts[0] not in ('test', 'idlelib', 'tkinter', 'ensurepip'):\n" +
+            "                archive.writestr(ZipInfo(str(rel)), path.read_bytes(), compress_type=ZIP_DEFLATED)\n",
+        ],
+        files: [
+            "bin/python3": "python",
+            "lib/python313.zip": "stdlib.zip",
+            "lib/python3.13/lib-dynload": "dynload",
+        ],
+    )
+    lithra.Package(
+        name: "python3",
+        version,
+        dependencies: ["sqlite3", "zlib"],
+        build: lithra.Build::Make(source),
+    )
+}

@@ -2,9 +2,11 @@
 # Build a local, offline first project from a trusted native SDK and its verified outputs.
 set -euo pipefail
 umask 077
+profile=starter
+if [[ ${1:-} == --catalog ]]; then profile=catalog; shift; fi
 cli=$(realpath -e "${1:?supply the static Lithra binary}")
 if (( $# < 2 )); then mkdir -p scratch; fi
-dest=${2:-scratch/lithra-starter.tar.gz}
+dest=${2:-scratch/lithra-$profile.tar.gz}
 store=$(realpath -e "${3:-.lithra}")
 if [[ -e $dest || -L $dest ]]; then echo "Choose a new archive path" >&2; exit 1; fi
 headers=$(readelf -l "$cli")
@@ -15,17 +17,41 @@ fi
 root=$(realpath -e "$(dirname "$0")/..")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-kit="$work/lithra-starter"
+kit="$work/lithra-$profile"
 mkdir "$kit"
 install -m 755 "$cli" "$kit/lithra"
-cp "$root/LICENSE" "$root/examples/dev.mr" "$kit/"
-"$cli" export jq --store "$store" --offline -o "$work/tools.tar.gz"
+cp "$root/LICENSE" "$kit/"
+if [[ $profile == catalog ]]; then
+    cp "$root/examples/catalog.mr" "$kit/"
+    cp "$root/examples/dev-tools.mr" "$kit/dev.mr"
+    selection=(--dev "$kit/catalog.mr" --skip-toolkits)
+    "$cli" capture -f "$kit/catalog.mr" --store "$store" --offline -o "$work/all.lithra"
+    tar -xf "$work/all.lithra" -C "$work" tools.tar.gz
+else
+    cp "$root/examples/dev.mr" "$kit/"
+    selection=(jq)
+    "$cli" export jq --store "$store" --offline -o "$work/tools.tar.gz"
+fi
 tar -xzf "$work/tools.tar.gz" -C "$kit" --wildcards 'share/lithra/licenses/*'
 # The signing key only lives during packaging. Authenticate the whole tarball separately.
 "$cli" cache keygen --secret "$work/key" --public "$kit/cache.pub" >/dev/null
-"$cli" cache push "$kit/cache" jq --store "$store" --offline \
+"$cli" cache push "$kit/cache" "${selection[@]}" --store "$store" --offline \
     --secret "$work/key" --set-default-sdk
 "$cli" cache verify "$kit/cache" --public "$kit/cache.pub"
+if [[ $profile == catalog ]]; then
+    cat >"$kit/README.txt" <<'GUIDE'
+After verifying the archive, run these commands here on x86-64 Linux.
+
+  ./lithra cache add cache --public cache.pub --offline
+  ./lithra dev --offline --task check
+  ./lithra dev --offline -- git --version
+  ./lithra dev --offline -f catalog.mr -- lua -e 'print(6 * 7)'
+
+The first task uses Python and SQLite. It should print 42.
+Edit dev.mr to choose your tools. Use catalog.mr for the complete native set.
+Run only trusted tasks and programs. They have your normal host permissions.
+GUIDE
+else
 cat >"$kit/README.txt" <<'GUIDE'
 Run these commands in this directory on x86-64 Linux after verifying the archive.
 
@@ -37,14 +63,21 @@ Run these commands in this directory on x86-64 Linux after verifying the archive
 The signed cache covers this sample project. Configure another trusted cache or
 a native SDK to build other tools. Only run tasks and executables you trust.
 GUIDE
-tar -czf "$work/starter.tar.gz" -C "$work" lithra-starter
+fi
+tar -czf "$work/starter.tar.gz" -C "$work" "lithra-$profile"
 # Exercise the exact archive from a new path with no compiler or host programs on PATH.
 mkdir "$work/verify"
 tar -xzf "$work/starter.tar.gz" -C "$work/verify"
 (
-    cd "$work/verify/lithra-starter"
+    cd "$work/verify/lithra-$profile"
     env -i PATH=/missing ./lithra cache add cache --public cache.pub --offline
-    env -i PATH=/missing ./lithra dev --offline --task hello | grep -F 'Hello from Lithra'
+    if [[ $profile == catalog ]]; then
+        env -i PATH=/missing ./lithra dev --offline --task check | grep -Fx 42
+        env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- lua -e 'print(6 * 7)' | grep -Fx 42
+        env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- git --version
+    else
+        env -i PATH=/missing ./lithra dev --offline --task hello | grep -F 'Hello from Lithra'
+    fi
 )
 # Refuse to replace an archive created while packing.
 tmp=$(mktemp -- "$dest.XXXXXX")

@@ -6,30 +6,40 @@ store=$(realpath -e "${2:-.lithra}")
 sdk=$(realpath -e "${LITHRA_SDK:-$store/sdk}")
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cat >"$work/dev.mr" <<'PLAN'
-import lithra
-pub pure fn dev() -> lithra.Dev {
-    lithra.Dev(packages: [
-        "toolbox", "rsync", "sqlite3", "bash", "gawk", "tar", "gzip", "grep", "make", "sed",
-    ])
-}
-PLAN
+cp "$(dirname "$0")/../examples/catalog.mr" "$work/dev.mr"
 env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 --proc /proc --dev /dev \
     --tmpfs /tmp --ro-bind "$cli" /lithra --ro-bind "$sdk" /sdk --bind "$store" /store \
     --ro-bind "$work" /project --chdir /project --setenv LITHRA_SDK /sdk --setenv PATH /missing \
     -- /lithra dev --store /store --offline -- bash --noprofile --norc -ec '
         exec /lithra isolate --proc /proc --dev /dev --tmpfs /tmp \
-            --ro-bind "$LITHRA_ROOT/bin" /bin --ro-bind /lithra /lithra \
-            --setenv PATH /bin --setenv HOME /tmp -- /bin/bash --noprofile --norc -es
+            --ro-bind "$LITHRA_ROOT" /tools --ro-bind /lithra /lithra \
+            --setenv PATH /tools/bin --setenv HOME /tmp --chdir /tmp -- /tools/bin/bash --noprofile --norc -es
     ' <<'CHECK'
 test ! -e /lib && test ! -e /lib64 && test ! -e /usr && test ! -e /sdk || exit 1
 /lithra list >/tmp/catalog
-for name in bash make tar gzip grep sed gawk jq rg fd fzf bat rsync sqlite3; do
+for name in bash make tar gzip grep sed gawk jq rg fd fzf bat rsync sqlite3 \
+    git curl python3 pkg-config ls find diff patch tree which bc bison m4 gperf xz zstd; do
     "$name" --version >/dev/null
     echo "Ran $name"
 done
 test "$(sqlite3 :memory: 'select 6*7')" = 42
 echo xy | rg -q -P 'x(?=y)'
 jq -en '"test" | test("^te")' >/dev/null
-echo 'The CLI and all 14 catalog commands ran without a library tree.'
+git init -q repo
+test -z "$(git -C repo status --porcelain)"
+test "$(git --exec-path)" = /tools/bin
+echo 42 >answer
+test "$(curl -fsS file:///tmp/answer)" = 42
+test "$(python3 -c 'import json, ssl, sqlite3, sysconfig; print(sqlite3.connect(":memory:").execute("select 6*7").fetchone()[0])')" = 42
+test "$(lua -e 'print(6 * 7)')" = 42
+test "$(echo '6*7' | bc)" = 42
+test "$(echo 42 | xz | xz -d)" = 42
+test "$(echo 42 | zstd -q | zstd -qd)" = 42
+zip -q sample.zip answer
+test "$(unzip -p sample.zip answer)" = 42
+printf '%%%%\ns: ;\n' >mini.y
+bison mini.y
+test -s mini.tab.c
+/tools/bin/time -p /tools/bin/true
+echo 'The native catalog ran without a host toolchain or library tree.'
 CHECK

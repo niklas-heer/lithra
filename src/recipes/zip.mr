@@ -1,0 +1,20 @@
+import lithra
+
+/// Create ZIP archives.
+pub pure fn package() -> lithra.Package {
+    let version = "3.0"
+    let source = lithra.Makefile(
+        url: "https://sources.buildroot.net/zip/zip30.tgz",
+        sha256: "sha256-8Oi7H5t+sLAShUlaJpnfOkt2Z4TBdlqPGu7fY8CAY2k=",
+        args: ["-j1", "-f", "unix/Makefile", "CC=gcc", "generic"],
+        files: [
+            "bin/zip": "zip",
+            "bin/zipnote": "zipnote",
+        ],
+    )
+    lithra.Package(
+        name: "zip",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

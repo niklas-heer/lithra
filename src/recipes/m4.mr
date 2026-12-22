@@ -1,0 +1,16 @@
+import lithra
+
+/// Expand macros with GNU M4.
+pub pure fn package() -> lithra.Package {
+    let version = "1.4.20"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/m4/m4-{version}.tar.xz",
+        sha256: "sha256-4jbqOhzPX2wnCxxLtgcm83H6SUWajqrryQshazKNrys=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "m4",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

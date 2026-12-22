@@ -1,0 +1,23 @@
+import lithra
+
+/// TLS library for curl and Git.
+pub pure fn package() -> lithra.Package {
+    let version = "3.6.8"
+    let source = lithra.Makefile(
+        url: f"https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-{version}/mbedtls-{version}.tar.bz2",
+        sha256: "sha256-vFS4GOh/ScCzKB3YXSStrt4OY7ToIuP71JwAWji5WVs=",
+        args: ["lib"],
+        files: [
+            "include/mbedtls": "include/mbedtls",
+            "include/psa": "include/psa",
+            "lib/libmbedtls.a": "library/libmbedtls.a",
+            "lib/libmbedx509.a": "library/libmbedx509.a",
+            "lib/libmbedcrypto.a": "library/libmbedcrypto.a",
+        ],
+    )
+    lithra.Package(
+        name: "mbedtls",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

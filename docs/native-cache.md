@@ -4,6 +4,8 @@ A fresh x86-64 Linux checkout can run `lithra dev`, `lithra install`, and `lithr
 
 Offline source builds, receipts, and full tree verification stay intact. Automatic SDK downloads are off by default and require explicit opt-in.
 
+A [full offline catalog](catalog.md#make-an-offline-copy) includes the static CLI and a signed local cache for every bundled native recipe with a source archive.
+
 ## Quick start
 
 On a machine that already has a prepared native SDK (from `lithra sdk`):
@@ -112,6 +114,12 @@ SHA256("lithra-build-v1/{OS}/{ARCH}/" || "native-sdk-static-v2/{sdk_id}" || plan
 ```
 
 Because `sdk_id` is a 50-character BLAKE3 digest string, a developer machine does not need the SDK filesystem on disk to compute exact store keys for prebuilt packages. Pure-Rust `Build::Toolkit` entries (including `dev` toolkits created from `dev.mr`) never invoke a compiler, so Lithra can assemble any new combination of cached tools locally while keeping identical store keys.
+
+### Reuse across projects
+
+When hashing a package, Lithra visits its dependencies in the order that package declares. A project can list Git before Python or after it and reuse the same Python cache entry. Both use zlib. The order of the project itself still matters for its own plan.
+
+Older caches can miss a shared dependency if they recorded it in a different order. Push the plan again with the current CLI to populate the new keys. Existing entries stay on disk.
 
 ### Verification chain
 

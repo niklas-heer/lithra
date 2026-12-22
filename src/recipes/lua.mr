@@ -1,0 +1,20 @@
+import lithra
+
+/// Run Lua scripts or compile bytecode with luac.
+pub pure fn package() -> lithra.Package {
+    let version = "5.4.8"
+    let source = lithra.Makefile(
+        url: f"https://www.lua.org/ftp/lua-{version}.tar.gz",
+        sha256: "sha256-TxjdrhVOeT5G7qtyfFnvHAwMK3ROe5QhlxDXb1MGKa4=",
+        args: ["generic"],
+        files: [
+            "bin/lua": "src/lua",
+            "bin/luac": "src/luac",
+        ],
+    )
+    lithra.Package(
+        name: "lua",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

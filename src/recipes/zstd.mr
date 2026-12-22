@@ -1,0 +1,21 @@
+import lithra
+
+/// Compress and extract Zstandard files with zstd and unzstd.
+pub pure fn package() -> lithra.Package {
+    let version = "1.5.7"
+    let source = lithra.Makefile(
+        url: f"https://github.com/facebook/zstd/releases/download/v{version}/zstd-{version}.tar.gz",
+        sha256: "sha256-6zPlH0mhXgI5UM14Jcp0pKK0Pbg1SCWsJPwbfuCeb6M=",
+        args: ["-C", "programs", "HAVE_ZLIB=0", "HAVE_LZMA=0", "HAVE_LZ4=0", "zstd"],
+        files: [
+            "bin/zstd": "programs/zstd",
+            "bin/unzstd": "programs/zstd",
+            "bin/zstdcat": "programs/zstd",
+        ],
+    )
+    lithra.Package(
+        name: "zstd",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

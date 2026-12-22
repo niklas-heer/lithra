@@ -17,7 +17,7 @@ lithra why oniguruma
 lithra add --dry-run ripgrep fd
 ```
 
-Already have a flake? In that project, try `lithra migrate flake.nix --dry-run` before creating `dev.mr`. [Migration](docs/migration.md) reads common development shells as text and reports what needs manual work. It leaves Nix files alone. Run `lithra search git` to see which catalog has Git. Use `lithra migrate --guest` to convert a shell with Git, curl or Python 3 into a Linux guest.
+Already have a flake? In that project, try `lithra migrate flake.nix --dry-run` before creating `dev.mr`. [Migration](docs/migration.md) reads common development shells as text and reports what needs manual work. It leaves Nix files alone. Git, curl and Python 3 work directly in a native project. Use `lithra migrate --guest` when you want a separate Linux environment.
 
 To review a change before committing it, save the plan and compare it with the edited project.
 
@@ -30,6 +30,19 @@ lithra why pcre2
 ```
 
 `add` edits a literal list of package names and preserves your tasks. Edit computed lists by hand. The plan reports changes to recipes and their consumers. Unchanged recipes can still need a build in an empty store. Archive counts reflect local paths and known source sizes. Lithra verifies the actual files before use.
+
+## Try a Python project
+
+The [development example](examples/dev-tools.mr) includes Git, curl, Python 3, jq, ripgrep, tree and SQLite. Start with a trusted signed cache or the native SDK. From the repository root, try the following commands.
+
+```sh
+lithra dev -f examples/dev-tools.mr --plan
+lithra dev -f examples/dev-tools.mr --task check
+# Python runs a SQLite query and prints 42.
+printf '{"ready":true}\n' | lithra dev -f examples/dev-tools.mr --task json
+```
+
+Search by package, command or nixpkgs name. For example, `lithra search sha256sum` finds `coreutils`, and `lithra search pkg-config` finds `pkgconf`. [See the catalog and its limits](docs/catalog.md).
 
 ## Run a project task from one file
 
@@ -78,6 +91,8 @@ After extracting the archive, enter `lithra-starter` and run the following comma
 ./lithra cache add cache --public cache.pub --offline
 ./lithra dev --offline --task hello
 ```
+
+For the complete native set, use [`mise run pack-catalog`](docs/catalog.md#make-an-offline-copy).
 
 To add another package, see [how to generate and test a recipe](docs/packaging.md). You can share recipes through a local registry and binaries through a [signed cache](docs/native-cache.md).
 
@@ -482,9 +497,10 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 | [Forge](src/recipes/forge.mr) | Compiles a kernel and userspace in a fresh Linux filesystem and verifies that the C compiler reproduces itself |
 | [Linux](src/recipes/system.mr) | Builds static tools and assembles the boot files, or selects files from custom gzip archives |
 | [Configure](src/recipes/oniguruma.mr) | The archive’s configure script with static libraries enabled, then make and a staged install with DESTDIR |
+| [Make](src/recipes/lua.mr) | Runs make with explicit targets, then copies the files named in the recipe |
 | [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
 | [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
-| [Toolkit](src/recipes/toolbox.mr) | Combines executables and manual pages from direct inputs and rejects file collisions |
+| [Toolkit](src/recipes/toolbox.mr) | Combines executables, runtime data and manual pages from direct inputs and rejects file collisions |
 
 In the SDK, configure scripts see a fixed `/usr` prefix. Make installs into a private staging directory. In host mode, `fixed_prefix: true` selects this behavior for jq and Oniguruma. Other host recipes default to the actual store path.
 
@@ -492,9 +508,9 @@ Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JS
 
 The project’s `.lithra` store keeps verified archives and completed builds. Each build key includes resolved recipes, dependency output hashes, builder version, OS, CPU architecture and the selected SDK digest. Lithra checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store. Keep the store in place while using its links.
 
-**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
+**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Make, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
 
-The 14 primary catalog commands run without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$(command -v lithra)"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
+The [catalog check](scripts/check-native-catalog) exercises the native tools without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$(command -v lithra)"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
 
 See the decisions on the [local store](decisions/2026-12-14_112849447_build-packages-in-a-local-store.md), [isolated builds](decisions/2026-12-20_153308740_isolate-native-builds-from-host-toolchains.md) and [static commands](decisions/2026-12-20_155824502_run-builds-in-linux-namespaces-and-link-native-commands-statically.md).
 

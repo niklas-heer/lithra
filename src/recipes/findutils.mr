@@ -1,0 +1,16 @@
+import lithra
+
+/// Search directories with find and pass results to xargs.
+pub pure fn package() -> lithra.Package {
+    let version = "4.10.0"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/findutils/findutils-{version}.tar.xz",
+        sha256: "sha256-E4fgtn/yR9Kr3pmPkN+/cMFJE5Glnd/suK5ph4nwpPU=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "findutils",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

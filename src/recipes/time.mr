@@ -1,0 +1,16 @@
+import lithra
+
+/// Measure how long a command takes.
+pub pure fn package() -> lithra.Package {
+    let version = "1.9"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/time/time-{version}.tar.gz",
+        sha256: "sha256-+6zwyB5iQp3z4zvaTO44dWYE8Y4B2XczjiMwaj47Uh4=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "time",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

@@ -108,9 +108,10 @@ fn distinguishes_guest_packages_from_native_packages() {
     assert!(results.contains("dev.mr     jq"));
     assert!(results.contains("system.mr  jq"));
     ok(dir, &["init"]);
-    let git = cli(dir, &["add", "git"]);
-    assert!(!git.status.success());
-    assert!(String::from_utf8_lossy(&git.stderr).contains("lithra os search git"));
+    ok(dir, &["add", "git", "python3", "curl"]);
+    let guest = cli(dir, &["add", "busybox"]);
+    assert!(!guest.status.success());
+    assert!(String::from_utf8_lossy(&guest.stderr).contains("lithra os search busybox"));
     assert!(!dir.join(".lithra").exists());
 }
 
@@ -121,4 +122,27 @@ fn a_missing_sdk_explains_both_setup_choices() {
     assert!(!result.status.success());
     let error = String::from_utf8_lossy(&result.stderr);
     assert!(error.contains("LITHRA_SDK") && error.contains("cache add"));
+}
+
+#[test]
+fn offline_catalog_covers_every_native_recipe() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("dev.mr"), include_str!("../examples/catalog.mr")).unwrap();
+    let plan = ok(dir, &["plan", "--json"]);
+    let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    let packages = plan["packages"].as_array().unwrap();
+    for entry in fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/recipes")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        if !matches!(name, "forge" | "system") {
+            assert!(
+                packages.iter().any(|pkg| pkg["name"] == name),
+                "add {name} to examples/catalog.mr"
+            );
+        }
+    }
+    assert!(ok(dir, &["search", "pkg-config"]).contains("dev.mr     pkgconf"));
+    assert!(ok(dir, &["search", "sha256sum"]).contains("dev.mr     coreutils"));
+    assert!(!dir.join(".lithra").exists());
 }

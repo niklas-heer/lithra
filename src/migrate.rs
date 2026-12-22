@@ -15,29 +15,7 @@ use std::{
 
 const MAX_SOURCE: usize = 256 * 1024;
 
-/// Names that differ between nixpkgs and the bundled catalog, or match it exactly.
-/// The bundled toolbox, system and forge recipes have no nixpkgs equivalent.
-const NAMES: &[(&str, &str)] = &[
-    ("bash", "bash"),
-    ("bashInteractive", "bash"),
-    ("bat", "bat"),
-    ("fd", "fd"),
-    ("fzf", "fzf"),
-    ("gawk", "gawk"),
-    ("gnugrep", "grep"),
-    ("gnumake", "make"),
-    ("gnused", "sed"),
-    ("gnutar", "tar"),
-    ("gzip", "gzip"),
-    ("jq", "jq"),
-    ("oniguruma", "oniguruma"),
-    ("pcre2", "pcre2"),
-    ("ripgrep", "ripgrep"),
-    ("rsync", "rsync"),
-    ("sqlite", "sqlite3"),
-    ("sqlite-interactive", "sqlite3"),
-];
-const LIBRARIES: &[&str] = &["oniguruma", "pcre2"];
+const LIBRARIES: &[&str] = &["mbedtls", "oniguruma", "pcre2", "zlib"];
 
 #[derive(Args)]
 #[command(after_help = "Lithra reads the file as text. It never runs Nix or project code.")]
@@ -174,10 +152,7 @@ fn recipe<'a>(attribute: &'a str, recipes: Option<&Path>) -> Option<&'a str> {
         Some((name, "bin" | "dev" | "lib" | "man" | "out")) => name,
         _ => attribute,
     };
-    let known = NAMES
-        .iter()
-        .find(|(nix, _)| *nix == name)
-        .map(|(_, lithra)| *lithra);
+    let known = lithra::nix_package(name);
     let Some(dir) = recipes else { return known };
     let exists = |name: &&str| valid_name(name) && dir.join(format!("{name}.mr")).is_file();
     Some(name).filter(exists).or_else(|| known.filter(exists))

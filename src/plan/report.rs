@@ -38,13 +38,27 @@ pub fn search(term: &str) -> Result<String, String> {
     let term = term.to_lowercase();
     let guests = super::os::search(&term).map_err(|e| e.to_string())?;
     let mut lines = Vec::new();
-    for (name, _) in CATALOG {
+    for (name, source) in CATALOG {
         if *name == "forge" || *name == "system" {
             continue;
         }
-        if name.contains(&term) || guests.iter().any(|p| p.name == *name) {
+        let summary = source
+            .lines()
+            .find_map(|line| line.strip_prefix("/// "))
+            .unwrap_or_default();
+        if name.contains(&term)
+            || guests.iter().any(|p| p.name == *name)
+            || summary.to_lowercase().contains(&term)
+            || super::NIX_ALIASES
+                .iter()
+                .any(|(alias, target)| target == name && alias.to_lowercase().contains(&term))
+        {
             let recipe = evaluate(name, None, None)?;
-            lines.push(format!("dev.mr     {}", recipe.label()));
+            lines.push(
+                format!("dev.mr     {}  {summary}", recipe.label())
+                    .trim_end()
+                    .to_owned(),
+            );
         }
     }
     for pkg in guests {

@@ -1,0 +1,16 @@
+import lithra
+
+/// Generate parsers from grammars using GNU Bison and M4.
+pub pure fn package() -> lithra.Package {
+    let version = "3.8.2"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/bison/bison-{version}.tar.xz",
+        sha256: "sha256-m7oCFMz38QecXVkhAEUie89hlRmEDr+oDNOEnP9aW/I=",
+        configure: ["--disable-nls", "--enable-relocatable", "M4=m4"],
+    )
+    lithra.Package(
+        name: "bison",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

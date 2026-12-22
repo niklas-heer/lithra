@@ -1,0 +1,21 @@
+import lithra
+
+/// Calculate with arbitrary precision using bc and dc.
+pub pure fn package() -> lithra.Package {
+    let version = "1.08.2"
+    let source = lithra.Makefile(
+        url: f"https://ftp.fau.de/gnu/bc/bc-{version}.tar.gz",
+        sha256: "sha256-rkcP7EKXdWU+BCAV7cko0HyMOy/Fl2UXKjMNPYd4X4Y=",
+        configure: ["--disable-readline"],
+        args: ["MAKEINFO=true"],
+        files: [
+            "bin/bc": "bc/bc",
+            "bin/dc": "dc/dc",
+        ],
+    )
+    lithra.Package(
+        name: "bc",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

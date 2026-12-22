@@ -1,0 +1,16 @@
+import lithra
+
+/// Generate perfect hash functions.
+pub pure fn package() -> lithra.Package {
+    let version = "3.3"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/gperf/gperf-{version}.tar.gz",
+        sha256: "sha256-/Yfgq6fkOuBUg3r9bNTbA6PyaT3rNhkIXm7Z2NlgStg=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "gperf",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

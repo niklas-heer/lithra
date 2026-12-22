@@ -1,0 +1,22 @@
+import lithra
+
+/// GNU file and text tools including ls, cp, sort, cut, wc and sha256sum.
+pub pure fn package() -> lithra.Package {
+    let version = "9.7"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/coreutils/coreutils-{version}.tar.xz",
+        sha256: "sha256-6LsmrQKT+bWh/EP7QrqXDjEsZs6SwbCxZxPXUA2yUb8=",
+        configure: [
+            "--disable-nls",
+            "--disable-libcap",
+            "--without-gmp",
+            "--without-selinux",
+            "--enable-no-install-program=stdbuf",
+        ],
+    )
+    lithra.Package(
+        name: "coreutils",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

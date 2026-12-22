@@ -1,0 +1,48 @@
+import lithra
+
+/// Track source changes and clone over HTTPS.
+pub pure fn package() -> lithra.Package {
+    let version = "2.56.1"
+    let source = lithra.Makefile(
+        url: f"https://www.kernel.org/pub/software/scm/git/git-{version}.tar.xz",
+        sha256: "sha256-8LC/iSZLm9LhxkA2PnUpZDmJ2nYoFgBHPFB0XNNKYH8=",
+        args: [
+            "prefix=/usr",
+            "CFLAGS=-O2 -g0",
+            "NO_RUST=1",
+            "NO_PERL=1",
+            "NO_GETTEXT=1",
+            "NO_ICONV=1",
+            "NO_OPENSSL=1",
+            "CURL_CONFIG=false",
+            "RUNTIME_PREFIX=YesPlease",
+            "CURL_CFLAGS=-I/inputs/0/include",
+            "CURL_LDFLAGS=/inputs/0/lib/libcurl.a /inputs/1/lib/libmbedtls.a /inputs/1/lib/libmbedx509.a /inputs/1/lib/libmbedcrypto.a /inputs/2/lib/libz.a",
+            "gitexecdir=bin",
+            "NO_TCLTK=1",
+            "NO_PYTHON=1",
+            "NO_REGEX=1",
+            "NO_MMAP=1",
+            "NO_LIBPCRE=1",
+            "NO_EXPAT=1",
+            "NO_INSTALL_HARDLINKS=1",
+            "NO_GITWEB=1",
+            "NO_D_INO_IN_DIRENT=1",
+            "git",
+            "git-remote-http",
+        ],
+        files: [
+            "bin/git": "git",
+            "share/git-core/templates/description": "templates/description",
+            "share/git-core/templates/info/exclude": "templates/info/exclude",
+            "bin/git-remote-http": "git-remote-http",
+            "bin/git-remote-https": "git-remote-http",
+        ],
+    )
+    lithra.Package(
+        name: "git",
+        version,
+        dependencies: ["curl", "mbedtls", "zlib"],
+        build: lithra.Build::Make(source),
+    )
+}

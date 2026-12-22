@@ -1,0 +1,21 @@
+import lithra
+
+/// Query compiler flags with pkg-config and pkgconf.
+pub pure fn package() -> lithra.Package {
+    let version = "2.5.1"
+    let source = lithra.Makefile(
+        url: f"https://distfiles.ariadne.space/pkgconf/pkgconf-{version}.tar.xz",
+        sha256: "sha256-zQXJWJufhuzwRMEKImmCK8nrAB7O0lgs//1liwpQwkM=",
+        configure: ["--disable-shared", "--enable-static", "--disable-tests"],
+        args: ["pkgconf"],
+        files: [
+            "bin/pkgconf": "pkgconf",
+            "bin/pkg-config": "pkgconf",
+        ],
+    )
+    lithra.Package(
+        name: "pkgconf",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

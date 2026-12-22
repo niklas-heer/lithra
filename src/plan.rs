@@ -264,24 +264,76 @@ fn valid_name(name: &str) -> bool {
 const CATALOG: &[(&str, &str)] = &[
     ("bash", include_str!("recipes/bash.mr")),
     ("bat", include_str!("recipes/bat.mr")),
+    ("bc", include_str!("recipes/bc.mr")),
+    ("bison", include_str!("recipes/bison.mr")),
+    ("coreutils", include_str!("recipes/coreutils.mr")),
+    ("curl", include_str!("recipes/curl.mr")),
+    ("diffutils", include_str!("recipes/diffutils.mr")),
     ("fd", include_str!("recipes/fd.mr")),
+    ("findutils", include_str!("recipes/findutils.mr")),
     ("forge", include_str!("recipes/forge.mr")),
     ("fzf", include_str!("recipes/fzf.mr")),
     ("gawk", include_str!("recipes/gawk.mr")),
+    ("git", include_str!("recipes/git.mr")),
+    ("gperf", include_str!("recipes/gperf.mr")),
     ("grep", include_str!("recipes/grep.mr")),
     ("gzip", include_str!("recipes/gzip.mr")),
     ("jq", include_str!("recipes/jq.mr")),
+    ("lua", include_str!("recipes/lua.mr")),
+    ("m4", include_str!("recipes/m4.mr")),
     ("make", include_str!("recipes/make.mr")),
+    ("mbedtls", include_str!("recipes/mbedtls.mr")),
     ("oniguruma", include_str!("recipes/oniguruma.mr")),
+    ("patch", include_str!("recipes/patch.mr")),
     ("pcre2", include_str!("recipes/pcre2.mr")),
+    ("pkgconf", include_str!("recipes/pkgconf.mr")),
+    ("python3", include_str!("recipes/python3.mr")),
     ("ripgrep", include_str!("recipes/ripgrep.mr")),
     ("rsync", include_str!("recipes/rsync.mr")),
     ("sed", include_str!("recipes/sed.mr")),
     ("sqlite3", include_str!("recipes/sqlite3.mr")),
     ("system", include_str!("recipes/system.mr")),
     ("tar", include_str!("recipes/tar.mr")),
+    ("time", include_str!("recipes/time.mr")),
     ("toolbox", include_str!("recipes/toolbox.mr")),
+    ("tree", include_str!("recipes/tree.mr")),
+    ("unzip", include_str!("recipes/unzip.mr")),
+    ("which", include_str!("recipes/which.mr")),
+    ("xz", include_str!("recipes/xz.mr")),
+    ("zip", include_str!("recipes/zip.mr")),
+    ("zlib", include_str!("recipes/zlib.mr")),
+    ("zstd", include_str!("recipes/zstd.mr")),
 ];
+
+// Only exceptions belong here. A new native recipe with the same nixpkgs
+// attribute name is available to migration as soon as it enters the catalog.
+const NIX_ALIASES: &[(&str, &str)] = &[
+    ("bashInteractive", "bash"),
+    ("gnugrep", "grep"),
+    ("gnum4", "m4"),
+    ("gnumake", "make"),
+    ("gnupatch", "patch"),
+    ("gnused", "sed"),
+    ("gnutar", "tar"),
+    ("lua5_4", "lua"),
+    ("pkg-config", "pkgconf"),
+    ("python313", "python3"),
+    ("sqlite", "sqlite3"),
+    ("sqlite-interactive", "sqlite3"),
+];
+
+/// Match a nixpkgs attribute to a bundled native recipe.
+#[must_use]
+pub fn nix_package(name: &str) -> Option<&'static str> {
+    let candidate = NIX_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == name)
+        .map_or(name, |(_, package)| *package);
+    CATALOG
+        .iter()
+        .map(|(key, _)| *key)
+        .find(|key| *key == candidate && !matches!(*key, "forge" | "system" | "toolbox"))
+}
 
 // Package names are ASCII. Recognize insertions, substitutions and adjacent swaps.
 fn single_edit(left: &str, right: &str) -> bool {

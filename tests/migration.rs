@@ -307,3 +307,29 @@ fn convert_a_shell_to_a_linux_guest_without_switching_profiles() {
     assert!(!project.path(".lithra").exists());
     project.fails(&["migrate", "--guest"], "already exists");
 }
+
+#[test]
+fn migrate_a_python_project_with_native_build_and_archive_tools() {
+    let project = Project::new(
+        r"{
+        outputs = { self, nixpkgs }: {
+            devShells.x86_64-linux.default = nixpkgs.legacyPackages.x86_64-linux.mkShell {
+                packages = with nixpkgs.legacyPackages.x86_64-linux; [
+                    git curl python3 python313 jq sqlite pkg-config gnum4 gnumake
+                    coreutils findutils diffutils patch lua5_4 xz zip unzip zstd
+                ];
+            };
+        };
+    }",
+    );
+    project.ok(&["migrate", "--strict", "--system", "x86_64-linux"]);
+    let text = fs::read_to_string(project.path("dev.mr")).unwrap();
+    assert!(text.contains(r#"["git", "curl", "python3", "jq", "sqlite3", "pkgconf", "m4", "make", "coreutils", "findutils", "diffutils", "patch", "lua", "xz", "zip", "unzip", "zstd"]"#), "{text}");
+    assert!(
+        project
+            .ok(&["why", "mbedtls"])
+            .0
+            .contains("dev -> git -> mbedtls")
+    );
+    assert!(!project.path(".lithra").exists());
+}

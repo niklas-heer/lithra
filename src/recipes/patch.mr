@@ -1,0 +1,16 @@
+import lithra
+
+/// Apply unified diffs to files.
+pub pure fn package() -> lithra.Package {
+    let version = "2.8"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/patch/patch-{version}.tar.xz",
+        sha256: "sha256-+Hzuae7CtPy/YKOWsDCtaqNBXxkqpffuhMrV4R9/WuM=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "patch",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

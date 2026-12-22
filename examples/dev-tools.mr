@@ -1,0 +1,13 @@
+import lithra
+
+/// Check a project and query JSON with a portable set of development tools.
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(
+        packages: ["git", "curl", "python3", "jq", "ripgrep", "tree", "sqlite3"],
+        tasks: [
+            lithra.Task(name: "status", command: ["git", "status", "--short"]),
+            lithra.Task(name: "json", command: ["python3", "-m", "json.tool"]),
+            lithra.Task(name: "check", command: ["python3", "-c", "import sqlite3, ssl; print(sqlite3.connect(':memory:').execute('select 6 * 7').fetchone()[0])"]),
+        ],
+    )
+}

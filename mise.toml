@@ -203,3 +203,8 @@ run = "node website/deploy.mjs"
 description = "Pack and test an offline CLI and signed jq starter project"
 depends = ["build-static"]
 run = "scripts/pack-starter target/x86_64-unknown-linux-musl/release/lithra"
+
+[tasks.pack-catalog]
+description = "Pack and test an offline CLI and signed cache of all native tools"
+depends = ["build-static"]
+run = "scripts/pack-starter --catalog target/x86_64-unknown-linux-musl/release/lithra"

@@ -1,0 +1,20 @@
+import lithra
+
+/// Extract ZIP archives and inspect them with zipinfo.
+pub pure fn package() -> lithra.Package {
+    let version = "6.0"
+    let source = lithra.Makefile(
+        url: "https://sources.buildroot.net/unzip/unzip60.tgz",
+        sha256: "sha256-A22WmRZG0ESe0KqVLk++IbR2zplKvCduSdMOaGcIvTc=",
+        args: ["-j1", "-f", "unix/Makefile", "CC=gcc", "generic"],
+        files: [
+            "bin/unzip": "unzip",
+            "bin/zipinfo": "unzip",
+        ],
+    )
+    lithra.Package(
+        name: "unzip",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

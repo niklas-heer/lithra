@@ -1,0 +1,16 @@
+import lithra
+
+/// Locate commands on PATH.
+pub pure fn package() -> lithra.Package {
+    let version = "2.23"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/which/which-{version}.tar.gz",
+        sha256: "sha256-osVYIm/E2eTOMxvS/Tw/F/lVEV0sAORHYYpO+ZeKKnM=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "which",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

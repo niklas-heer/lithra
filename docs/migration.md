@@ -10,9 +10,22 @@ lithra dev --plan
 
 The command reads the file as text. It does not need Nix, start any program, follow imports or use the network. It never replaces an existing file. Use `--output` to choose another path.
 
-## Bring Git, curl or Python into a guest
+## Convert a Python project
 
-Run `lithra search git` to see which catalog has a tool. For a shell that uses Git, curl and Python 3, convert its package list to a Linux guest. You can inspect the result offline before deciding whether to build anything.
+This `shell.nix` uses only tools in the [native catalog](catalog.md).
+
+```nix
+{ pkgs ? import <nixpkgs> {} }:
+pkgs.mkShell {
+  packages = with pkgs; [ git curl python3 sqlite jq ripgrep pkg-config gnumake tree zstd ];
+}
+```
+
+Run `lithra migrate shell.nix --strict`. It maps `sqlite` to `sqlite3`, `pkg-config` to `pkgconf` and `gnumake` to `make`. With a trusted cache or the SDK you can then run `lithra dev -- python3 -c 'import sqlite3; print(sqlite3.sqlite_version)'`.
+
+## Choose a Linux guest
+
+Run `lithra search git` to see which catalogs contain a tool. If you want isolation or need a guest package such as BusyBox, convert the package list to a Linux guest. You can inspect the result offline before deciding whether to build anything.
 
 ```sh
 lithra migrate flake.nix --guest --dry-run
@@ -101,4 +114,4 @@ These differences have no separate `TODO`:
 - **The compiler comes from the host.** `mkShell` adds a C compiler and standard build tools. `lithra dev` does not.
 - **Libraries are not on the compiler's search path.** `lithra dev` only exposes programs. The converter adds a `TODO` when it selects a library such as PCRE2.
 
-The bundled catalog is small. The converter knows the nixpkgs names for Bash, bat, fd, fzf, gawk, grep, gzip, jq, Make, Oniguruma, PCRE2, ripgrep, rsync, sed, SQLite and tar.
+The converter recognizes native package names and common nixpkgs aliases. Run `lithra list` for current versions. System images and the combined toolbox have no nixpkgs mapping.

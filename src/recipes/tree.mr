@@ -1,0 +1,19 @@
+import lithra
+
+/// Print a directory tree.
+pub pure fn package() -> lithra.Package {
+    let version = "2.2.1"
+    let source = lithra.Makefile(
+        url: f"https://oldmanprogrammer.net/tar/tree/tree-{version}.tgz",
+        sha256: "sha256-aKxF3HjAwxGtoGIA/8PChedCI7oggGH40V/6wl5Esuw=",
+        args: ["tree"],
+        files: [
+            "bin/tree": "tree",
+        ],
+    )
+    lithra.Package(
+        name: "tree",
+        version,
+        build: lithra.Build::Make(source),
+    )
+}

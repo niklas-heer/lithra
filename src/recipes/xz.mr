@@ -1,0 +1,16 @@
+import lithra
+
+/// Compress and extract XZ and LZMA files.
+pub pure fn package() -> lithra.Package {
+    let version = "5.8.2"
+    let source = lithra.Source(
+        url: f"https://github.com/tukaani-project/xz/releases/download/v{version}/xz-{version}.tar.xz",
+        sha256: "sha256-iQlm7D9dXMFRB3h54VfAWTUApSL0E6xQuibSKpoUUhQ=",
+        configure: ["--disable-nls", "--disable-doc", "--disable-scripts"],
+    )
+    lithra.Package(
+        name: "xz",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}

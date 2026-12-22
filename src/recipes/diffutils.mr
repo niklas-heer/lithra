@@ -1,0 +1,16 @@
+import lithra
+
+/// Compare files with diff, cmp, diff3 and sdiff.
+pub pure fn package() -> lithra.Package {
+    let version = "3.12"
+    let source = lithra.Source(
+        url: f"https://ftp.fau.de/gnu/diffutils/diffutils-{version}.tar.gz",
+        sha256: "sha256-W+GBsn7Diq0kUAgGYaZOShdSuym31QUr8KAqcPYj+bI=",
+        configure: ["--disable-nls"],
+    )
+    lithra.Package(
+        name: "diffutils",
+        version,
+        build: lithra.Build::Configure(source),
+    )
+}
