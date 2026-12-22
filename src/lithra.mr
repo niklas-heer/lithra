@@ -7,6 +7,18 @@ pub record Source {
     fixed_prefix: Bool = false,
 }
 
+/// Run make and install just the named outputs. Map destination to source.
+pub record Makefile {
+    url: String,
+    sha256: String,
+    /// When nonempty, run ./configure with these arguments before make.
+    configure: List<String> = [],
+    args: List<String> = [],
+    /// Optional program and arguments to run after make, before copying files.
+    finish: List<String> = [],
+    files: Map<String, String>,
+}
+
 pub record Crate {
     url: String,
     sha256: String,
@@ -54,6 +66,7 @@ pub enum Build {
     Forge(Forge),
     Linux(Linux),
     Configure(Source),
+    Make(Makefile),
     Cargo(Crate),
     Go(Module),
     Toolkit,

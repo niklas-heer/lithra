@@ -25,6 +25,7 @@ enum Build {
     Cargo(Crate),
     Go(Module),
     Configure(Source),
+    Make(Makefile),
     Toolkit,
 }
 
@@ -36,6 +37,18 @@ struct Source {
     configure: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     fixed_prefix: bool,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Makefile {
+    url: String,
+    sha256: String,
+    configure: Vec<String>,
+    args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    finish: Vec<String>,
+    files: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -59,6 +72,7 @@ struct Module {
 impl Build {
     fn archive(&self) -> Option<(&str, &str)> {
         let (url, hash) = match self {
+            Self::Make(s) => (&s.url, &s.sha256),
             Self::Configure(s) => (&s.url, &s.sha256),
             Self::Cargo(s) => (&s.url, &s.sha256),
             Self::Go(s) => (&s.url, &s.sha256),
@@ -72,6 +86,28 @@ impl Build {
             && !valid_name(binary)
         {
             return Err(format!("invalid executable name {binary:?}"));
+        }
+        if let Self::Make(spec) = self {
+            if spec.files.is_empty() {
+                return Err("make requires at least one output file".into());
+            }
+            for (dest, source) in &spec.files {
+                for path in [dest, source] {
+                    if path.split('/').any(|part| {
+                        matches!(part, "" | "." | "..") || part.contains(char::is_control)
+                    }) {
+                        return Err(format!("invalid make file path {path:?}"));
+                    }
+                }
+                if !["bin/", "lib/", "include/", "share/"]
+                    .iter()
+                    .any(|prefix| dest.starts_with(prefix))
+                    || dest.starts_with("share/lithra/")
+                    || dest == "share/lithra"
+                {
+                    return Err(format!("invalid make destination {dest:?}"));
+                }
+            }
         }
         if let Self::Forge(forge) = self {
             return forge.validate();

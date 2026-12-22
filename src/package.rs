@@ -50,7 +50,7 @@ struct Workspace {
 struct Init {
     /// Package and recipe name.
     name: String,
-    /// HTTPS address of a .tar.gz source release.
+    /// HTTPS address of a .tar.gz, .tar.xz or .tar.bz2 source release.
     #[arg(long, required_unless_present = "toolkit")]
     url: Option<String>,
     /// Upstream version.
@@ -60,7 +60,7 @@ struct Init {
     #[arg(long, value_enum)]
     build: Option<Kind>,
     /// Combine the packages named by --dependency instead of building a source archive.
-    #[arg(long, requires = "dependency", conflicts_with_all = ["url", "build", "archive", "sha256", "binary", "feature", "configure", "ldflags", "fixed_prefix"])]
+    #[arg(long, requires = "dependency", conflicts_with_all = ["url", "build", "archive", "sha256", "make_arg", "binary", "feature", "configure", "ldflags", "fixed_prefix"])]
     toolkit: bool,
     /// One-line summary used by package search.
     #[arg(long, default_value = "")]
@@ -68,7 +68,10 @@ struct Init {
     /// Recipe this package needs. Repeat for more.
     #[arg(long)]
     dependency: Vec<String>,
-    /// Executable for Cargo and Go builds.
+    /// Argument for make, such as a target or variable assignment. Repeat for more.
+    #[arg(long, allow_hyphen_values = true)]
+    make_arg: Vec<String>,
+    /// Executable for Makefile, Cargo and Go builds.
     #[arg(long)]
     binary: Option<String>,
     /// Cargo feature. Repeat for more.
@@ -201,23 +204,36 @@ fn init(args: Init) -> Result<(), String> {
         let project = archive.inspect()?;
         let kind = project.choose(args.build)?;
         kind.reject_unused(&[
-            (args.binary.is_some(), "--binary", &[Kind::Cargo, Kind::Go]),
+            (
+                args.binary.is_some(),
+                "--binary",
+                &[Kind::Cargo, Kind::Go, Kind::Make],
+            ),
+            (!args.make_arg.is_empty(), "--make-arg", &[Kind::Make]),
             (!args.feature.is_empty(), "--feature", &[Kind::Cargo]),
             (
                 !args.configure.is_empty(),
                 "--configure",
-                &[Kind::Configure],
+                &[Kind::Configure, Kind::Make],
             ),
             (args.fixed_prefix, "--fixed-prefix", &[Kind::Configure]),
             (args.ldflags.is_some(), "--ldflags", &[Kind::Go]),
         ])?;
         spec.binary = match (kind, args.binary) {
             (Kind::Configure, _) => String::new(),
+            (Kind::Make, binary) => {
+                let name = binary.unwrap_or_else(|| args.name.clone());
+                if !crate::migrate::valid_name(&name) {
+                    return Err("expected a single executable name for --binary".into());
+                }
+                name
+            }
             (_, Some(binary)) => binary,
             (kind, None) => project.binary(kind)?,
         };
         spec.build = Some(kind);
         spec.features = args.feature;
+        spec.make_args = args.make_arg;
         spec.configure = args.configure;
         spec.ldflags = args.ldflags.unwrap_or_default();
         spec.fixed_prefix = args.fixed_prefix;

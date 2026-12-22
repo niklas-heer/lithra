@@ -6,7 +6,6 @@ use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
 use clap::Args;
-use flate2::read::GzDecoder;
 use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeSet,
@@ -165,14 +164,15 @@ impl Archive {
     /// Read the names and manifests at the top of the archive.
     pub fn inspect(&self) -> Result<Project, String> {
         let file = File::open(&self.file).map_err(|e| e.to_string())?;
-        scan(file).map_err(|e| format!("expected a .tar.gz source release: {e}"))
+        scan(file)
+            .map_err(|e| format!("expected a .tar.gz, .tar.xz or .tar.bz2 source release: {e}"))
     }
 }
 
 fn scan(file: File) -> io::Result<Project> {
     let mut project = Project::default();
     let mut top = BTreeSet::new();
-    let mut archive = tar::Archive::new(GzDecoder::new(file).take(MAX_UNPACKED));
+    let mut archive = tar::Archive::new(lithra::source_reader(file)?.take(MAX_UNPACKED));
     for entry in archive.entries()? {
         let mut entry = entry?;
         let kind = entry.header().entry_type();
@@ -223,7 +223,9 @@ impl Project {
 
     /// Pick a supported build system, or check the one the user asked for.
     pub fn choose(&self, wanted: Option<Kind>) -> Result<Kind, String> {
-        let found: Vec<_> = [
+        // Preserve the choice of the native build system when a project
+        // also ships a convenience Makefile.
+        let mut found: Vec<_> = [
             (Kind::Configure, "configure"),
             (Kind::Cargo, "Cargo.toml"),
             (Kind::Go, "go.mod"),
@@ -232,6 +234,13 @@ impl Project {
         .filter(|(_, file)| self.has(file))
         .map(|(kind, _)| kind)
         .collect();
+        if (found.is_empty() || wanted == Some(Kind::Make))
+            && ["Makefile", "makefile", "GNUmakefile"]
+                .iter()
+                .any(|name| self.has(name))
+        {
+            found.push(Kind::Make);
+        }
         let kind = match (wanted, found.as_slice()) {
             (Some(kind), _) if found.contains(&kind) => kind,
             (Some(kind), _) => {
@@ -271,8 +280,7 @@ impl Project {
         if self.has("configure.ac") {
             return "this archive has configure.ac but no configure script. Use the project's release archive instead of a repository snapshot".into();
         }
-        let supported =
-            "Lithra builds projects with a configure script, Cargo.lock or a Go main package";
+        let supported = "Lithra builds projects with a configure script, Makefile, Cargo.lock or a Go main package";
         for (file, name) in hints {
             if self.has(file) {
                 return format!("this is a {name} project. {supported}");

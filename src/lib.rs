@@ -37,3 +37,23 @@ pub fn isolate_command() -> std::process::Command {
 }
 
 pub use plan::cache;
+
+/// Open a gzip, XZ or bzip2 source stream, including archives stored under a digest.
+///
+/// # Errors
+/// Returns an error if the header cannot be read or the format is unknown.
+pub fn source_reader(file: std::fs::File) -> std::io::Result<Box<dyn std::io::Read>> {
+    use std::io::{BufRead as _, BufReader, Error, ErrorKind};
+    let mut input = BufReader::new(file);
+    match input.fill_buf()? {
+        [0x1f, 0x8b, ..] => Ok(Box::new(flate2::read::GzDecoder::new(input))),
+        [0xfd, b'7', b'z', b'X', b'Z', 0x00, ..] => {
+            Ok(Box::new(lzma_rust2::XzReader::new(input, true)))
+        }
+        [b'B', b'Z', b'h', ..] => Ok(Box::new(bzip2::read::BzDecoder::new(input))),
+        _ => Err(Error::new(
+            ErrorKind::InvalidData,
+            "expected gzip, XZ or bzip2",
+        )),
+    }
+}

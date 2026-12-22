@@ -534,6 +534,14 @@ fn compare_existing_package(
 fn describe_initial_options(build: &BuildView) -> Vec<String> {
     let mut out = Vec::new();
     match build {
+        BuildView::Make(src) => {
+            out.push(format!("configure: {:?}", src.configure));
+            out.push(format!("args: {:?}", src.args));
+            if !src.finish.is_empty() {
+                out.push(format!("finish: {:?}", src.finish));
+            }
+            out.push(format!("files: {:?}", src.files));
+        }
         BuildView::Configure(src) => {
             if !src.configure.is_empty() {
                 out.push(format!("configure: {:?}", src.configure));
@@ -563,6 +571,26 @@ fn diff_build(before: &BuildView, after: &BuildView) -> (Vec<String>, Vec<String
     let mut options = Vec::new();
     let mut sources = Vec::new();
     match (before, after) {
+        (BuildView::Make(a), BuildView::Make(b)) => {
+            if a.url != b.url {
+                sources.push(format!("url: {} -> {}", a.url, b.url));
+            }
+            if a.sha256 != b.sha256 {
+                sources.push(format!("sha256: {} -> {}", a.sha256, b.sha256));
+            }
+            if a.configure != b.configure {
+                options.push(format!("configure: {:?} -> {:?}", a.configure, b.configure));
+            }
+            if a.args != b.args {
+                options.push(format!("args: {:?} -> {:?}", a.args, b.args));
+            }
+            if a.finish != b.finish {
+                options.push(format!("finish: {:?} -> {:?}", a.finish, b.finish));
+            }
+            if a.files != b.files {
+                options.push(format!("files: {:?} -> {:?}", a.files, b.files));
+            }
+        }
         (BuildView::Configure(a), BuildView::Configure(b)) => {
             if a.url != b.url {
                 sources.push(format!("url: {} -> {}", a.url, b.url));

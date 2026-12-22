@@ -397,3 +397,76 @@ fn detects_build_systems_and_explains_unsupported_ones() {
         "expected a .tar.gz",
     );
 }
+
+#[test]
+fn makefile_package_from_bzip2_builds_offline_and_exports_its_notice() {
+    use std::io::Read as _;
+    let p = Project::new();
+    archive(
+        &p.path("src.gz"),
+        &[
+            (
+                "Makefile",
+                "all:\n\tprintf '#!/bin/sh\\necho $(GREETING)\\n' > demo\n\tchmod +x demo\n",
+            ),
+            ("LICENSE", "example license"),
+        ],
+    );
+    let gz = fs::File::open(p.path("src.gz")).unwrap();
+    let mut bz =
+        bzip2::read::BzEncoder::new(flate2::read::GzDecoder::new(gz), bzip2::Compression::fast());
+    let mut bytes = Vec::new();
+    bz.read_to_end(&mut bytes).unwrap();
+    fs::write(p.path("release"), bytes).unwrap();
+    p.ok(&[
+        "package",
+        "init",
+        "demo",
+        "--version",
+        "1",
+        "--url",
+        "https://example.org/demo.tar.bz2",
+        "--archive",
+        "release",
+        "--make-arg",
+        "GREETING=hello",
+        "--offline",
+    ]);
+    let recipe = p.read("recipes/demo.mr");
+    assert!(recipe.contains("Build::Make("));
+    let report = p.ok(&[
+        "package",
+        "test",
+        "demo",
+        "--offline",
+        "--rebuild",
+        "--",
+        "demo",
+    ]);
+    assert!(report.contains("hello"), "{report}");
+    p.ok(&[
+        "export",
+        "demo",
+        "--recipes",
+        "recipes",
+        "--offline",
+        "-o",
+        "tools.tar.gz",
+    ]);
+    let file = fs::File::open(p.path("tools.tar.gz")).unwrap();
+    let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+    tar.unpack(p.path("exported")).unwrap();
+    assert_eq!(
+        p.read("exported/share/lithra/licenses/demo/LICENSE"),
+        "example license"
+    );
+    for path in [
+        "../other",
+        "/bin/demo",
+        "bin/../demo",
+        "share/lithra/plan.json",
+    ] {
+        fs::write(p.path("recipes/demo.mr"), recipe.replace("bin/demo", path)).unwrap();
+        p.fails(&["plan", "demo", "--recipes", "recipes"], "invalid make");
+    }
+}

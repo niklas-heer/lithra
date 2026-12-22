@@ -86,9 +86,22 @@ pub(super) struct PackageView {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub(super) enum BuildView {
     Configure(SourceView),
+    Make(MakeView),
     Cargo(CrateView),
     Go(ModuleView),
     Toolkit,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MakeView {
+    pub url: String,
+    pub sha256: String,
+    pub configure: Vec<String>,
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub finish: Vec<String>,
+    pub files: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -137,6 +150,7 @@ impl BuildView {
     #[must_use]
     pub(super) const fn kind(&self) -> &'static str {
         match self {
+            Self::Make(_) => "make",
             Self::Configure(_) => "source",
             Self::Cargo(_) => "cargo",
             Self::Go(_) => "go",

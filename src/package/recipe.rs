@@ -16,6 +16,8 @@ use tempfile::TempDir;
 pub enum Kind {
     /// A release with an executable configure script and a Makefile.
     Configure,
+    /// Build a Makefile and copy the requested executable.
+    Make,
     /// A Rust project with a Cargo.lock.
     Cargo,
     /// A Go project with a main package in the top directory.
@@ -25,6 +27,7 @@ pub enum Kind {
 impl Kind {
     pub const fn marker(self) -> &'static str {
         match self {
+            Self::Make => "Makefile",
             Self::Configure => "configure script",
             Self::Cargo => "Cargo.toml",
             Self::Go => "go.mod",
@@ -54,6 +57,7 @@ pub struct Spec {
     pub sha256: String,
     pub binary: String,
     pub features: Vec<String>,
+    pub make_args: Vec<String>,
     pub configure: Vec<String>,
     pub ldflags: String,
     pub fixed_prefix: bool,
@@ -90,6 +94,7 @@ impl Spec {
 
     fn source(&self, kind: Kind, out: &mut String) -> String {
         let record = match kind {
+            Kind::Make => "Makefile",
             Kind::Configure => "Source",
             Kind::Cargo => "Crate",
             Kind::Go => "Module",
@@ -106,7 +111,15 @@ impl Spec {
             "    let source = lithra.{record}(\n        url: {url},\n        sha256: {},\n",
             quote(&self.sha256)
         );
-        if kind != Kind::Configure {
+        if kind == Kind::Make {
+            let _ = writeln!(out, "        args: {},", list(&self.make_args));
+            let _ = writeln!(
+                out,
+                "        files: [{}: {}],",
+                quote(&format!("bin/{}", self.binary)),
+                quote(&self.binary)
+            );
+        } else if kind != Kind::Configure {
             let _ = writeln!(out, "        binary: {},", quote(&self.binary));
         }
         if !self.features.is_empty() {
@@ -225,6 +238,7 @@ impl Root {
 
     pub fn kind(&self) -> Option<Kind> {
         match self.method() {
+            "Make" => Some(Kind::Make),
             "Configure" => Some(Kind::Configure),
             "Cargo" => Some(Kind::Cargo),
             "Go" => Some(Kind::Go),

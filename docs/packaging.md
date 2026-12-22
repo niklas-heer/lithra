@@ -20,11 +20,24 @@ The first download decides the checksum in the recipe. Compare it with the one t
 
 | Files at the top of the archive | Build | Options |
 | --- | --- | --- |
+| `Makefile`, `makefile` or `GNUmakefile` | `make`, then copy selected outputs | `--binary`, `--make-arg`, `--configure` |
 | Executable `configure` | `./configure`, `make`, `make install` | `--configure=--disable-nls`, `--fixed-prefix` |
 | `Cargo.toml` and `Cargo.lock` | `cargo build --locked` | `--binary`, `--feature` |
 | `go.mod` and a `main` package | `go build` | `--binary`, `--ldflags` |
 
-If an archive supports more than one, choose with `--build`. The archive must be a `.tar.gz` with one top-level directory. Lithra cannot build CMake, Meson, Zig, Python or Node.js projects yet. `package init` tells you when it finds one.
+Use a gzip, XZ or bzip2 tar archive with one top-level directory. Lithra detects compression from the file contents. When a project has a Makefile alongside another supported build system, Lithra prefers the other build system. Choose `--build make` to override that choice. CMake, Meson, Zig, Python packaging and Node.js projects still need a supported build file.
+
+For example, the following commands build the directory viewer tree and compare two builds.
+
+```sh
+lithra package init tree --version 2.2.1 --make-arg tree \
+  --url https://oldmanprogrammer.net/tar/tree/tree-2.2.1.tgz
+lithra package test tree --rebuild -- tree --version
+```
+
+The generated recipe expects an executable named `tree` at the source root. Pass `--binary` for a different name. To install multiple outputs or a nested file, edit the `files` map in the recipe. Each entry maps the destination to a path inside the build directory, such as `"bin/lua": "src/lua"`. Destinations must be under `bin`, `lib`, `include` or `share`. Lithra reserves `share/lithra`.
+
+A nonempty `configure` list runs `./configure` before make. The optional `finish` list runs one program with its arguments after make and before copying outputs. These steps execute code. Review the recipe and source before testing. The [Python recipe](../src/recipes/python3.mr) uses its freshly built interpreter to pack the standard library.
 
 With the native SDK, builds have no network access. Cargo and Go projects can only use dependencies that the SDK already includes. For other projects, use `LITHRA_HOST_TOOLS=1`.
 

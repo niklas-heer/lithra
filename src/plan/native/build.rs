@@ -2,7 +2,6 @@
 use super::{Build, Sdk, Store, file_hash};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as ID;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 use std::{
     env,
@@ -139,6 +138,7 @@ impl Store {
                     out,
                 )?;
             }
+            Build::Make(s) => builder.make_files(s, out)?,
             Build::Cargo(s) => builder.cargo(s, guest, out, self.offline)?,
             Build::Go(s) => {
                 fs::create_dir_all(out.join("bin"))?;
@@ -202,7 +202,7 @@ impl<'a> Builder<'a> {
         sdk: Option<&'a Sdk>,
     ) -> io::Result<Self> {
         let src = work.join("source");
-        tar::Archive::new(GzDecoder::new(archive)).unpack(&src)?;
+        tar::Archive::new(crate::source_reader(archive)?).unpack(&src)?;
         let dirs = fs::read_dir(src)?.collect::<io::Result<Vec<_>>>()?;
         let [dir] = dirs.as_slice() else {
             return Err(Error::other("expected a single source directory"));
@@ -280,6 +280,51 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    fn make_files(&mut self, spec: &crate::plan::Makefile, out: &Path) -> io::Result<()> {
+        if self.sdk.is_some() {
+            Sdk::drivers(self.work)?;
+        }
+        if !spec.configure.is_empty() {
+            self.run(Command::new("./configure").args(&spec.configure))?;
+        }
+        let jobs = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(8);
+        self.run(
+            Command::new("make")
+                .arg(format!("-j{jobs}"))
+                .args(&spec.args),
+        )?;
+        if let Some((program, args)) = spec.finish.split_first() {
+            self.run(Command::new(program).args(args))?;
+        }
+        let root = self.source.canonicalize()?;
+        for (dest, source) in &spec.files {
+            let from = self
+                .source
+                .join(source)
+                .canonicalize()
+                .map_err(|e| Error::other(format!("make output {source}: {e}")))?;
+            if !from.starts_with(&root) || from == root {
+                return Err(Error::other(format!(
+                    "make output outside source: {source}"
+                )));
+            }
+            let target = out.join(dest);
+            if from.is_dir() {
+                merge(&from, &target, &root)?;
+            } else if from.is_file() && !target.try_exists()? {
+                fs::create_dir_all(super::parent(&target))?;
+                fs::copy(from, target)?;
+            } else {
+                return Err(Error::other(format!(
+                    "invalid or duplicate make output {dest}"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn make(&mut self) -> io::Result<()> {
         let jobs = std::thread::available_parallelism()
             .map_or(1, usize::from)
@@ -332,15 +377,43 @@ impl<'a> Builder<'a> {
 
 fn toolkit(inputs: &[PathBuf], out: &Path) -> io::Result<()> {
     for input in inputs {
-        for sub in ["bin", "share/man"] {
+        // Preserve relocatable runtime data while leaving build headers and
+        // static archives out of the development environment.
+        for sub in [
+            "bin",
+            "share/man",
+            "share/git-core",
+            "share/bison",
+            "lib/python3.13",
+        ] {
             if input.join(sub).try_exists()? {
                 merge(&input.join(sub), &out.join(sub), input)?;
             }
+        }
+        let stdlib = "lib/python313.zip";
+        if input.join(stdlib).try_exists()? {
+            copy_member(&input.join(stdlib), &out.join(stdlib), input)?;
         }
     }
     if !out.join("bin").is_dir() {
         return Err(Error::other("toolkit has no executables"));
     }
+    Ok(())
+}
+
+fn copy_member(src: &Path, target: &Path, root: &Path) -> io::Result<()> {
+    if target.try_exists()? {
+        return Err(Error::other(format!(
+            "toolkit collision at {}",
+            target.display()
+        )));
+    }
+    let file = src.canonicalize()?;
+    if !file.starts_with(root) || !file.is_file() {
+        return Err(Error::other("invalid toolkit member"));
+    }
+    fs::create_dir_all(super::parent(target))?;
+    fs::copy(file, target)?;
     Ok(())
 }
 
@@ -352,17 +425,7 @@ fn merge(src: &Path, dest: &Path, root: &Path) -> io::Result<()> {
         if item.file_type()?.is_dir() {
             merge(&item.path(), &target, root)?;
         } else {
-            if target.try_exists()? {
-                return Err(Error::other(format!(
-                    "toolkit collision at {}",
-                    target.display()
-                )));
-            }
-            let file = item.path().canonicalize()?;
-            if !file.starts_with(root) || !file.is_file() {
-                return Err(Error::other("invalid toolkit member"));
-            }
-            fs::copy(file, target)?;
+            copy_member(&item.path(), &target, root)?;
         }
     }
     Ok(())

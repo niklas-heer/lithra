@@ -6,6 +6,7 @@ use super::{Build, CATALOG, Package, Plan, evaluate};
 impl Package {
     fn label(&self) -> String {
         let kind = match self.build {
+            Build::Make(_) => "make",
             Build::Configure(_) => "source",
             Build::Cargo(_) => "cargo",
             Build::Go(_) => "go",
@@ -187,6 +188,9 @@ impl Plan {
         match self.find(&self.root).map(|p| &p.build) {
             Some(Build::Cargo(c)) => Ok(&c.binary),
             Some(Build::Go(m)) => Ok(&m.binary),
+            Some(Build::Make(spec)) if spec.files.contains_key(&format!("bin/{}", self.root)) => {
+                Ok(&self.root)
+            }
             Some(Build::Configure(_)) => Ok(&self.root),
             _ => Err(format!(
                 "choose a command: lithra run {} -- PROGRAM",
@@ -286,6 +290,13 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
         field(lines, "configure", &a.configure, &b.configure);
+    } else if let (Build::Make(a), Build::Make(b)) = (&old.build, &new.build) {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "configure", &a.configure, &b.configure);
+        field(lines, "args", &a.args, &b.args);
+        field(lines, "finish", &a.finish, &b.finish);
+        field(lines, "files", &a.files, &b.files);
     } else if let (Build::Cargo(a), Build::Cargo(b)) = (&old.build, &new.build) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);

@@ -483,7 +483,7 @@ impl Store {
                 continue;
             };
             let file = File::open(self.fetch(url, hash)?)?;
-            let mut source = tar::Archive::new(flate2::read::GzDecoder::new(file));
+            let mut source = tar::Archive::new(crate::source_reader(file)?);
             for item in source.entries()? {
                 let item = item?;
                 let path = item.path()?;
