@@ -669,3 +669,146 @@ fn node_cli_carries_its_declared_runtime_and_requires_vendored_modules() {
     ]);
     assert!(out.contains("declared interpreter\ntwo words"), "{out}");
 }
+
+#[test]
+fn npm_inputs_are_pinned_checked_and_never_implicitly_executed() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use serde_json::json;
+    use sha2::Sha512;
+    let p = Project::new();
+    // These local tool recipes let the receipt path inspect all sources without an SDK.
+    for name in ["nodejs", "npm"] {
+        archive(&p.path("tool.tgz"), &[("Makefile", "all:\n\tfalse\n")]);
+        p.ok(&[
+            "package",
+            "init",
+            name,
+            "--version",
+            "1",
+            "--url",
+            "https://example.org/tool.tgz",
+            "--archive",
+            "tool.tgz",
+            "--offline",
+        ]);
+    }
+    let integrity = format!("sha512-{}", STANDARD.encode(Sha512::digest(b"original")));
+    let url = "https://registry.npmjs.org/answer/-/answer-1.0.0.tgz";
+    let install = |name: &str, file: &str, lock: serde_json::Value| {
+        archive(
+            &p.path("project.tgz"),
+            &[
+                ("package.json", r#"{"bin":{"tool":"cli.js"}}"#),
+                ("cli.js", "console.log(42)"),
+                (file, &lock.to_string()),
+            ],
+        );
+        p.ok(&[
+            "package",
+            "init",
+            name,
+            "--version",
+            "1",
+            "--url",
+            "https://example.org/project.tgz",
+            "--archive",
+            "project.tgz",
+            "--offline",
+        ]);
+        assert!(
+            p.read(&format!("recipes/{name}.mr"))
+                .contains(r#"dependencies: ["nodejs", "npm"]"#)
+        );
+    };
+    for (name, file, version) in [
+        ("locked", "package-lock.json", 3),
+        ("shrunk", "npm-shrinkwrap.json", 2),
+    ] {
+        install(
+            name,
+            file,
+            json!({"lockfileVersion":version,"packages":{
+                "":{}, "node_modules/dev":{"dev":true}, "node_modules/mac":{"optional":true,"os":["darwin"]},
+                "node_modules/scope/node_modules/answer":{"resolved":url,"integrity":integrity}
+            }}),
+        );
+        let args = ["package", "test", name, "--offline"];
+        p.fails(&args, &format!("offline: missing source {url}"));
+        let key = URL_SAFE_NO_PAD.encode(Sha256::digest(&integrity));
+        let cached = p.path(&format!(".lithra/downloads/{key}"));
+        fs::write(&cached, b"tampered").unwrap();
+        p.fails(&args, "SHA-512 mismatch");
+        fs::remove_file(cached).unwrap();
+    }
+    for (name, dep, error) in [
+        ("unhashed", json!({"resolved":url}), "integrity"),
+        (
+            "weak",
+            json!({"resolved":url,"integrity":"sha1-legacy"}),
+            "integrity",
+        ),
+        (
+            "linked",
+            json!({"link":true,"resolved":"../local"}),
+            "Workspace",
+        ),
+        (
+            "untrusted",
+            json!({"resolved":"https://registry.npmjs.org.invalid/pkg.tgz","integrity":integrity}),
+            "registry tarball",
+        ),
+    ] {
+        install(
+            name,
+            "package-lock.json",
+            json!({"lockfileVersion":3,"packages":{"":{},"node_modules/answer":dep}}),
+        );
+        p.fails(&["package", "test", name, "--offline"], error);
+    }
+    install("native", "binding.gyp", json!({"targets":[]}));
+}
+
+#[test]
+fn adding_a_lock_on_update_requires_the_new_tool_dependency() {
+    let p = Project::new();
+    let pkg = ("package.json", r#"{"bin":{"cmd":"cli.js"}}"#);
+    archive(&p.path("tool.tgz"), &[pkg, ("cli.js", "")]);
+    p.ok(&[
+        "package",
+        "init",
+        "tool",
+        "--version",
+        "1",
+        "--url",
+        "https://example.org/tool-1.tgz",
+        "--archive",
+        "tool.tgz",
+        "--offline",
+    ]);
+    let before = p.read("recipes/tool.mr");
+    archive(
+        &p.path("tool.tgz"),
+        &[
+            pkg,
+            ("cli.js", ""),
+            (
+                "package-lock.json",
+                r#"{"lockfileVersion":3,"packages":{"":{}}}"#,
+            ),
+        ],
+    );
+    p.fails(
+        &[
+            "package",
+            "update",
+            "tool",
+            "--version",
+            "2",
+            "--archive",
+            "tool.tgz",
+            "--offline",
+        ],
+        "needs npm",
+    );
+    assert_eq!(before, p.read("recipes/tool.mr"));
+}

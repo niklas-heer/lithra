@@ -219,6 +219,7 @@ fn init(args: Init) -> Result<(), String> {
         dependencies: args.dependency,
         ..Spec::default()
     };
+    let mut needs_npm = false;
     let pinned = if let Some(url) = args.url {
         let archive = source::acquire(&url, &args.origin, &args.cache)?;
         let project = archive.inspect()?;
@@ -256,6 +257,7 @@ fn init(args: Init) -> Result<(), String> {
             (_, Some(binary)) => binary,
             (kind, None) => project.binary(kind)?,
         };
+        needs_npm = kind == Kind::Node && project.needs_npm();
         spec.build = Some(kind);
         spec.features = args.feature;
         spec.make_args = args.make_arg;
@@ -278,6 +280,11 @@ fn init(args: Init) -> Result<(), String> {
         spec.dependencies.retain(|dep| dep != name);
         spec.dependencies.insert(0, name.into());
         add_tool(dir, name, &mut additions)?;
+    }
+    if needs_npm {
+        spec.dependencies.retain(|dep| dep != "npm");
+        spec.dependencies.insert(1, "npm".into());
+        add_tool(dir, "npm", &mut additions)?;
     }
     let text = spec.render();
     // Evaluate the new recipe beside its neighbours before it becomes visible.
@@ -436,7 +443,14 @@ fn update(args: &Update) -> Result<(), String> {
     let archive = source::acquire(&url, &args.origin, &args.cache)?;
     // A release can switch build systems. Find that out before changing the pin.
     let project = archive.inspect()?;
-    project.choose(old.kind())?;
+    if project.choose(old.kind())? == Kind::Node
+        && project.needs_npm()
+        && !old.dependencies.iter().any(|dep| dep == "npm")
+    {
+        return Err(
+            "this release needs npm. Add the npm recipe and dependency before updating".into(),
+        );
+    }
     if let Some((binary, entry)) = old.node_command()
         && project.node(Some(binary))?.1 != entry
     {

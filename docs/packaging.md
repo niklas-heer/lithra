@@ -52,14 +52,27 @@ Use an archive with a `package.json` like this one and include the files the com
 ```sh
 lithra package init greet --version 1.0 --url https://example.org/greet-1.0.tgz \
   --archive greet-1.0.tgz --offline
+lithra package test greet -- greet
 lithra package test greet --offline -- greet
 ```
 
-Replace the example URL with the source of your archive. The offline test needs the pinned Node.js sources and a prepared SDK. The first source build compiles V8 and can take a long time. For a `bin` object with several commands, use `--binary NAME` to select one.
+Replace the example URL with the source of your archive. For a `bin` object with several commands, use `--binary NAME` to select one. The first test fetches missing sources and builds in the native SDK. Compiling V8 from source can take a long time. The second test uses only local inputs.
 
-Lithra puts `nodejs` first in the recipe's dependencies and copies its recipe beside yours. The executable finds its private runtime and source directory relative to itself, even after export. This costs an extra copy of Node.js per command. Use self-contained JavaScript or include `node_modules` in the archive. Lithra checks for direct runtime dependencies. It does not resolve a lockfile, run npm lifecycle scripts, transpile code or compile native extensions.
+The command carries a private copy of Node.js. You can move the export to another compatible Linux machine and run it without installing Node.js or npm.
 
-Review the archive before sharing it. By default, Lithra packages the whole project except Python bytecode caches. To ship only the files you need, set `files: ["package.json", "cli.js", "lib"]` in the `lithra.Script` record. Each name selects a top-level file or directory. Keep secrets out of the archive.
+#### Install locked dependencies
+
+Include a version 2 or 3 `package-lock.json` or `npm-shrinkwrap.json` beside `package.json` in the archive. Shrinkwrap takes precedence. The archive pin covers the lockfile. `package init` adds the Node.js and npm recipes automatically. For an existing recipe, add `npm` after `nodejs` in its dependencies. Copy the [npm recipe](../src/recipes/npm.mr) beside it.
+
+Lithra downloads each distinct production tarball from `https://registry.npmjs.org/` and checks its SHA-512 or SHA-256 integrity value. The SDK runs `npm ci` offline with lifecycle scripts disabled. Lithra skips dev dependencies and executable links in `node_modules/.bin`. Include any transpiled JavaScript in the archive. Workspace links, Git, local paths and private registries are unsupported. Without a lockfile, include any required modules in the archive.
+
+#### Compile a native addon
+
+Include `binding.gyp` and the C or C++ sources in the project or a locked dependency. A project with its own `binding.gyp` gets the npm recipe even without a lockfile. Lithra runs npm’s `node-gyp` with the SDK compiler, Python and headers from the pinned Node.js source. Review the build files before packaging. Gyp actions can execute code even with npm scripts disabled.
+
+Use Node-API functions such as `napi_create_int32` and load the result with `require("./build/Release/answer.node")`. The SDK links the addon to the exact static Node executable in the export. Keep the two together. Addons that need shared libraries, V8 or NAN bindings, prebuilt binaries or custom install scripts are outside this support.
+
+By default, Lithra packages the whole project except Python bytecode caches. Keep secrets out of the archive. To select top-level files and directories, set `files` in the `lithra.Script` record. Include `node_modules` for dependencies and `build` for a project-level addon.
 
 ### Select Makefile outputs
 

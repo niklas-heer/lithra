@@ -25,11 +25,39 @@ cat >c/main.c <<'C'
 int main() { printf("%d\n", ANSWER); }
 C
 
-cat >js/package.json <<'JSON'
-{"name":"@example/js","bin":"./cli.js","type":"module","scripts":{"postinstall":"exit 5"}}
+# A locked package with a C++ Node-API addon. Both install hooks would fail if run.
+mkdir package
+cat >package/package.json <<'JSON'
+{"name":"@example/answer","version":"1.0.0","main":"build/Release/answer.node","scripts":{"install":"exit 6"}}
 JSON
-echo 'import { answer } from "./lib.js"; console.log(answer + Number(process.argv[2]))' >js/cli.js
-echo 'export const answer = 40' >js/lib.js
+echo '{"targets":[{"target_name":"answer","sources":["answer.cc"]}]}' >package/binding.gyp
+cat >package/answer.cc <<'CPP'
+#include <node_api.h>
+static napi_value answer(napi_env env, napi_value) {
+    napi_value value;
+    napi_create_int32(env, 40, &value);
+    return value;
+}
+NAPI_MODULE(NODE_GYP_MODULE_NAME, answer)
+CPP
+tar -cf - package | gzip -n >dep.tgz
+node <<'JS'
+const fs = require('node:fs')
+const crypto = require('node:crypto')
+const data = fs.readFileSync('dep.tgz')
+const integrity = 'sha512-' + crypto.createHash('sha512').update(data).digest('base64')
+const key = crypto.createHash('sha256').update(integrity).digest('base64url')
+const archive = '/store/downloads/' + key
+if (!fs.existsSync(archive)) fs.writeFileSync(archive, data, {flag: 'wx'})
+const root = {name: '@example/js', version: '1.0.0', bin: './cli.js',
+    dependencies: {'@example/answer': '1.0.0'}, scripts: {postinstall: 'exit 5'}}
+const pkg = {version: '1.0.0', integrity, hasInstallScript: true,
+    resolved: 'https://registry.npmjs.org/@example/answer/-/answer-1.0.0.tgz'}
+fs.writeFileSync('js/package.json', JSON.stringify(root))
+fs.writeFileSync('js/package-lock.json', JSON.stringify({lockfileVersion: 3,
+    packages: {'': root, 'node_modules/@example/answer': pkg}}))
+JS
+echo 'console.log(require("@example/answer") + Number(process.argv[2]))' >js/cli.js
 
 check() {
     local name=$1

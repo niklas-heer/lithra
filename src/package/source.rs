@@ -290,6 +290,12 @@ impl Project {
         format!("no supported build file found. {supported}")
     }
 
+    pub fn needs_npm(&self) -> bool {
+        ["package-lock.json", "npm-shrinkwrap.json", "binding.gyp"]
+            .iter()
+            .any(|name| self.has(name))
+    }
+
     /// Select a declared CLI without running package scripts.
     pub fn node(&self, wanted: Option<&str>) -> Result<(String, String), String> {
         let manifest: serde_json::Value = serde_json::from_str(&self.package_json)

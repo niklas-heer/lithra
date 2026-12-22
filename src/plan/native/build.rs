@@ -1,7 +1,7 @@
 //! Native builders run trusted upstream code, with declared inputs first.
-use super::{Build, Sdk, Store, file_hash};
+use super::{Build, Sdk, Store};
+use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as ID;
-use base64::{Engine, engine::general_purpose::STANDARD};
 use sha2::{Digest, Sha256};
 use std::{
     env,
@@ -48,10 +48,15 @@ impl Store {
         let downloads = self.root.join("downloads");
         let archive = downloads.join(ID.encode(Sha256::digest(hash)));
         let verify = |file: &Path| -> io::Result<()> {
-            let actual = format!("sha256-{}", STANDARD.encode(file_hash(file)?));
+            let actual = super::archive_hash(file, hash)?;
             if actual != hash {
                 return Err(Error::other(format!(
-                    "SHA-256 mismatch for {url}: expected {hash}, got {actual} at {}",
+                    "{} mismatch for {url}: expected {hash}, got {actual} at {}",
+                    if hash.starts_with("sha512-") {
+                        "SHA-512"
+                    } else {
+                        "SHA-256"
+                    },
                     file.display()
                 )));
             }
@@ -82,13 +87,14 @@ impl Store {
 
     pub(super) fn compile(
         &self,
-        build: &Build,
-        inputs: &[PathBuf],
+        miss: &super::WaveMiss<'_>,
         work: &Path,
         out: &Path,
         prefix: &Path,
         sdk: Option<&Sdk>,
     ) -> io::Result<()> {
+        let build = &miss.pkg.build;
+        let inputs = &miss.inputs;
         if let Build::Forge(forge) = build {
             return forge.assemble(self, work, out);
         }
@@ -140,7 +146,10 @@ impl Store {
             }
             Build::CMake(s) => builder.project(s, guest, out, false)?,
             Build::Meson(s) => builder.project(s, guest, out, true)?,
-            Build::Node(s) => builder.script(s, guest, out, "node")?,
+            Build::Node(s) => {
+                builder.npm(self, miss)?;
+                builder.script(s, guest, out, "node")?;
+            }
             Build::Python(s) => builder.script(s, guest, out, "python3")?,
             Build::Make(s) => builder.make_files(s, out)?,
             Build::Cargo(s) => builder.cargo(s, guest, out, self.offline)?,
@@ -382,6 +391,52 @@ impl<'a> Builder<'a> {
         }
         fs::rename(self.work.join("dest/usr"), out)
             .map_err(|e| Error::other(format!("expected an install target under /usr: {e}")))
+    }
+
+    fn npm(&mut self, store: &Store, miss: &super::WaveMiss<'_>) -> io::Result<()> {
+        let Some(index) = miss.pkg.dependencies.iter().position(|name| name == "npm") else {
+            if super::npm::needs_npm(&self.source)? {
+                return Err(Error::other(
+                    "this Node.js project needs npm. Add npm after nodejs in the recipe dependencies",
+                ));
+            }
+            return Ok(());
+        };
+        if self.sdk.is_none() {
+            return Err(Error::other(
+                "locked npm and binding.gyp builds require the native SDK",
+            ));
+        }
+        let modules = format!("/inputs/{index}/lib/lithra-apps/npm/source");
+        let pins = super::npm::from_dir(&self.source)?;
+        let mut files = Vec::new();
+        for (i, pin) in pins.iter().enumerate() {
+            let path = store.fetch(&pin.url, &pin.hash)?;
+            let name = format!("npm-{i}.tgz");
+            fs::copy(path, self.work.join(&name))?;
+            files.push((name, &pin.hash));
+        }
+        fs::write(self.work.join("inputs.json"), serde_json::to_vec(&files)?)?;
+        fs::write(self.work.join("npm.cjs"), include_str!("npm.cjs"))?;
+        let command = |step: &str| {
+            let mut cmd = Command::new("/inputs/0/bin/node");
+            cmd.args(["/work/npm.cjs", &modules, step])
+                .env("PATH", "/inputs/0/bin:/out/modern/bin:/usr/bin");
+            cmd
+        };
+        self.run(&mut command("install"))?;
+        if self.work.join("addons.json").exists() {
+            let (url, hash) = miss
+                .plan
+                .packages
+                .iter()
+                .find(|p| p.name == "nodejs")
+                .and_then(|p| p.build.archive())
+                .ok_or_else(|| Error::other("missing Node.js source for addon headers"))?;
+            super::npm::headers(&store.fetch(url, hash)?, &self.work.join("headers"))?;
+            self.run(&mut command("compile"))?;
+        }
+        Ok(())
     }
 
     fn script(

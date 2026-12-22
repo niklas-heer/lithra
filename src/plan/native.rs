@@ -1,6 +1,9 @@
 //! A project-local store. Publish complete entries and switch a link only after success.
 use super::{Build, MAX_DEPTH, MAX_PACKAGES, Package, Plan};
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as ID};
+use base64::{
+    Engine as _,
+    engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD as ID},
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -19,6 +22,7 @@ pub use bootstrap::BootstrapSource;
 mod build;
 pub mod cache;
 mod history;
+mod npm;
 pub mod os;
 #[cfg(target_os = "linux")]
 mod prepare;
@@ -43,9 +47,24 @@ impl Write for HashWriter {
     }
 }
 
+fn archive_hash(path: &Path, expected: &str) -> io::Result<String> {
+    if expected.starts_with("sha512-") {
+        Ok(format!(
+            "sha512-{}",
+            STANDARD.encode(file_digest::<sha2::Sha512>(path)?)
+        ))
+    } else {
+        Ok(format!("sha256-{}", STANDARD.encode(file_hash(path)?)))
+    }
+}
+
 fn file_hash(path: &Path) -> io::Result<[u8; 32]> {
+    Ok(file_digest::<Sha256>(path)?.into())
+}
+
+fn file_digest<D: Digest>(path: &Path) -> io::Result<sha2::digest::Output<D>> {
     let mut file = File::open(path)?;
-    let mut hash = Sha256::new();
+    let mut hash = D::new();
     let mut buf = vec![0u8; FILE_HASH_BUF_LEN];
     loop {
         let read = file.read(&mut buf)?;
@@ -57,7 +76,7 @@ fn file_hash(path: &Path) -> io::Result<[u8; 32]> {
             .ok_or_else(|| Error::other("invalid read size"))?;
         hash.update(chunk);
     }
-    Ok(hash.finalize().into())
+    Ok(hash.finalize())
 }
 
 #[derive(Serialize)]
@@ -134,6 +153,7 @@ struct PendingReuse<'a> {
 struct WaveMiss<'a> {
     index: usize,
     pkg: &'a Package,
+    plan: &'a Plan,
     key: String,
     entry: PathBuf,
     out: PathBuf,
@@ -163,6 +183,10 @@ pub(super) fn store_key(
     if let Some(sdk_id) = sdk_id {
         key.update(b"native-sdk-static-v2/");
         key.update(sdk_id);
+    }
+    if pkg.uses_npm() {
+        key.update(b"npm-ci-v1/");
+        key.update(include_bytes!("native/npm.cjs"));
     }
     key.update(plan_json);
     for digest in dep_digests {
@@ -368,6 +392,7 @@ impl Store {
                 misses.push(WaveMiss {
                     index,
                     pkg,
+                    plan,
                     key,
                     entry,
                     out,
@@ -420,15 +445,8 @@ impl Store {
         let stage = work.path().join("entry");
         fs::create_dir(&stage)?;
         let dest = stage.join("out");
-        self.compile(
-            &miss.pkg.build,
-            &miss.inputs,
-            work.path(),
-            &dest,
-            &miss.out,
-            sdk_mode.local(),
-        )
-        .map_err(|e| Error::other(format!("{}: {e}", miss.pkg.name)))?;
+        self.compile(miss, work.path(), &dest, &miss.out, sdk_mode.local())
+            .map_err(|e| Error::other(format!("{}: {e}", miss.pkg.name)))?;
         let meta = dest.join("share/lithra");
         fs::create_dir_all(&meta)?;
         fs::write(meta.join("plan.json"), &miss.plan_json)?;

@@ -41,7 +41,7 @@ lithra dev --task check
 lithra why nodejs
 ```
 
-The first task lists the scripts without running them. The second runs Node’s built-in test runner. Bring the project’s dependencies separately. The [packaging guide](docs/packaging.md) shows how to distribute a JavaScript command with its runtime or build a CMake or Meson project in the SDK.
+The first task lists the scripts without running them. The second runs Node’s built-in test runner. You manage dependencies in your working directory. When you [package a JavaScript command](docs/packaging.md#package-a-nodejs-command), Lithra can install its locked npm dependencies and compile supported Node-API addons. The exported command carries its own runtime.
 
 ## Try a Python project
 
