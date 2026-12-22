@@ -17,6 +17,8 @@ lithra why oniguruma
 lithra add --dry-run ripgrep fd
 ```
 
+Already have a flake? In that project, try `lithra migrate flake.nix --dry-run` before creating `dev.mr`. [Migration](docs/migration.md) reads common development shells as text and reports what needs manual work. It leaves Nix files alone. Run `lithra search git` to see which catalog has Git. Use `lithra migrate --guest` to convert a shell with Git, curl or Python 3 into a Linux guest.
+
 To review a change before committing it, save the plan and compare it with the edited project.
 
 ```sh
@@ -72,6 +74,8 @@ After extracting the archive, enter `lithra-starter` and run the following comma
 ./lithra cache add cache --public cache.pub --offline
 ./lithra dev --offline --task hello
 ```
+
+To add another package, see [how to generate and test a recipe](docs/packaging.md). You can share recipes through a local registry and binaries through a [signed cache](docs/native-cache.md).
 
 ## Run a development shell and a bootable system from one lock
 

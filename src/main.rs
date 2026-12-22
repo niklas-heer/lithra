@@ -12,7 +12,9 @@ mod history;
 #[cfg(target_os = "linux")]
 mod isolate;
 mod machine;
+mod migrate;
 mod os;
+mod package;
 mod project;
 
 /// Build and share native tools from typed Morrow recipes.
@@ -32,6 +34,10 @@ struct Cli {
 enum Action {
     #[command(flatten)]
     Project(project::Action),
+    /// Translate common Nix development shells without evaluating Nix.
+    Migrate(migrate::Migrate),
+    /// Create, test and share pinned package recipes.
+    Package(package::Package),
     /// Share signed native builds and reuse verified tools.
     Cache(binary_cache::Cache),
     /// Develop, test and switch a Morrow Linux system.
@@ -502,7 +508,9 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
 fn run(action: Action) -> Result<(), String> {
     match action {
         Action::Project(action) => action.run()?,
+        Action::Migrate(args) => migrate::run(args)?,
         Action::Cache(args) => binary_cache::run(args)?,
+        Action::Package(args) => package::run(args)?,
         Action::Os(os) => os.run().map_err(|e| e.to_string())?,
         Action::Pack(pack) => pack.run().map_err(|e| e.to_string())?,
         Action::Boot(boot) => boot.run()?,
