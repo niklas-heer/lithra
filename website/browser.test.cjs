@@ -82,6 +82,9 @@ async function privacy(browser) {
     await page.evaluate(() => { navigator.clipboard.writeText = async value => { window.copiedCommand = value; }; });
     for (let pass = 0; pass < 2; pass++) {
       await page.click("#next");
+      await page.fill("#setting", "private text");
+      await page.click(".entry button");
+      await page.click("#typo");
       await page.click("[data-pin=tinycc]");
       await page.click(".steps button:last-child");
       await page.click("#flip");
@@ -146,7 +149,7 @@ async function desktop(browser) {
     for (const pin of ["tinycc", "bootstrap"]) {
       await page.click('[data-pin="' + pin + '"]');
       const overflow = await page.evaluate(() => Array.from(document.querySelectorAll(
-        "body, .intro, h1, header, .scenarios, .evidence, .tally, .rim, #demo, .scene, .controls, .steps, .step, .compare, .hex, .tree, .detail, .commands, pre, footer"
+        "body, .intro, h1, header, .bench, .settings, .entry, .plan, .package, .terminal, .prompt, #diff, #problem, #tools, #tools li, .facts, .scenarios, .evidence, .tally, .rim, #demo, .scene, .controls, .steps, .step, .compare, .hex, .tree, .detail, .commands, pre, footer"
       )).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => el.id || el.className || el.nodeName));
       assert.deepEqual(overflow, [], width + " " + pin + " " + overflow);
     }
@@ -166,8 +169,67 @@ async function desktop(browser) {
   await page.close();
 }
 
+async function playground(browser) {
+  const page = await open(browser, { viewport: { width: 1100, height: 900 } });
+  const { diffs } = JSON.parse(fs.readFileSync(path.join(__dirname, "playground.json"), "utf8"));
+  const shows = async (line, state) => {
+    assert.equal(await page.textContent("#diff-command"), line);
+    assert.equal((await page.textContent("#diff")).trimEnd(), diffs[line].output);
+    if (state) assert.deepEqual(await page.locator(".package").evaluateAll(nodes => Object.fromEntries(
+      nodes.filter(n => n.dataset.state !== "same").map(n => [n.querySelector("b").textContent, n.dataset.state]))), state);
+  };
+  const regex = "lithra diff toolbox --set jq.regex=false";
+  await shows(regex, { jq: "changed", oniguruma: "removed" });
+  assert.match(await page.innerText("#tools"), /compiled without ONIGURUMA/);
+  await page.click("#typo");
+  await shows("lithra diff toolbox --set jq.regx=false", { jq: "changed", oniguruma: "removed" });
+  await accessibility(page);
+  await page.click("#problem button");
+  await shows(regex);
+  assert.equal(await page.textContent("#problem"), "");
+  await page.click("#reset");
+  await shows("lithra diff toolbox", {});
+  assert.doesNotMatch(await page.innerText("#tools"), /compiled without/);
+
+  // Keyboard only: turn off JSON, then ask for an option of the missing tool.
+  await page.focus("[data-option='toolbox.json']");
+  await page.keyboard.press("Space");
+  await shows("lithra diff toolbox --set toolbox.json=false", { jq: "removed", oniguruma: "removed" });
+  assert.equal(await page.isDisabled("[data-option='jq.regex']"), true);
+  assert.equal(await page.locator("#tools .missing h4").innerText(), "jq");
+  await page.focus("#setting");
+  await page.keyboard.type("jq.regex=false");
+  await page.keyboard.press("Enter");
+  await shows("lithra diff toolbox --set toolbox.json=false --set jq.regex=false");
+  await page.click("#problem button");
+  await shows(regex, { jq: "changed", oniguruma: "removed" });
+
+  await page.fill("#setting", "<img src=x>");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.textContent("#diff-command"), "lithra diff toolbox --set '<img src=x>'");
+  assert.match(await page.innerText("#diff"), /no saved output/);
+  assert.equal(await page.locator("#playground img").count(), 0);
+  assert.equal(await page.locator("#problem button").count(), 0);
+  assert.equal(await page.textContent("#project"),
+    "mkdir try-lithra\ncd try-lithra\nlithra init\nlithra dev --plan");
+  for (const name of ["toolbox", "jq", "ripgrep"])
+    assert.equal(await page.locator("#playground details").filter({ hasText: "Read " + name + ".mr" }).locator("code").textContent(),
+      fs.readFileSync(path.join(__dirname, "../src/recipes/" + name + ".mr"), "utf8"));
+  await page.close();
+
+  const plain = await browser.newContext({ javaScriptEnabled: false });
+  const still = await plain.newPage();
+  await still.setContent(fs.readFileSync(path.join(__dirname, "dist/index.html"), "utf8"));
+  assert.equal(await still.textContent("#diff"), diffs[regex].output);
+  await plain.close();
+}
+
 async function touch(browser) {
   const page = await open(browser, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await page.tap("#typo");
+  assert.match(await page.innerText("#diff"), /did you mean `regex`/);
+  await page.tap("#problem button");
+  assert.match(await page.innerText("#summary"), /^Removes oniguruma/);
   for (let i = 0; i < 3; i++) await page.tap("#next");
   assert.equal(await page.innerText("#verdict"), "Lithra would save Nova.");
   await page.tap("#more");
@@ -190,6 +252,7 @@ async function touch(browser) {
     try {
       if (engine === chromium) {
         await desktop(browser);
+        await playground(browser);
         if (!live) await privacy(browser);
       }
       await touch(browser);

@@ -1,0 +1,952 @@
+{
+ "version": "0.1.0",
+ "recipes": {
+  "toolbox": "3b1bfb30bbc75fe4b421abead969ca8a60719cd63d431f60faeb2d4186bc0931",
+  "fd": "e1faacc3742fee2465d617254e685f992d466fb7e1ac0a602a22f580b3000b63",
+  "ripgrep": "ddf6ca58052ef94b0c52e0672b3ce8fc70f8dfb62c1662cc6c15e8ec772479c7",
+  "pcre2": "f90f6639974772d741a95784b94d1a7554bb1d811eb48928bfb0211ed082ed2a",
+  "jq": "eb770a7581585214214a16547cb1c6633c1aaa22e00ce2c249e9da6b5c5b1e12",
+  "oniguruma": "686c0ce926224f2fae02027e231b826840d216f0d8658d2e1e8885ed88d4cb52",
+  "bat": "0d84a6693564ed9235a51af28308ef5aa8356b9a60c5cbb6c36808522441e4bf",
+  "fzf": "f64db67b280b81ddbf3c716d1dd13d591aa3e57b2a55c98713b870370b87bdff"
+ },
+ "project": "dev 1  [toolkit]\n└── jq 1.8.2  [source]\n    └── oniguruma 6.9.10  [source]\n  task  hello",
+ "diffs": {
+  "lithra diff toolbox": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.search=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"jq\", \"bat\", \"fzf\"]"
+  },
+  "lithra diff toolbox --set toolbox.json=false": {
+   "status": 0,
+   "output": "- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"bat\", \"fzf\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"bat\", \"fzf\"]"
+  },
+  "lithra diff toolbox --set toolbox.interactive=false": {
+   "status": 0,
+   "output": "- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false": {
+   "status": 0,
+   "output": "- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set toolbox.interactive=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\"]"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ toolbox (via ripgrep)"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set ripgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set ripgrep.pcre2=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"bat\", \"fzf\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set ripgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.interactive=false --set ripgrep.pcre2=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false --set ripgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false --set ripgrep.pcre2=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- oniguruma 6.9.10  [source]\n- jq 1.8.2  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set toolbox.interactive=false --set ripgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set jq.regex=false": {
+   "status": 0,
+   "output": "- oniguruma 6.9.10  [source]\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox (via jq)"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set jq.regex=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n- oniguruma 6.9.10  [source]\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"jq\", \"bat\", \"fzf\"]"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.interactive=false --set jq.regex=false": {
+   "status": 0,
+   "output": "- oniguruma 6.9.10  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false --set jq.regex=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- ripgrep 15.2.0  [cargo]\n- oniguruma 6.9.10  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set toolbox.interactive=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- oniguruma 6.9.10  [source]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox (via ripgrep, jq)"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.interactive=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 0,
+   "output": "- pcre2 10.49  [source]\n- oniguruma 6.9.10  [source]\n- bat 0.26.1  [cargo]\n- fzf 0.75.0  [go]\n~ ripgrep\n  dependencies: [\"pcre2\"] -> []\n  features: [\"pcre2\"] -> []\n~ jq\n  dependencies: [\"oniguruma\"] -> []\n  configure: [\"--with-oniguruma\"] -> [\"--without-oniguruma\"]\n~ toolbox\n  dependencies: [\"fd\", \"ripgrep\", \"jq\", \"bat\", \"fzf\"] -> [\"fd\", \"ripgrep\", \"jq\"]"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set toolbox.interactive=false --set ripgrep.pcre2=false --set jq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.search=true": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.search=no": {
+   "status": 1,
+   "output": "lithra: toolbox.search: expected ident at line 1 column 2"
+  },
+  "lithra diff toolbox --set toolbox.search=off": {
+   "status": 1,
+   "output": "lithra: toolbox.search: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.search=False": {
+   "status": 1,
+   "output": "lithra: toolbox.search: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.search=0": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.search: expected Bool, found a number"
+  },
+  "lithra diff toolbox --set 'toolbox.search=\"false\"'": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.search: expected Bool, found a string"
+  },
+  "lithra diff toolbox --set toolbox.earch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.earch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.ssearch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.ssearch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.sarch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.sarch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.seearch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.seearch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.esarch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.esarch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.serch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.serch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.seaarch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.seaarch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.saerch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.saerch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.seach=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.seach: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searrch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searrch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.serach=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.serach: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searh=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searh: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searcch=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searcch: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.seacrh=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.seacrh: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searc=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searc: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searchh=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searchh: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set toolbox.searhc=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.searhc: unknown field; did you mean `search`?"
+  },
+  "lithra diff toolbox --set oolbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: oolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ttoolbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: ttoolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooolbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set otolbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: otolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toobox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toollbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toollbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolobox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbbox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooblox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooblox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbx.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboox.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolobx.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolobx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbo.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboxx.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboxx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbxo.search=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbxo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.json=true": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.json=no": {
+   "status": 1,
+   "output": "lithra: toolbox.json: expected ident at line 1 column 2"
+  },
+  "lithra diff toolbox --set toolbox.json=off": {
+   "status": 1,
+   "output": "lithra: toolbox.json: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.json=False": {
+   "status": 1,
+   "output": "lithra: toolbox.json: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.json=0": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.json: expected Bool, found a number"
+  },
+  "lithra diff toolbox --set 'toolbox.json=\"false\"'": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.json: expected Bool, found a string"
+  },
+  "lithra diff toolbox --set toolbox.son=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.son: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jjson=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jjson: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jon=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jon: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jsson=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jsson: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.sjon=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.sjon: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jsn=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jsn: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jsoon=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jsoon: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.josn=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.josn: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jso=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jso: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jsonn=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jsonn: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set toolbox.jsno=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.jsno: unknown field; did you mean `json`?"
+  },
+  "lithra diff toolbox --set oolbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: oolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ttoolbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: ttoolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooolbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set otolbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: otolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toobox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toollbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toollbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolobox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbbox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooblox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooblox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbx.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboox.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolobx.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolobx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbo.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboxx.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboxx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbxo.json=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbxo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbox.interactive=true": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.interactive=no": {
+   "status": 1,
+   "output": "lithra: toolbox.interactive: expected ident at line 1 column 2"
+  },
+  "lithra diff toolbox --set toolbox.interactive=off": {
+   "status": 1,
+   "output": "lithra: toolbox.interactive: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.interactive=False": {
+   "status": 1,
+   "output": "lithra: toolbox.interactive: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set toolbox.interactive=0": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactive: expected Bool, found a number"
+  },
+  "lithra diff toolbox --set 'toolbox.interactive=\"false\"'": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactive: expected Bool, found a string"
+  },
+  "lithra diff toolbox --set toolbox.nteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.nteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.iinteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.iinteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.iteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.iteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.innteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.innteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.niteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.niteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.ineractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.ineractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.intteractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.intteractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.itneractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.itneractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.intractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.intractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.inteeractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.inteeractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.inetractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.inetractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.inteactive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.inteactive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interractive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interractive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.intreactive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.intreactive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interctive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interctive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interaactive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interaactive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.intearctive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.intearctive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interative=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interative: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interacctive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interacctive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.intercative=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.intercative: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interacive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interacive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interacttive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interacttive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interatcive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interatcive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactve=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactve: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactiive=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactiive: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interacitve=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interacitve: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactie=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactie: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactivve=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactivve: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactvie=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactvie: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactiv=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactiv: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactivee=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactivee: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set toolbox.interactiev=false": {
+   "status": 1,
+   "output": "lithra: toolbox: options: options.interactiev: unknown field; did you mean `interactive`?"
+  },
+  "lithra diff toolbox --set oolbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: oolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ttoolbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: ttoolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooolbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set otolbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: otolbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toobox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toollbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toollbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tolobox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: tolobox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbbox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbbox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set tooblox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: tooblox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbx.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboox.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboox is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolobx.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolobx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbo.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolboxx.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolboxx is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set toolbxo.interactive=false": {
+   "status": 1,
+   "output": "lithra: unused options: toolbxo is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=true": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.search=false --set ripgrep.pcre2=true": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=no": {
+   "status": 1,
+   "output": "lithra: ripgrep.pcre2: expected ident at line 1 column 2"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=off": {
+   "status": 1,
+   "output": "lithra: ripgrep.pcre2: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=False": {
+   "status": 1,
+   "output": "lithra: ripgrep.pcre2: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set ripgrep.pcre2=0": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcre2: expected Bool, found a number"
+  },
+  "lithra diff toolbox --set 'ripgrep.pcre2=\"false\"'": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcre2: expected Bool, found a string"
+  },
+  "lithra diff toolbox --set ripgrep.cre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.cre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.ppcre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.ppcre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pccre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pccre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.cpre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.cpre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pce2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pce2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcrre2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcrre2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.prce2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.prce2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcr2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcr2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcree2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcree2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcer2=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcer2: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcre=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcre: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcre22=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcre22: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ripgrep.pcr2e=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> ripgrep: options: options.pcr2e: unknown field; did you mean `pcre2`?"
+  },
+  "lithra diff toolbox --set ipgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ipgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rripgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rripgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rpgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rpgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set riipgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: riipgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set irpgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: irpgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rigrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rigrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rippgrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rippgrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rpigrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rpigrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set riprep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: riprep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripggrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripggrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rigprep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rigprep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrrep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrrep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set riprgep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: riprgep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrp.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrp is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgreep.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgreep is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgerp.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgerp is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgre.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgre is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrepp.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrepp is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set ripgrpe.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: ripgrpe is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set jq.regex=true": {
+   "status": 0,
+   "output": "No recipe changes."
+  },
+  "lithra diff toolbox --set toolbox.json=false --set jq.regex=true": {
+   "status": 1,
+   "output": "lithra: unused options: jq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set jq.regex=no": {
+   "status": 1,
+   "output": "lithra: jq.regex: expected ident at line 1 column 2"
+  },
+  "lithra diff toolbox --set jq.regex=off": {
+   "status": 1,
+   "output": "lithra: jq.regex: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set jq.regex=False": {
+   "status": 1,
+   "output": "lithra: jq.regex: expected value at line 1 column 1"
+  },
+  "lithra diff toolbox --set jq.regex=0": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regex: expected Bool, found a number"
+  },
+  "lithra diff toolbox --set 'jq.regex=\"false\"'": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regex: expected Bool, found a string"
+  },
+  "lithra diff toolbox --set jq.egex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.egex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.rregex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.rregex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.rgex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.rgex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.reegex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.reegex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.ergex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.ergex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.reex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.reex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.reggex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.reggex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.rgeex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.rgeex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.regx=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regx: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.regeex=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regeex: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.reegx=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.reegx: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.rege=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.rege: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.regexx=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regexx: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set jq.regxe=false": {
+   "status": 1,
+   "output": "lithra: toolbox -> jq: options: options.regxe: unknown field; did you mean `regex`?"
+  },
+  "lithra diff toolbox --set q.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: q is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set jjq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jjq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set j.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: j is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set jqq.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: jqq is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set qj.regex=false": {
+   "status": 1,
+   "output": "lithra: unused options: qj is not in the plan for toolbox"
+  },
+  "lithra diff toolbox --set rg.pcre2=false": {
+   "status": 1,
+   "output": "lithra: unused options: rg is not in the plan for toolbox"
+  }
+ },
+ "trees": {
+  "lithra diff toolbox": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n│   └── pcre2 10.49  [source]\n├── jq 1.8.2  [source]\n│   └── oniguruma 6.9.10  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.search=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── jq 1.8.2  [source]\n│   └── oniguruma 6.9.10  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.json=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n│   └── pcre2 10.49  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.interactive=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n│   └── pcre2 10.49  [source]\n└── jq 1.8.2  [source]\n    └── oniguruma 6.9.10  [source]",
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n└── jq 1.8.2  [source]\n    └── oniguruma 6.9.10  [source]",
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n└── ripgrep 15.2.0  [cargo]\n    └── pcre2 10.49  [source]",
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.json=false --set toolbox.interactive=false": "toolbox 1  [toolkit]\n└── fd 10.5.2  [cargo]",
+  "lithra diff toolbox --set ripgrep.pcre2=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n├── jq 1.8.2  [source]\n│   └── oniguruma 6.9.10  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.json=false --set ripgrep.pcre2=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.interactive=false --set ripgrep.pcre2=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n└── jq 1.8.2  [source]\n    └── oniguruma 6.9.10  [source]",
+  "lithra diff toolbox --set toolbox.json=false --set toolbox.interactive=false --set ripgrep.pcre2=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n└── ripgrep 15.2.0  [cargo]",
+  "lithra diff toolbox --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n│   └── pcre2 10.49  [source]\n├── jq 1.8.2  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.search=false --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── jq 1.8.2  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.interactive=false --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n│   └── pcre2 10.49  [source]\n└── jq 1.8.2  [source]",
+  "lithra diff toolbox --set toolbox.search=false --set toolbox.interactive=false --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n└── jq 1.8.2  [source]",
+  "lithra diff toolbox --set ripgrep.pcre2=false --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n├── jq 1.8.2  [source]\n├── bat 0.26.1  [cargo]\n└── fzf 0.75.0  [go]",
+  "lithra diff toolbox --set toolbox.interactive=false --set ripgrep.pcre2=false --set jq.regex=false": "toolbox 1  [toolkit]\n├── fd 10.5.2  [cargo]\n├── ripgrep 15.2.0  [cargo]\n└── jq 1.8.2  [source]"
+ }
+}

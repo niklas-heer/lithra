@@ -1,0 +1,13 @@
+[
+  { "name": "fd", "binary": "fd", "about": "Find files by name", "option": "" },
+  { "name": "ripgrep", "binary": "rg", "about": "Search text in files", "option": "ripgrep.pcre2",
+    "command": "echo lithra | rg -P '^(?=lith)'",
+    "with": "lithra",
+    "without": "rg: PCRE2 is not available in this build of ripgrep" },
+  { "name": "jq", "binary": "jq", "about": "Read and change JSON", "option": "jq.regex",
+    "command": "jq -n '\"lithra\" | test(\"^lith\")'",
+    "with": "true",
+    "without": "jq: error (at <unknown>): jq was compiled without ONIGURUMA regex library. match/test/sub and related functions are not available." },
+  { "name": "bat", "binary": "bat", "about": "Read files with syntax colors", "option": "" },
+  { "name": "fzf", "binary": "fzf", "about": "Pick from a list as you type", "option": "" }
+]

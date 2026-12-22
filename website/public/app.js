@@ -1,5 +1,6 @@
 import { compare, pack } from "./demo.js";
-import { machines, pins } from "./data.js";
+import { machines, pins, playground } from "./data.js";
+import { change, command, effects, read, settings, tree } from "./playground.js";
 
 const one = selector => document.querySelector(selector);
 const sent = new Set();
@@ -14,6 +15,125 @@ function count(action) {
     credentials: "omit", referrerPolicy: "no-referrer", redirect: "error",
   }).catch(() => {});
 }
+
+const make = (tag, text, className) => {
+  const element = document.createElement(tag);
+  if (text) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+};
+const { diffs, trees, tools } = playground;
+const everything = tree(trees[command([])]);
+const switches = document.querySelectorAll("[data-option]");
+const words = { same: "Same", changed: "Changed", removed: "Removed" };
+let off = new Set(["jq.regex"]);
+
+function showOutput(line) {
+  one("#diff-command").textContent = line;
+  one("#diff").replaceChildren(...diffs[line].output.split("\n").map(text =>
+    make("span", text + "\n", { "-": "gone", "~": "edited" }[text[0]])));
+  one("#diff").classList.toggle("failed", diffs[line].status !== 0);
+  one("#diff-status").textContent = "";
+}
+
+const list = names => new Intl.ListFormat("en").format(names);
+function preview() {
+  const line = command(settings(off));
+  const { removed, changed } = effects(diffs[line].output);
+  const state = name => removed.includes(name) ? "removed" : changed.includes(name) ? "changed" : "same";
+  showOutput(line);
+  one("#problem").replaceChildren();
+  for (const input of switches) {
+    const [owner] = input.dataset.option.split(".");
+    input.disabled = removed.includes(owner);
+    input.checked = !input.disabled && !off.has(input.dataset.option);
+  }
+
+  one("#root").dataset.state = state("toolbox");
+  const rows = [];
+  for (const { name, version, depth } of everything) {
+    const node = make("div", "", "package");
+    node.dataset.state = state(name);
+    node.append(make("b", name), make("span", version), make("em", words[state(name)]));
+    if (depth === 1) rows.push(make("li"));
+    rows.at(-1).append(node);
+  }
+  one("#packages").replaceChildren(...rows);
+  const kept = everything.map(({ name }) => name).filter(name => state(name) === "same");
+  one("#summary").textContent = changed.length + removed.length === 0 ? "Nothing changes with these settings." : [
+    removed.length && "Removes " + list(removed) + ".",
+    changed.length && "Changes " + list(changed) + ".",
+    kept.length && list(kept) + (kept.length === 1 ? " stays" : " stay") + " the same.",
+  ].filter(Boolean).join(" ");
+
+  const present = new Set(tree(trees[line]).map(({ name }) => name));
+  one("#tools").replaceChildren(...tools.map(tool => {
+    const card = make("li");
+    const included = present.has(tool.name);
+    card.classList.toggle("missing", !included);
+    card.append(make("h4", tool.binary), make("p", included ? tool.about : "Not included"));
+    if (included && tool.command) {
+      const works = !off.has(tool.option);
+      card.append(make("code", "$ " + tool.command), make("code", tool[works ? "with" : "without"], works ? "reply" : "reply error"));
+    }
+    return card;
+  }));
+}
+
+function submit(text) {
+  const { next, run, fix, parent } = read(text, off);
+  count("explore");
+  if (next) {
+    off = next;
+    preview();
+    return;
+  }
+  // Only show CLI output that we recorded. Anything else gets a hint from the page.
+  const recorded = diffs[run];
+  if (recorded) showOutput(run);
+  else {
+    one("#diff-command").textContent = run;
+    one("#diff").textContent = "This page has no saved output for that setting.";
+    one("#diff").classList.remove("failed");
+    one("#diff-status").textContent = "";
+  }
+  const advice = make("p", parent ? "That option needs its tool. Turn on " + parent + " to use it." :
+    fix ? (recorded ? "Lithra stopped here." : "Did you mean " + fix + "?") + " The preview above hasn’t changed." :
+      "Use one of the five settings, such as jq.regex=false. The preview above hasn’t changed.");
+  one("#problem").replaceChildren(advice);
+  if (fix) {
+    const button = make("button", "Use " + fix);
+    button.type = "button";
+    button.onclick = () => {
+      if (parent) off = change(off, parent, true);
+      one("#setting").value = fix;
+      submit(fix);
+      one("#setting").focus();
+    };
+    one("#problem").append(button);
+  }
+  one(".terminal").scrollIntoView({ block: "nearest" });
+}
+
+for (const input of switches) input.onchange = () => {
+  off = change(off, input.dataset.option, input.checked);
+  count("explore");
+  preview();
+};
+one(".settings").onsubmit = event => {
+  event.preventDefault();
+  if (one("#setting").value.trim()) submit(one("#setting").value);
+};
+one("#typo").onclick = () => {
+  one("#setting").value = one("#typo").textContent;
+  submit(one("#setting").value);
+};
+one("#reset").onclick = () => {
+  off = new Set();
+  one("#setting").value = "";
+  preview();
+};
+preview();
 
 const original = pack(machines, "ember");
 const nova = pack(machines, "nova", original);
@@ -117,18 +237,19 @@ for (const button of inputs) button.onclick = () => { inspect(button.dataset.pin
 select.onchange = () => { inspect("bootstrap"); count("explore"); };
 inspect("linux");
 
-one("#copy").onclick = async () => {
-  const source = one("#source");
+for (const button of document.querySelectorAll("[data-copy]")) button.onclick = async () => {
+  const source = document.getElementById(button.dataset.copy);
+  const status = document.getElementById(button.dataset.status);
   try {
     await navigator.clipboard.writeText(source.textContent);
-    one("#copy-status").textContent = "Commands copied.";
+    status.textContent = "Copied.";
     count("install");
   } catch {
     const range = document.createRange();
     range.selectNodeContents(source);
     getSelection().removeAllRanges();
     getSelection().addRange(range);
-    one("#copy-status").textContent = "Use Copy on the selected commands.";
+    status.textContent = "Use Copy on the selected text.";
   }
 };
 for (const link of document.querySelectorAll("[data-event]"))

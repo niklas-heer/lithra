@@ -85,13 +85,13 @@ section { scroll-margin-top: 20px }
 .steps button:hover { color: var(--ink); background: var(--card) }
 .steps button:focus-visible { outline-offset: -5px }
 .step { padding: 27px 32px; min-height: 155px; gap: 36px }
-.step h2 { font-size: clamp(24px,3vw,30px); letter-spacing: -.02em; margin-bottom: 9px }
+.step h3 { font-size: clamp(24px,3vw,30px); letter-spacing: -.02em; margin-bottom: 9px }
 .step p { font-size: 16px; max-width: 67ch }
 .primary, #flip { background: var(--orange); color: #191c2d; border: 2px solid #191c2d; box-shadow: 0 3px #191c2d; border-radius: 7px; padding: 14px 20px; font-size: 15px; flex-shrink: 0 }
 .primary:hover, #flip:hover { background: #ffad86 }
 .primary:active, #flip:active { transform: translateY(2px); box-shadow: none }
 .caption { text-align: center; color: var(--muted); font-size: 14px; margin-top: 24px }
-.recipes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 20px; align-items: start }
+.recipes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 12px; margin-top: 20px; align-items: start }
 details { border: 1px solid var(--line); border-radius: 8px; padding: 0 18px; font-size: 15px }
 summary { cursor: pointer; font: 600 14px/1.4 var(--mono); padding: 14px 0 }
 details[open] { background: var(--card); padding-bottom: 18px }
@@ -124,8 +124,9 @@ mark { background: var(--orange); color: #191c2d; font-weight: 700 }
 .tally dl div:last-child { color: var(--mint); border: 0; font-weight: 600 }
 .tally dd { margin: 0; font-family: var(--mono) }
 .tally a:hover { color: var(--orange) }
-#examples, #proof, #inputs, #run, footer.wrap { margin-top: clamp(58px,7vw,100px); border-top: 1px solid var(--line); padding-top: 42px }
+#nix, #examples, #proof, #demo, #inputs, #run, footer.wrap { margin-top: clamp(58px,7vw,100px); border-top: 1px solid var(--line); padding-top: 42px }
 h2 + p { max-width: 67ch; margin-top: 16px }
+#demo .case { margin-top: 30px }
 .graph { margin-top: 30px; display: grid; grid-template-columns: 1.3fr 1fr; border: 1px solid var(--line); border-radius: 14px; background: var(--card) }
 .tree { display: grid; grid-template-columns: 45% 45%; justify-content: space-between; align-items: center; padding: 30px 8%; background: radial-gradient(var(--line) .6px, transparent .9px) center / 14px 14px }
 .roots { display: grid; gap: 10px; position: relative }
@@ -152,12 +153,93 @@ h2 + p { max-width: 67ch; margin-top: 16px }
 .commands button { background: transparent; border: 0; color: #fff; padding: 0; font-weight: 400 }
 .commands button:hover { text-decoration: underline }
 pre { padding: 27px 24px; line-height: 1.9; font-size: clamp(14px,1.6vw,18px) }
-#copy-status:not(:empty) { font-size: 14px; color: #fff; padding: 0 24px 20px }
+:is(#copy-status, #project-status):not(:empty) { font-size: 14px; color: #fff; padding: 0 24px 20px }
 .after { max-width: 71ch; margin-top: 20px }
 footer.wrap { padding-block: 30px; font-size: 14px }
 footer p { max-width: 65ch }
 footer a { flex-shrink: 0; font-weight: 600 }
+.bench { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 8fr) }
+.bench noscript { grid-column: 1 / -1; padding: 16px 28px }
+.settings { padding: 26px 28px }
+.settings h2 { font-size: clamp(24px, 3vw, 30px); letter-spacing: -.02em }
+.settings p { font-size: 15px; margin-top: 10px }
+.settings > label { font-size: 14px; font-weight: 600 }
+fieldset { border: 0; margin: 18px 0; padding: 0; min-width: 0 }
+legend, .effects h3, .result h3 { font: 600 12px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 0 }
+fieldset label { display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--line); cursor: pointer }
+fieldset .nested { padding-left: 24px }
+fieldset b, fieldset code { display: block; line-height: 1.35 }
+fieldset b { font-size: 15px; font-weight: 600 }
+fieldset code { font-size: 13px; color: var(--muted) }
+[role=switch] { appearance: none; flex-shrink: 0; width: 42px; height: 24px; margin: 0; border: 2px solid var(--muted); border-radius: 12px; background: var(--paper); cursor: pointer }
+[role=switch]::before { content: ""; display: block; width: 14px; height: 14px; margin: 3px; border-radius: 50%; background: var(--muted) }
+[role=switch]:checked { background: var(--mint); border-color: #1a5d50 }
+[role=switch]:checked::before { background: #142837; transform: translateX(18px) }
+label:has(:disabled) { cursor: default }
+label:has(:disabled) b { text-decoration: line-through; color: var(--muted) }
+:disabled[role=switch] { cursor: default; border-style: dashed }
+.entry { display: flex; gap: 8px; margin-top: 6px }
+.entry input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 12px; font: 16px var(--mono); color: var(--ink); background: var(--paper); border: 1px solid var(--muted); border-radius: 6px }
+.entry input::placeholder { color: var(--muted); opacity: 1 }
+.typo button { border: 0; background: none; padding: 0 2px; color: var(--accent); text-decoration: underline; text-underline-offset: .2em }
+.outcome { display: flex; flex-direction: column; min-width: 0; background: var(--night); color: #e2e8fa; background-image: linear-gradient(#8194c114 1px, transparent 1px), linear-gradient(90deg, #8194c114 1px, transparent 1px); background-size: 30px 30px }
+.effects { padding: 26px 28px 20px }
+.effects h3 { color: #c4cede }
+.plan { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; margin: 16px 0; font: 14px/1.3 var(--mono) }
+.plan ul { list-style: none; margin: 0; padding: 0 }
+.plan strong, .package { border: 1px solid var(--mint); border-radius: 6px; padding: 8px 10px; background: #1f2a42; color: #fff }
+.plan strong { margin-right: 14px; position: relative }
+.plan strong::after { content: ""; position: absolute; left: calc(100% + 1px); top: 50%; width: 14px; height: 1px; background: #8f9dba }
+.plan li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 4px 0 4px 16px; position: relative; border-left: 1px solid #8f9dba }
+.plan li:first-child, .plan li:last-child { border-image: linear-gradient(transparent 50%, #8f9dba 50%) 1 }
+.plan li:last-child { border-image: linear-gradient(#8f9dba 50%, transparent 50%) 1 }
+.plan li::before { content: ""; position: absolute; left: 0; top: 50%; width: 16px; height: 1px; background: #8f9dba }
+.package { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; position: relative }
+.package + .package::before { content: ""; position: absolute; right: calc(100% + 1px); top: 50%; width: 20px; height: 1px; background: #8f9dba }
+.package span { font-size: 12px; color: #c4cede; grid-row: 2 }
+.package em { font-style: normal; font-size: 12px; color: var(--mint); grid-row: 2 }
+.plan [data-state=changed] { background: var(--orange); border-color: var(--orange); color: #191c2d }
+.plan [data-state=changed] :is(span, em) { color: #191c2d }
+.plan [data-state=removed] { background: var(--night); border: 1px dashed var(--orange) }
+.plan [data-state=removed] b { text-decoration: line-through }
+.plan [data-state=removed] em { color: var(--orange) }
+#summary { color: #e2e8fa; font-size: 15px; min-height: 3.1em }
+.terminal { flex: 1; background: #101626; border-top: 1px solid #485268; padding: 14px 28px 22px }
+.prompt { display: flex; justify-content: space-between; align-items: center; gap: 16px }
+.prompt code { font-size: 14px; color: var(--mint); overflow-wrap: anywhere }
+.prompt code::before { content: "$ "; color: #c4cede }
+.prompt button { background: transparent; border: 0; color: #fff; font-weight: 400; padding: 8px 0; flex-shrink: 0 }
+.prompt button:hover { text-decoration: underline }
+#diff { font: 14px/1.6 var(--mono); padding: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; min-height: 8em }
+#diff .gone, #diff.failed { color: var(--orange) }
+#diff .edited { color: #ffdc91 }
+#diff-status { color: #fff; font-size: 14px }
+#problem:not(:empty) { border-top: 1px solid #485268; margin-top: 12px; padding-top: 12px }
+#problem p { color: #e2e8fa; font-size: 15px }
+#problem button { background: var(--orange); border-color: var(--orange); color: #191c2d; margin-top: 10px; overflow-wrap: anywhere }
+.result { border-top: 1px solid var(--line); padding: 16px 28px 26px }
+.heading { display: flex; align-items: center; justify-content: space-between; gap: 16px }
+#tools { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 10px; grid-template-columns: 1fr 1.7fr 1.7fr 1fr 1fr }
+#tools li { min-width: 0; border: 1px solid var(--line); border-top: 3px solid #1a8a74; border-radius: 6px; padding: 12px 14px; background: var(--card) }
+#tools .missing { border-style: dashed; border-top: 3px dashed var(--muted) }
+#tools h4 { font: 700 18px var(--mono); margin: 0 }
+#tools .missing h4 { text-decoration: line-through; color: var(--muted) }
+#tools p { font-size: 14px; line-height: 1.4; margin-top: 4px }
+#tools code { display: block; font-size: 12px; line-height: 1.5; margin-top: 10px; overflow-wrap: anywhere }
+#tools .reply { margin-top: 3px; color: var(--body); font-weight: 700 }
+#tools .error { color: var(--accent) }
+.evidence > div { min-width: 0 }
+.facts { margin: 22px 0 0 }
+.facts div { border-top: 1px solid var(--line); padding: 14px 0 }
+.facts dt { font-weight: 650 }
+.facts dd { margin: 3px 0 0; color: var(--body); font-size: 16px }
+.commands .output { border-top: 1px solid #485268; color: #e2e8fa; font-size: 14px; line-height: 1.6; overflow-x: auto }
+#nix .after { font-size: 15px }
+@media(max-width: 960px) {
+  .bench, #nix .evidence { grid-template-columns: minmax(0, 1fr) }
+}
 @media(max-width: 800px) {
+  #tools { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)) }
   .intro, #run, .graph, .recipes, .scenarios, .evidence { grid-template-columns: 1fr }
   .intro, #run { gap: 20px }
   .pitch p { max-width: 52ch; padding: 0 }
@@ -206,7 +288,25 @@ footer a { flex-shrink: 0; font-weight: 600 }
   .detail h3 { font-size: 16px }
   .detail p { font-size: 15px }
   .detail .eyebrow { font-size: 11px }
-  #examples, #proof, #inputs, #run { padding-top: 30px }
+  #nix, #examples, #proof, #demo, #inputs, #run { padding-top: 30px }
+}
+
+@media(max-width: 620px) {
+  header { flex-wrap: wrap; padding-block: 10px }
+  .settings, .effects { padding: 20px 16px }
+  .terminal { padding: 10px 16px 18px }
+  .result { padding: 12px 16px 20px }
+  .commands .output { font-size: 12px; padding-inline: 14px }
+  .plan { display: block; font-size: 13px }
+  .plan strong { display: inline-block }
+  .plan strong::after { display: none }
+  .plan ul { margin-left: 14px }
+  .plan li { gap: 14px; padding-left: 12px }
+  .plan li:first-child { border-image: none }
+  .plan li::before { width: 12px }
+  .package { padding: 7px 8px; grid-template-columns: 1fr }
+  .package em { grid-row: 3 }
+  .package + .package::before { width: 14px }
 }
 
 @media(max-width: 380px) {
