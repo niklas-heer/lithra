@@ -52,6 +52,10 @@ pub record Module {
     sha256: String,
     binary: String,
     ldflags: String = "",
+    /// Directory containing the main package, relative to the extracted root.
+    directory: String = "",
+    /// Go proxy paths and SHA-256 pins for an offline module mirror.
+    proxy: Map<String, String> = [:],
 }
 
 /// Only regular files named in this mapping enter the guest.

@@ -94,6 +94,42 @@ struct Module {
     sha256: String,
     binary: String,
     ldflags: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    directory: String,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    proxy: std::collections::BTreeMap<String, String>,
+}
+
+impl Module {
+    fn validate(&self) -> Result<(), String> {
+        if !self.directory.is_empty() && !self.directory.split('/').all(valid_name) {
+            return Err(format!("invalid Go command directory {:?}", self.directory));
+        }
+        for (path, hash) in &self.proxy {
+            let Some((module, file)) = path.split_once("/@v/") else {
+                return Err(format!("invalid Go proxy path {path:?}"));
+            };
+            let valid = |part: &str| {
+                !matches!(part, "" | "." | "..")
+                    && part
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || b"-_.!+".contains(&c))
+            };
+            if !module.split('/').all(valid)
+                || !valid(file)
+                || !file.starts_with('v')
+                || !matches!(file.rsplit_once('.'), Some((_, "zip" | "mod")))
+            {
+                return Err(format!("invalid Go proxy path {path:?}"));
+            }
+            validate_pin(&Self::proxy_url(path), hash)?;
+        }
+        Ok(())
+    }
+
+    fn proxy_url(path: &str) -> String {
+        format!("https://proxy.golang.org/{path}")
+    }
 }
 
 impl Build {
@@ -129,6 +165,9 @@ impl Build {
                     .any(|part| matches!(part, "" | "." | "..") || part.contains(char::is_control)))
         {
             return Err("invalid script executable or entry path".into());
+        }
+        if let Self::Go(module) = self {
+            module.validate()?;
         }
         if let Self::Make(spec) = self {
             if spec.files.is_empty() {
@@ -320,6 +359,8 @@ const CATALOG: &[(&str, &str)] = &[
     ("fzf", include_str!("recipes/fzf.mr")),
     ("gawk", include_str!("recipes/gawk.mr")),
     ("git", include_str!("recipes/git.mr")),
+    ("go-bootstrap", include_str!("recipes/go-bootstrap.mr")),
+    ("go-toolchain", include_str!("recipes/go-toolchain.mr")),
     ("gperf", include_str!("recipes/gperf.mr")),
     ("grep", include_str!("recipes/grep.mr")),
     ("gzip", include_str!("recipes/gzip.mr")),

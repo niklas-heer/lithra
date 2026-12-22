@@ -43,7 +43,14 @@ lithra why nodejs
 
 The first task lists the scripts without running them. The second runs Node’s built-in test runner. You manage dependencies in your working directory. When you [package a JavaScript command](docs/packaging.md#package-a-nodejs-command), Lithra can install its locked npm dependencies and compile supported Node-API addons. The exported command carries its own runtime.
 
-For TypeScript, copy [typescript.mr](examples/typescript.mr) to `dev.mr` in an empty directory. These checks use the compiler and formatter from the recipe.
+Lithra builds [TypeScript 7](src/recipes/typescript.mr) from the compiler’s Go source. The standalone `tsc` executable includes its standard library declarations. It needs neither Node.js nor Go to check a project.
+
+```sh
+lithra plan typescript --tree
+lithra run typescript -- --version
+```
+
+For TypeScript with ESLint and Prettier, copy [typescript.mr](examples/typescript.mr) to `dev.mr` in an empty directory. These checks use the compiler and formatter from the recipe.
 
 ```sh
 echo 'const answer: number = 42;' >answer.ts

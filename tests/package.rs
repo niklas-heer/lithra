@@ -812,3 +812,54 @@ fn adding_a_lock_on_update_requires_the_new_tool_dependency() {
     );
     assert_eq!(before, p.read("recipes/tool.mr"));
 }
+
+#[test]
+fn go_proxy_pins_fail_closed_before_compilation() {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    let p = Project::new();
+    archive(
+        &p.path("cmd.tgz"),
+        &[
+            ("go.mod", "module example.org/cmd\n\ngo 1.23\n"),
+            ("main.go", "package main\nfunc main() {}\n"),
+        ],
+    );
+    p.ok(&[
+        "package",
+        "init",
+        "cmd",
+        "--version",
+        "1",
+        "--url",
+        "https://example.org/cmd.tgz",
+        "--archive",
+        "cmd.tgz",
+        "--offline",
+    ]);
+    let path = p.path("recipes/cmd.mr");
+    let original = p.read("recipes/cmd.mr");
+    let pin = format!("sha256-{}", STANDARD.encode(Sha256::digest(b"original")));
+    let key = "example.org/tool/@v/v1.0.0.zip";
+    let recipe = original.replace(
+        "binary:",
+        &format!("proxy: [\"{key}\": \"{pin}\"], directory: \"cmd/tool\", binary:"),
+    );
+    for (from, to, message) in [
+        ("cmd/tool", "../tool", "invalid Go command directory"),
+        (key, "../bad/@v/v1.zip", "invalid Go proxy path"),
+        (key, "a/@v/v1.zip/other.mod", "invalid Go proxy path"),
+        (pin.as_str(), "bad", "expected a SHA-256 hash"),
+    ] {
+        fs::write(&path, recipe.replace(from, to)).unwrap();
+        p.fails(&["plan", "cmd", "--recipes", "recipes"], message);
+    }
+    fs::write(&path, recipe).unwrap();
+    let args = ["package", "test", "cmd", "--offline"];
+    p.fails(
+        &args,
+        &format!("offline: missing source https://proxy.golang.org/{key}"),
+    );
+    let cached = URL_SAFE_NO_PAD.encode(Sha256::digest(&pin));
+    fs::write(p.path(&format!(".lithra/downloads/{cached}")), b"changed").unwrap();
+    p.fails(&args, "SHA-256 mismatch");
+}

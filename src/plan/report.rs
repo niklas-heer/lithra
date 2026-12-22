@@ -345,6 +345,13 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         field(lines, "args", &a.args, &b.args);
         field(lines, "finish", &a.finish, &b.finish);
         field(lines, "files", &a.files, &b.files);
+    } else if let (Build::Go(a), Build::Go(b)) = (&old.build, &new.build) {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "binary", &a.binary, &b.binary);
+        field(lines, "directory", &a.directory, &b.directory);
+        field(lines, "ldflags", &a.ldflags, &b.ldflags);
+        field(lines, "proxy", &a.proxy, &b.proxy);
     } else if let (Build::Cargo(a), Build::Cargo(b)) = (&old.build, &new.build) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
@@ -376,6 +383,9 @@ impl Plan {
                 sources.insert(hash.to_owned());
             }
             sources.extend(package.catalog_hashes()?);
+            if let Build::Go(module) = &package.build {
+                sources.extend(module.proxy.values().cloned());
+            }
         }
         let mut bytes = 0u64;
         let mut unknown = 0usize;

@@ -622,6 +622,8 @@ The [native SDK](../README.md#prepare-the-native-sdk) combines the build machine
 
 The [Go bootstrap](../src/plan/native/prepare/go) runs without networking. GCC builds the Go 1.4 bootstrap from C. Each compiler then builds the next release through Go 1.17.13, 1.20.14 and 1.23.12. The SDK keeps only the last Go tree.
 
+[TypeScript 7](../src/recipes/typescript.mr) needs Go 1.27. The SDK’s Go 1.23.12 builds [Go 1.25.14](../src/recipes/go-bootstrap.mr), which builds [Go 1.27.5](../src/recipes/go-toolchain.mr). Lithra caches both stages as ordinary recipe outputs. Projects that use the SDK’s original compiler keep their existing keys.
+
 The [dependency loader](../src/plan/native/prepare/inputs.py) checks the source archives for bat, fd, ripgrep and fzf against the Morrow recipes. It uses their Cargo.lock checksums and go.sum hashes to prepare local registries. Rerun SDK preparation when these dependencies change.
 
 The static CLI contains the [setup recipes](../src/plan/native/prepare.rs). Lithra fetches missing archives over HTTPS. The saved machine checks the release pins and registry checksums without network access. A full cache can stay read-only. The older [setup script](../scripts/native-sdk) forwards its arguments to `lithra sdk`.

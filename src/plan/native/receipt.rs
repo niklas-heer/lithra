@@ -68,7 +68,7 @@ impl Store {
             if let Some((url, hash)) = pkg.build.archive() {
                 let archive = self.fetch(url, hash)?;
                 fresh.copy_source(&archive, hash)?;
-                self.npm_sources(pkg, &archive, true, Some(&fresh))?;
+                self.dependency_sources(pkg, &archive, true, Some(&fresh))?;
             }
         }
         let mut outputs = fresh.outputs_with_mode(plan, true, &mut mode, false)?;
@@ -142,7 +142,7 @@ impl Store {
                 } else {
                     self.check_source(&pkg.name, hash)?
                 };
-                self.npm_sources(pkg, &archive, build, None)?;
+                self.dependency_sources(pkg, &archive, build, None)?;
             }
         }
         let sdk_id = sdk_mode.id().map(str::to_owned);
@@ -232,7 +232,7 @@ impl Receipt {
                 if let Some(target) = &fresh {
                     target.copy_source(&archive, hash)?;
                 }
-                store.npm_sources(pkg, &archive, false, fresh.as_ref())?;
+                store.dependency_sources(pkg, &archive, false, fresh.as_ref())?;
             }
         }
         let mut realized = fresh.as_ref().unwrap_or(store).outputs_with_mode(
@@ -300,27 +300,35 @@ impl Store {
         }))
     }
 
-    fn npm_sources(
+    fn dependency_sources(
         &self,
         pkg: &super::Package,
         archive: &Path,
         fetch: bool,
         target: Option<&Self>,
     ) -> io::Result<()> {
-        if pkg.uses_npm() {
+        let check = |name: &str, url: &str, hash: &str| -> io::Result<()> {
+            let path = if fetch {
+                self.fetch(url, hash)?
+            } else {
+                self.check_source(name, hash)?
+            };
+            if let Some(fresh) = target {
+                fresh.copy_source(&path, hash)?;
+            }
+            Ok(())
+        };
+        if let Build::Go(module) = &pkg.build {
+            for (path, hash) in &module.proxy {
+                check(path, &crate::plan::Module::proxy_url(path), hash)?;
+            }
+        } else if pkg.uses_npm() {
             let pins = match pkg.catalog_lock().map_err(Error::other)? {
                 Some(lock) => super::npm::parse(lock)?,
                 None => super::npm::from_archive(archive)?,
             };
             for pin in pins {
-                let path = if fetch {
-                    self.fetch(&pin.url, &pin.hash)?
-                } else {
-                    self.check_source(&pin.name, &pin.hash)?
-                };
-                if let Some(fresh) = target {
-                    fresh.copy_source(&path, &pin.hash)?;
-                }
+                check(&pin.name, &pin.url, &pin.hash)?;
             }
         }
         Ok(())

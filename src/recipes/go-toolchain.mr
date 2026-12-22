@@ -1,0 +1,23 @@
+import lithra
+
+/// Build Go 1.27.5 from source for use inside the native SDK.
+pub pure fn package() -> lithra.Package {
+    let version = "1.27.5"
+    let source = lithra.Makefile(
+        url: f"https://dl.google.com/go/go{version}.src.tar.gz",
+        sha256: "sha256-cri6xmlmaxpycG8HA7q/iTbzFhg6/UzcR5rbKlmzR3k=",
+        args: [
+            "--eval=all: ; cd src && GOROOT_BOOTSTRAP=/inputs/0/lib/go CGO_ENABLED=0 GOTOOLCHAIN=local GOMAXPROCS=6 bash make.bash",
+            "all",
+        ],
+        files: [
+            "lib/go/bin": "bin",
+            "lib/go/lib": "lib",
+            "lib/go/pkg": "pkg",
+            "lib/go/src": "src",
+            "lib/go/VERSION": "VERSION",
+            "lib/go/go.env": "go.env",
+        ],
+    )
+    lithra.Package(name: "go-toolchain", version, dependencies: ["go-bootstrap"], build: lithra.Build::Make(source))
+}

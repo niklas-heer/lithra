@@ -94,7 +94,17 @@ The generated recipe expects an executable named `tree` at the source root. Pass
 
 The optional `prepare` list runs one program with its arguments in the extracted source tree. The [Node.js recipe](../src/recipes/nodejs.mr) uses it to select the static runtime’s built-in name services. A nonempty `configure` list runs `./configure` after preparation and before make. The optional `finish` list runs one program with its arguments after make and before copying outputs. These steps execute code. Review the recipe and source before testing. The [Python recipe](../src/recipes/python3.mr) uses its freshly built interpreter to pack the standard library.
 
-With the native SDK, builds have no network access. Cargo and Go projects can only use dependencies that the SDK already includes. For other projects, use `LITHRA_HOST_TOOLS=1`.
+### Build a nested Go command
+
+The SDK builds without network access. Cargo uses the SDK’s vendored crates. Go uses its local module mirror by default. A [Go recipe](../src/recipes/typescript.mr) can also declare its own inputs.
+
+- Set `directory` to the directory containing the main package, such as `tsc/cmd/tsc`. Lithra runs `go -C` there and disables workspace discovery.
+- Set `proxy` to a map of paths under `https://proxy.golang.org/` and their SHA-256 pins. Include the `.mod` and `.zip` files for each imported module version. A nonempty map replaces the SDK mirror for this build. Go checks the modules against the release’s `go.sum`.
+- Add `go-toolchain` as a dependency to compile with Go 1.27.5 inside the SDK. With a custom recipe directory, copy [go-toolchain.mr](../src/recipes/go-toolchain.mr) and [go-bootstrap.mr](../src/recipes/go-bootstrap.mr) alongside the recipe.
+
+For a monorepo with a nested `go.mod`, write the recipe directly. Automatic detection still looks for a top-level module.
+
+### Combine tools
 
 To install several tools together, create a toolkit:
 

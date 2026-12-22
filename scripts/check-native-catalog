@@ -15,7 +15,7 @@ env -i PATH=/missing "$cli" isolate --uid 1000 --gid 1000 --proc /proc --dev /de
     --ro-bind "$work" /project --chdir /project --setenv LITHRA_SDK /sdk --setenv PATH /missing \
     -- /lithra dev --store /store --offline -- bash --noprofile --norc -ec '
         bash --noprofile --norc /project/check-native-projects
-        exec /lithra isolate --proc /proc --dev /dev --tmpfs /tmp \
+        exec /lithra isolate --uid 1000 --gid 1000 --proc /proc --dev /dev --tmpfs /tmp \
             --ro-bind "$LITHRA_ROOT" /tools --ro-bind /lithra /lithra \
             --setenv PATH /tools/bin --setenv HOME /tmp --chdir /tmp -- /tools/bin/bash --noprofile --norc -es
     ' <<'CHECK'
@@ -31,13 +31,22 @@ test "$(node -e 'console.log(6 * 7)')" = 42
 test "$(node -p 'new Intl.NumberFormat("de-DE").format(12345)')" = 12.345
 test "$(node -e 'console.log(require("node:crypto").getHashes().includes("sha256"))')" = true
 # The CLI packages share the public runtime inside this toolkit.
-for tool in tsc prettier eslint pman sqlite-studio npm; do
+for tool in prettier eslint pman sqlite-studio npm; do
     test "/tools/lib/lithra-apps/$tool/bin/node" -ef /tools/bin/node
 done
 echo 'const answer:number=42; console.log(answer)' >answer.ts
 prettier --write answer.ts
 prettier --check answer.ts
-tsc --ignoreConfig --skipLibCheck --target es2022 answer.ts
+# Only mount the compiler and the source. Its standard library is embedded.
+test ! -e /tools/lib/lithra-apps/tsc
+test ! -e /tools/lib/go
+test "$(tsc --version)" = "Version 7.1.2"
+echo 'const count: number = "42";' >invalid.ts
+if tsc --ignoreConfig --noEmit invalid.ts >type.log; then exit 1; fi
+grep -F TS2322 type.log
+/lithra isolate --proc /proc --dev /dev --tmpfs /tmp \
+    --ro-bind /tools/bin/tsc /tsc --bind /tmp /project --chdir /project \
+    --clearenv --setenv PATH /missing -- /tsc --ignoreConfig --target es2022 answer.ts
 test "$(node answer.js)" = 42
 echo 'module.exports = [{ rules: { "no-debugger": "error" } }]' >eslint.config.cjs
 eslint answer.js

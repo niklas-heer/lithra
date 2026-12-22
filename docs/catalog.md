@@ -34,7 +34,18 @@ lithra dev --task lint -- answer.js
 
 The example checks TypeScript with `tsc` and lints the generated JavaScript. For an existing project with a `tsconfig.json`, run `lithra dev --task typecheck` without a filename. Install any project-specific ESLint plugins and TypeScript declarations in your project. The formatter checks files without editing them. Run `lithra dev -- prettier --write answer.ts` to apply changes.
 
-Lithra pins the JavaScript compiler from TypeScript 6.0.3. TypeScript 7 uses a platform-specific binary. Standalone exports include Node.js. Combined toolkits share one copy when the runtime bytes and permissions match.
+The [TypeScript 7 recipe](../src/recipes/typescript.mr) builds `tsc` from source for x86-64 Linux. Select just `typescript` to check a project without Node.js. The compiler embeds its declaration files. Running the JavaScript it emits still requires a JavaScript runtime. The recipe provides the compiler CLI only. Projects that import the npm package need their own dependency.
+
+With the [native SDK](../README.md#prepare-the-native-sdk), build and export the compiler as follows. The first source build can take several minutes because it also builds two Go compilers.
+
+```sh
+lithra build typescript
+lithra export typescript --offline -o tsc.tar.gz
+```
+
+The export includes the compiler, its plan and license notices. Both Go stages stay in the build store. To force a fresh build of all three stages, run `lithra build typescript --from-source`. Add `--offline` if you already have all 17 source inputs.
+
+ESLint, Prettier and the SQLite tools still use Node.js. Combined toolkits share a copy when the runtime bytes and permissions match.
 
 ## Keep project notes in SQLite
 

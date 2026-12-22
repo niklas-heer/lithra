@@ -1,13 +1,31 @@
 import lithra
 
-/// Check types and compile TypeScript with tsc.
+/// Check types and compile TypeScript with the standalone tsc compiler.
 pub pure fn package() -> lithra.Package {
-    let version = "6.0.3"
-    let source = lithra.Script(
-        url: f"https://registry.npmjs.org/typescript/-/typescript-{version}.tgz",
-        sha256: "sha256-M80O4b6qjJ6dFanag2xi3epMNKQtfC00nbyA2UFl0io=",
+    let version = "7.1.2"
+    let source = lithra.Module(
+        url: f"https://codeload.github.com/microsoft/TypeScript/tar.gz/refs/tags/v{version}",
+        sha256: "sha256-1rKQPpulAUSj1VgL3J1Z6A8KBTRXT0r+6UCIV0tyf8o=",
         binary: "tsc",
-        entry: "bin/tsc",
+        directory: "tsc/cmd/tsc",
+        ldflags: "-s -w",
+        // Production imports on Linux. Go also checks these against tsc/go.sum.
+        proxy: [
+            "github.com/klauspost/cpuid/v2/@v/v2.2.10.mod": "sha256-/2HUfyVPIzO/RKj/QYei8ulzaTgHwQAlAzuzcUNXcjc=",
+            "github.com/klauspost/cpuid/v2/@v/v2.2.10.zip": "sha256-24lmX6Is70d9xVG3LUlwfFFrdJwX7RVL9n64CB7gjf8=",
+            "github.com/mackerelio/go-osstat/@v/v0.2.8.mod": "sha256-ciT0+QzjBtonrwyWWKRrllR3+tgEs77dtBtK6vPGrrM=",
+            "github.com/mackerelio/go-osstat/@v/v0.2.8.zip": "sha256-w9kH3UDuSfKpLvQE+w0QofN7Kwec73ORI3e55c9+rUQ=",
+            "github.com/zeebo/xxh3/@v/v1.1.0.mod": "sha256-wP+1SoQucUPwecMh50IG1l81yznhnSoJls/vkU4ow/Q=",
+            "github.com/zeebo/xxh3/@v/v1.1.0.zip": "sha256-DNNmV5AjF/gfPTGyF+uspvmN+2ZfGvYR0dsJBKaJvNE=",
+            "golang.org/x/sync/@v/v0.25.0.mod": "sha256-/r9P7V3BLA3iRSj3Blvwccx0okJAcBlKryRhe5EGbNo=",
+            "golang.org/x/sync/@v/v0.25.0.zip": "sha256-wn2hfX4hfewML4xxXlziuSgV+nb8CNoTxBpz3Wpn3+A=",
+            "golang.org/x/sys/@v/v0.50.0.mod": "sha256-lSL0yYBtHCZYbqgPpWKSkpvSlYZecZgZJ/UplsaxyDE=",
+            "golang.org/x/sys/@v/v0.50.0.zip": "sha256-sRXooUSnydHfP/uK8gsoPhYoRLW2JKl+40KVXMppueY=",
+            "golang.org/x/term/@v/v0.48.0.mod": "sha256-MY8k5LQfCCWH1ETmsgU72ewqYUn5sZdywyVtA3Ej2m4=",
+            "golang.org/x/term/@v/v0.48.0.zip": "sha256-P23+G2AxAF1VatVAJ8GRY2KZqkSW/WMdGx3NI62ovsc=",
+            "golang.org/x/text/@v/v0.44.0.mod": "sha256-PKbS3OJ0UD2aR0pjRIsK+shYvhysjm6l39sdDDi7ZNo=",
+            "golang.org/x/text/@v/v0.44.0.zip": "sha256-5Rxgp9EhpJMEixY4AjmDzhg71dcN8dtJVCPOFBVmMgI=",
+        ],
     )
-    lithra.Package(name: "typescript", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+    lithra.Package(name: "typescript", version, dependencies: ["go-toolchain"], build: lithra.Build::Go(source))
 }

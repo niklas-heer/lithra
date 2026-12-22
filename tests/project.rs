@@ -190,3 +190,39 @@ fn eslint_plan_counts_registry_inputs_and_validates_the_catalog_lock() {
     }
     assert!(!dir.join(".lithra").exists());
 }
+
+#[test]
+fn typescript_uses_source_built_go_and_no_node_runtime() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(
+        dir.join("dev.mr"),
+        "import lithra\npub pure fn dev() -> lithra.Dev { lithra.Dev(packages: [\"typescript\"]) }",
+    )
+    .unwrap();
+    let plan = ok(dir, &["plan", "typescript"]);
+    let plan: serde_json::Value = serde_json::from_str(&plan).unwrap();
+    let packages = plan["packages"].as_array().unwrap();
+    assert_eq!(
+        packages
+            .iter()
+            .map(|p| p["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["go-bootstrap", "go-toolchain", "typescript"]
+    );
+    let compiler = packages.last().unwrap();
+    assert!(compiler["version"].as_str().unwrap().starts_with("7."));
+    let module = &compiler["build"]["Go"];
+    assert_eq!(module["binary"], "tsc");
+    assert_eq!(module["directory"], "tsc/cmd/tsc");
+    let pins = module["proxy"].as_object().unwrap();
+    assert!(!pins.is_empty());
+    for name in pins.keys() {
+        let (stem, ext) = name.rsplit_once('.').unwrap();
+        let other = if ext == "zip" { "mod" } else { "zip" };
+        assert!(pins.contains_key(&format!("{stem}.{other}")));
+    }
+    let count = packages.len().checked_add(pins.len()).unwrap();
+    assert!(ok(dir, &["plan"]).contains(&format!("0/{count} present locally")));
+    assert!(!dir.join(".lithra").exists());
+}

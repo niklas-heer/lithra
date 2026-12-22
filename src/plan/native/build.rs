@@ -153,34 +153,7 @@ impl Store {
             Build::Python(s) => builder.script(s, guest, out, "python3")?,
             Build::Make(s) => builder.make_files(s, out)?,
             Build::Cargo(s) => builder.cargo(s, guest, out, self.offline)?,
-            Build::Go(s) => {
-                fs::create_dir_all(out.join("bin"))?;
-                let mut go = Command::new("go");
-                go.args([
-                    "build",
-                    "-mod=readonly",
-                    "-trimpath",
-                    "-buildvcs=false",
-                    "-ldflags",
-                    &s.ldflags,
-                    "-o",
-                ])
-                .arg(
-                    guest
-                        .join(out.strip_prefix(work).map_err(Error::other)?)
-                        .join("bin")
-                        .join(&s.binary),
-                )
-                .arg(".")
-                .env("CGO_ENABLED", "0")
-                .env("GOWORK", "off")
-                .env("GOTMPDIR", guest)
-                .env("GOTOOLCHAIN", "local");
-                if self.offline && sdk.is_none() {
-                    go.env("GOPROXY", "off");
-                }
-                builder.run(&mut go)?;
-            }
+            Build::Go(s) => builder.go(self, miss, s, guest, out)?,
             Build::Toolkit | Build::Linux(_) | Build::Forge(_) => {
                 return Err(Error::other("unexpected toolkit archive"));
             }
@@ -250,6 +223,79 @@ impl<'a> Builder<'a> {
             pkg_config: paths("lib/pkgconfig")?,
             prefixes: paths("")?,
         })
+    }
+
+    fn go(
+        &mut self,
+        store: &Store,
+        miss: &super::WaveMiss<'_>,
+        spec: &crate::plan::Module,
+        guest: &Path,
+        out: &Path,
+    ) -> io::Result<()> {
+        fs::create_dir_all(out.join("bin"))?;
+        let mut go = if let Some(index) = miss
+            .pkg
+            .dependencies
+            .iter()
+            .position(|name| name == "go-toolchain")
+        {
+            if self.sdk.is_none() {
+                return Err(Error::other(
+                    "building with go-toolchain requires the native SDK",
+                ));
+            }
+            let root = format!("/inputs/{index}/lib/go");
+            let mut cmd = Command::new(format!("{root}/bin/go"));
+            cmd.env("GOROOT", root);
+            cmd
+        } else {
+            Command::new("go")
+        };
+        if !spec.directory.is_empty() {
+            go.arg("-C").arg(&spec.directory);
+        }
+        if !spec.proxy.is_empty() {
+            for (name, hash) in &spec.proxy {
+                let input = store.fetch(&crate::plan::Module::proxy_url(name), hash)?;
+                let dest = self.work.join("proxy").join(name);
+                fs::create_dir_all(super::parent(&dest))?;
+                fs::copy(input, &dest)?;
+                let version = dest
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                    .ok_or_else(|| Error::other("missing Go module version"))?;
+                fs::write(
+                    dest.with_extension("info"),
+                    serde_json::json!({"Version": version}).to_string(),
+                )?;
+            }
+            go.env("GOPROXY", format!("file://{}/proxy", guest.display()))
+                .env("GOSUMDB", "off");
+        } else if store.offline && self.sdk.is_none() {
+            go.env("GOPROXY", "off");
+        }
+        go.args([
+            "build",
+            "-mod=readonly",
+            "-trimpath",
+            "-buildvcs=false",
+            "-ldflags",
+            &spec.ldflags,
+            "-o",
+        ])
+        .arg(
+            guest
+                .join(out.strip_prefix(self.work).map_err(Error::other)?)
+                .join("bin")
+                .join(&spec.binary),
+        )
+        .arg(".")
+        .env("CGO_ENABLED", "0")
+        .env("GOWORK", "off")
+        .env("GOTMPDIR", guest)
+        .env("GOTOOLCHAIN", "local");
+        self.run(&mut go)
     }
 
     fn cargo(

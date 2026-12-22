@@ -571,6 +571,12 @@ fn describe_initial_options(build: &BuildView) -> Vec<String> {
         }
         BuildView::Go(src) => {
             out.push(format!("binary: {}", src.binary));
+            if !src.directory.is_empty() {
+                out.push(format!("directory: {}", src.directory));
+            }
+            if !src.proxy.is_empty() {
+                out.push(format!("Go proxy: {} files", src.proxy.len()));
+            }
             if !src.ldflags.is_empty() {
                 out.push(format!("ldflags: {:?}", src.ldflags));
             }
@@ -660,20 +666,7 @@ fn diff_build(before: &BuildView, after: &BuildView) -> (Vec<String>, Vec<String
                 options.push(format!("features: {:?} -> {:?}", a.features, b.features));
             }
         }
-        (BuildView::Go(a), BuildView::Go(b)) => {
-            if a.url != b.url {
-                sources.push(format!("url: {} -> {}", a.url, b.url));
-            }
-            if a.sha256 != b.sha256 {
-                sources.push(format!("sha256: {} -> {}", a.sha256, b.sha256));
-            }
-            if a.binary != b.binary {
-                options.push(format!("binary: {} -> {}", a.binary, b.binary));
-            }
-            if a.ldflags != b.ldflags {
-                options.push(format!("ldflags: {:?} -> {:?}", a.ldflags, b.ldflags));
-            }
-        }
+        (BuildView::Go(a), BuildView::Go(b)) => diff_go(a, b, &mut options, &mut sources),
         (BuildView::Toolkit, BuildView::Toolkit) => {}
         _ => {
             options.push(format!("build: {} -> {}", before.kind(), after.kind()));
@@ -868,4 +861,37 @@ fn write_package_diff(pkg: &PackageDiff, out: &mut impl Write) -> Result<(), Str
         }
     }
     Ok(())
+}
+
+fn diff_go(
+    a: &super::model::ModuleView,
+    b: &super::model::ModuleView,
+    options: &mut Vec<String>,
+    sources: &mut Vec<String>,
+) {
+    if a.url != b.url {
+        sources.push(format!("url: {} -> {}", a.url, b.url));
+    }
+    if a.sha256 != b.sha256 {
+        sources.push(format!("sha256: {} -> {}", a.sha256, b.sha256));
+    }
+    for (path, hash) in &a.proxy {
+        match b.proxy.get(path) {
+            None => sources.push(format!("Go proxy: removed {path}")),
+            Some(new) if new != hash => sources.push(format!("Go proxy: {path} {hash} -> {new}")),
+            Some(_) => {}
+        }
+    }
+    for path in b.proxy.keys().filter(|path| !a.proxy.contains_key(*path)) {
+        sources.push(format!("Go proxy: added {path}"));
+    }
+    if a.binary != b.binary {
+        options.push(format!("binary: {} -> {}", a.binary, b.binary));
+    }
+    if a.directory != b.directory {
+        options.push(format!("directory: {} -> {}", a.directory, b.directory));
+    }
+    if a.ldflags != b.ldflags {
+        options.push(format!("ldflags: {:?} -> {:?}", a.ldflags, b.ldflags));
+    }
 }
