@@ -247,6 +247,27 @@ const CATALOG: &[(&str, &str)] = &[
     ("toolbox", include_str!("recipes/toolbox.mr")),
 ];
 
+// Package names are ASCII. Recognize insertions, substitutions and adjacent swaps.
+fn single_edit(left: &str, right: &str) -> bool {
+    if left.len().abs_diff(right.len()) > 1 {
+        return false;
+    }
+    let skip = left
+        .bytes()
+        .zip(right.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    match (left.as_bytes().get(skip..), right.as_bytes().get(skip..)) {
+        (Some([a, b, rest @ ..]), Some([c, d, tail @ ..])) if a == d && b == c && rest == tail => {
+            true
+        }
+        (Some([_, rest @ ..]), Some([_, tail @ ..])) if rest == tail => true,
+        (Some([_, rest @ ..]), Some(tail)) if rest == tail => true,
+        (Some(rest), Some([_, tail @ ..])) if rest == tail => true,
+        _ => false,
+    }
+}
+
 fn source(name: &str, recipes: Option<&Path>) -> Result<String, String> {
     if let Some(dir) = recipes {
         let file = dir.join(format!("{name}.mr"));
@@ -256,7 +277,21 @@ fn source(name: &str, recipes: Option<&Path>) -> Result<String, String> {
         .iter()
         .find(|(key, _)| *key == name)
         .map(|(_, text)| (*text).to_owned())
-        .ok_or_else(|| format!("unknown package {name:?} (try lithra list)"))
+        .ok_or_else(|| {
+            let hint =
+                if let Some((key, _)) = CATALOG.iter().find(|(key, _)| single_edit(name, key)) {
+                    format!("did you mean `{key}`?")
+                } else if let Some(key) = os::suggest(name) {
+                    if CATALOG.iter().any(|(native, _)| *native == key) {
+                        format!("did you mean `{key}`?")
+                    } else {
+                        format!("`{key}` is available for system.mr. Try lithra os search {key}")
+                    }
+                } else {
+                    "try lithra list".into()
+                };
+            format!("unknown package {name:?} ({hint})")
+        })
 }
 
 fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result<Package, String> {
@@ -335,7 +370,7 @@ fn eval_modules(
 
 pub mod capsule;
 mod report;
-pub use report::catalog;
+pub use report::{catalog, search};
 
 impl Package {
     fn validate(&self) -> Result<(), String> {
@@ -364,4 +399,5 @@ pub use native::{Receipt, Store};
 mod forge;
 use forge::Forge;
 mod system;
+pub use native::cache;
 use system::Linux;

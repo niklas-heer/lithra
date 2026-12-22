@@ -567,3 +567,29 @@ fn sdk_preparation_checks_arguments_and_preserves_destinations() {
     p.fails(&build, "destination already exists").unwrap();
     assert!(p.path("out").is_symlink());
 }
+
+#[test]
+fn from_source_bypasses_existing_outputs_without_switching() {
+    let p = Project::new().unwrap();
+    p.ok(INSTALL).unwrap();
+    let active = fs::canonicalize(p.path("result")).unwrap();
+    let mut previous = active.clone();
+    for _ in 0..2 {
+        let run = p
+            .ok(&[
+                "build",
+                "kit",
+                "--offline",
+                "--recipes",
+                ".",
+                "--from-source",
+            ])
+            .unwrap();
+        let out = PathBuf::from(String::from_utf8(run.stdout).unwrap().trim());
+        assert_ne!(out, previous);
+        assert!(out.join("bin/demo").is_file());
+        assert!(String::from_utf8_lossy(&run.stderr).contains("build  archive"));
+        assert_eq!(fs::canonicalize(p.path("result")).unwrap(), active);
+        previous = out;
+    }
+}

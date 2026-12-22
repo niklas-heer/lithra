@@ -1,7 +1,7 @@
 //! Portable native build records. A receipt is evidence, never authority to run code.
 use super::{
-    ARCH, BTreeMap, Build, Error, ID, OS, Path, PathBuf, Plan, Sdk, Sha256, Store, checksum,
-    file_hash, fs, io,
+    ARCH, BTreeMap, Build, Error, ID, OS, Path, PathBuf, Plan, Sdk, SdkMode, Sha256, Store,
+    checksum, file_hash, fs, io,
 };
 use crate::Dev;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -49,35 +49,122 @@ fn tree_hash(path: &Path, digest: String) -> io::Result<String> {
 }
 
 impl Store {
+    /// Rebuild every native package in a new store with no binary substitutes.
+    /// Keep successful builds at their original paths for packages with absolute prefixes.
+    ///
+    /// # Errors
+    /// Requires a local toolchain and verified source archives for all packages.
+    pub fn realize_from_source(&self, plan: &Plan) -> io::Result<PathBuf> {
+        plan.native_only()?;
+        let mut mode = Sdk::open(&self.root)?.map_or(SdkMode::HostTools, SdkMode::Local);
+        if let Some(sdk) = mode.local() {
+            sdk.verify()?;
+        }
+        let dir = tempfile::Builder::new()
+            .prefix("from-source-")
+            .tempdir_in(&self.root)?;
+        let fresh = Self::open(dir.path(), true)?;
+        for pkg in &plan.packages {
+            if let Some((url, hash)) = pkg.build.archive() {
+                fresh.copy_source(&self.fetch(url, hash)?, hash)?;
+            }
+        }
+        let mut outputs = fresh.outputs_with_mode(plan, true, &mut mode, false)?;
+        let (root, _) = outputs
+            .remove(plan.root.as_str())
+            .ok_or_else(|| Error::other("missing root output"))?;
+        let _ = dir.keep();
+        Ok(root)
+    }
+
+    fn copy_source(&self, source: &Path, hash: &str) -> io::Result<()> {
+        fs::copy(
+            source,
+            self.root
+                .join("downloads")
+                .join(ID.encode(Sha256::digest(hash))),
+        )?;
+        Ok(())
+    }
+
     /// Build or verify a native plan and record the complete dependency graph.
     ///
     /// # Errors
     /// Requires every pinned source archive and verified package output.
     pub fn receipt(&self, plan: Plan, development: Option<Dev>) -> io::Result<Receipt> {
-        plan.native_only()?;
-        let sdk = Sdk::open(&self.root)?;
-        if let Some(tools) = &sdk {
-            tools.verify()?;
+        self.record_receipt(plan, development, true)
+            .map(|(receipt, _)| receipt)
+    }
+
+    /// Export the same verified root used to produce the receipt under the store lock.
+    ///
+    /// # Errors
+    /// Requires verified sources and outputs, and a new destination outside the store.
+    pub fn export_with_receipt(&self, plan: Plan, dev: Dev, file: &Path) -> io::Result<Receipt> {
+        self.check_destination(file)?;
+        let (receipt, root) = self.record_receipt(plan, Some(dev), true)?;
+        self.write_verified_archive(&receipt.plan, file, None, &root)?;
+        Ok(receipt)
+    }
+
+    /// Verify a local project without invoking a builder or fetching missing inputs.
+    ///
+    /// # Errors
+    /// Requires an offline store. A missing input returns `NotFound`.
+    pub fn cached_receipt(&self, plan: Plan, development: Dev) -> io::Result<Receipt> {
+        if !self.offline {
+            return Err(Error::other("cached receipts require an offline store"));
         }
+        self.record_receipt(plan, Some(development), false)
+            .map(|(receipt, _)| receipt)
+    }
+
+    fn record_receipt(
+        &self,
+        plan: Plan,
+        development: Option<Dev>,
+        build: bool,
+    ) -> io::Result<(Receipt, PathBuf)> {
+        plan.native_only()?;
+        let mut sdk_mode = match Sdk::open(&self.root)? {
+            Some(tools) => {
+                tools.verify()?;
+                SdkMode::Local(tools)
+            }
+            None => SdkMode::HostTools,
+        };
         for pkg in &plan.packages {
             if let Some((url, hash)) = pkg.build.archive() {
-                self.fetch(url, hash)?;
+                if build {
+                    self.fetch(url, hash)?;
+                } else {
+                    self.check_source(&pkg.name, hash)?;
+                }
             }
         }
-        let outputs = self
-            .outputs(&plan, true, sdk.as_ref())?
+        let sdk_id = sdk_mode.id().map(str::to_owned);
+        let realized = self.outputs_with_mode(&plan, build, &mut sdk_mode, false)?;
+        let root = realized
+            .get(plan.root.as_str())
+            .ok_or_else(|| Error::other("missing root output"))?
+            .0
+            .clone();
+        let outputs = realized
             .into_iter()
             .map(|(name, (path, digest))| Ok((name.to_owned(), tree_hash(&path, digest)?)))
             .collect::<io::Result<_>>()?;
-        Ok(Receipt {
-            format: 1,
-            os: OS.into(),
-            arch: ARCH.into(),
-            sdk: sdk.as_ref().map(|tools| tools.id().to_owned()),
-            plan,
-            development,
-            outputs,
-        })
+        Ok((
+            Receipt {
+                format: 1,
+                os: OS.into(),
+                arch: ARCH.into(),
+                sdk: sdk_id,
+                plan,
+                development,
+                outputs,
+            },
+            root,
+        ))
     }
 }
 
@@ -109,11 +196,15 @@ impl Receipt {
             return Err(Error::other("unsupported receipt format or platform"));
         }
         self.plan.native_only()?;
-        let sdk = Sdk::open(&store.root)?;
-        if sdk.as_ref().map(Sdk::id) != self.sdk.as_deref() {
+        let mut sdk_mode = if verify_sdk || rebuild {
+            Sdk::open(&store.root)?.map_or(SdkMode::HostTools, SdkMode::Local)
+        } else {
+            SdkMode::resolve(store)?
+        };
+        if sdk_mode.id() != self.sdk.as_deref() {
             return Err(Error::other("native SDK differs from receipt"));
         }
-        if verify_sdk && let Some(tools) = &sdk {
+        if verify_sdk && let Some(tools) = sdk_mode.local() {
             tools.verify()?;
         }
         if self.outputs.len() != self.plan.packages.len() {
@@ -136,21 +227,16 @@ impl Receipt {
             if let Some((_, hash)) = pkg.build.archive() {
                 let archive = store.check_source(&pkg.name, hash)?;
                 if let Some(target) = &fresh {
-                    fs::copy(
-                        &archive,
-                        target
-                            .root
-                            .join("downloads")
-                            .join(ID.encode(Sha256::digest(hash))),
-                    )?;
+                    target.copy_source(&archive, hash)?;
                 }
             }
         }
-        let mut realized =
-            fresh
-                .as_ref()
-                .unwrap_or(store)
-                .outputs(&self.plan, rebuild, sdk.as_ref())?;
+        let mut realized = fresh.as_ref().unwrap_or(store).outputs_with_mode(
+            &self.plan,
+            rebuild,
+            &mut sdk_mode,
+            false,
+        )?;
         let mut root = None;
         for pkg in &self.plan.packages {
             let name = &pkg.name;
@@ -214,7 +300,7 @@ impl Store {
         let key = ID.encode(Sha256::digest(hash));
         let archive = self.root.join("downloads").join(key);
         let actual =
-            file_hash(&archive).map_err(|e| Error::other(format!("{name} source: {e}")))?;
+            file_hash(&archive).map_err(|e| Error::new(e.kind(), format!("{name} source: {e}")))?;
         if format!("sha256-{}", STANDARD.encode(actual)) != hash {
             return Err(Error::other(format!("{name} source hash mismatch")));
         }

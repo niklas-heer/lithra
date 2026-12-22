@@ -29,6 +29,37 @@ pub fn catalog() -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// Find native and guest packages by name, alias or description.
+///
+/// # Errors
+/// Returns an error if a matching recipe or the embedded catalog is invalid.
+pub fn search(term: &str) -> Result<String, String> {
+    let term = term.to_lowercase();
+    let guests = super::os::search(&term).map_err(|e| e.to_string())?;
+    let mut lines = Vec::new();
+    for (name, _) in CATALOG {
+        if *name == "forge" || *name == "system" {
+            continue;
+        }
+        if name.contains(&term) || guests.iter().any(|p| p.name == *name) {
+            let recipe = evaluate(name, None, None)?;
+            lines.push(format!("dev.mr     {}", recipe.label()));
+        }
+    }
+    for pkg in guests {
+        lines.push(format!(
+            "system.mr  {} {}  {}",
+            pkg.name, pkg.version, pkg.summary
+        ));
+    }
+    if lines.is_empty() {
+        return Ok(format!(
+            "No packages match {term:?}. Try lithra list or lithra package init --help."
+        ));
+    }
+    Ok(lines.join("\n"))
+}
+
 impl Plan {
     fn find(&self, name: &str) -> Option<&Package> {
         self.packages.iter().find(|p| p.name == name)
@@ -94,17 +125,93 @@ impl Plan {
     /// Compare recipe outputs by name. A changed input can cause its consumers to rebuild.
     #[must_use]
     pub fn diff(&self, after: &Self) -> String {
+        self.compare_plans(after).0
+    }
+
+    /// Show changed inputs and the number of consumers that may need rebuilding.
+    ///
+    /// # Errors
+    /// Both plans must be valid and refer to the same root.
+    pub fn impact(&self, after: &Self) -> Result<String, String> {
+        self.validate()
+            .and_then(|()| after.validate())
+            .map_err(|e| e.to_string())?;
+        if self.root != after.root {
+            return Err(format!("cannot compare {} with {}", self.root, after.root));
+        }
+        let (detail, affected, added, removed) = self.compare_plans(after);
+        let unchanged = after.packages.len().saturating_sub(affected);
+        let rebuild = affected.saturating_sub(added);
+        Ok(format!(
+            "{added} added, {removed} removed, {rebuild} may rebuild, {unchanged} unchanged\n{detail}"
+        ))
+    }
+
+    /// One shortest dependency path, without expanding shared subgraphs repeatedly.
+    ///
+    /// # Errors
+    /// Rejects requests for packages outside the selected graph.
+    pub fn why(&self, target: &str) -> Result<String, String> {
+        use std::collections::{BTreeMap, VecDeque};
+        let root = self.root.as_str();
+        let mut parent = BTreeMap::from([(root, None)]);
+        let mut queue = VecDeque::from([root]);
+        while let Some(name) = queue.pop_front() {
+            if name == target {
+                let mut path = vec![name];
+                let mut current = name;
+                while let Some(Some(prev)) = parent.get(current).copied() {
+                    path.push(prev);
+                    current = prev;
+                }
+                path.reverse();
+                return Ok(path.join(" -> "));
+            }
+            if let Some(pkg) = self.find(name) {
+                for dep in &pkg.dependencies {
+                    if !parent.contains_key(dep.as_str()) {
+                        parent.insert(dep, Some(name));
+                        queue.push_back(dep);
+                    }
+                }
+            }
+        }
+        Err(format!("{target} is not in the plan for {root}"))
+    }
+
+    /// Find a single executable for the shorthand run command.
+    ///
+    /// # Errors
+    /// Multi-program recipes need an explicit command.
+    pub fn executable(&self) -> Result<&str, String> {
+        match self.find(&self.root).map(|p| &p.build) {
+            Some(Build::Cargo(c)) => Ok(&c.binary),
+            Some(Build::Go(m)) => Ok(&m.binary),
+            Some(Build::Configure(_)) => Ok(&self.root),
+            _ => Err(format!(
+                "choose a command: lithra run {} -- PROGRAM",
+                self.root
+            )),
+        }
+    }
+
+    fn compare_plans(&self, after: &Self) -> (String, usize, usize, usize) {
         let mut lines = Vec::new();
         for old in &self.packages {
             if after.find(&old.name).is_none() {
                 lines.push(format!("- {}", old.label()));
             }
         }
+        let removed = lines.len();
+        let mut added = 0usize;
         // Dependency order lets us propagate an edit to consumers in a single pass.
         let mut affected = BTreeSet::new();
         for new in &after.packages {
             match self.find(&new.name) {
-                None => lines.push(format!("+ {}", new.label())),
+                None => {
+                    added = added.saturating_add(1);
+                    lines.push(format!("+ {}", new.label()));
+                }
                 Some(old) if old != new => {
                     lines.push(format!("~ {}", new.name));
                     changes(old, new, &mut lines);
@@ -125,9 +232,9 @@ impl Plan {
             affected.insert(new.name.clone());
         }
         if lines.is_empty() {
-            return "No recipe changes.".into();
+            lines.push("No recipe changes.".into());
         }
-        lines.join("\n")
+        (lines.join("\n"), affected.len(), added, removed)
     }
 }
 
@@ -186,5 +293,50 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         field(lines, "features", &a.features, &b.features);
     } else {
         field(lines, "build", &old.build, &new.build);
+    }
+}
+
+impl Plan {
+    /// Estimate missing native source downloads without modifying the store.
+    /// Counts are by digest. Existing paths are hints, never integrity checks.
+    ///
+    /// # Errors
+    /// Reports inaccessible cache entries and malformed bundled size data.
+    pub fn source_summary(&self, store: &std::path::Path) -> std::io::Result<String> {
+        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+        use sha2::{Digest, Sha256};
+        #[derive(serde::Deserialize)]
+        struct Pin<'a> {
+            sha256: &'a str,
+            bytes: u64,
+        }
+        let sizes: Vec<Pin<'_>> = serde_json::from_str(include_str!("native/os/catalog.json"))?;
+        let sources = self
+            .packages
+            .iter()
+            .filter_map(|p| p.build.archive().map(|(_, hash)| hash))
+            .collect::<BTreeSet<_>>();
+        let mut bytes = 0u64;
+        let mut unknown = 0usize;
+        let mut present = 0usize;
+        for hash in &sources {
+            let key = URL_SAFE_NO_PAD.encode(Sha256::digest(hash));
+            if store.join("downloads").join(key).try_exists()? {
+                present = present.saturating_add(1);
+            } else if let Some(pin) = sizes.iter().find(|p| p.sha256 == *hash) {
+                bytes = bytes.saturating_add(pin.bytes);
+            } else {
+                unknown = unknown.saturating_add(1);
+            }
+        }
+        let mut text = format!(
+            "Source archives: {present}/{} present locally. Missing: {bytes} bytes",
+            sources.len()
+        );
+        if unknown != 0 {
+            use std::fmt::Write as _;
+            let _ = write!(text, " + {unknown} of unknown size");
+        }
+        Ok(text)
     }
 }

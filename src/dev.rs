@@ -46,15 +46,26 @@ fn read_receipt(path: &Path) -> io::Result<Receipt> {
     Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
+pub fn init(file: &Path) -> io::Result<()> {
+    fs::File::create_new(file)?.write_all(include_bytes!("../examples/dev.mr"))?;
+    println!("Created {}.", file.display());
+    if file == Path::new("dev.mr") {
+        println!("  lithra plan             Inspect packages without downloading anything");
+        println!("  lithra why oniguruma    Trace a dependency");
+        println!("  lithra doctor           Check the local build setup");
+    } else {
+        println!(
+            "Run lithra dev --plan -f {} to inspect the project.",
+            file.display()
+        );
+    }
+    Ok(())
+}
+
 impl Development {
     pub fn run(self) -> io::Result<()> {
         if self.init {
-            fs::File::create_new(&self.file)?.write_all(include_bytes!("../examples/dev.mr"))?;
-            println!(
-                "Created {}. Try lithra dev --task hello",
-                self.file.display()
-            );
-            return Ok(());
+            return init(&self.file);
         }
         let dev = Dev::read(&self.file).map_err(Error::other)?;
         let plan = dev.plan(self.recipes.as_deref()).map_err(Error::other)?;
@@ -89,20 +100,24 @@ impl Development {
             store.realize(&plan)?
         };
         drop(store);
-        let path = env::join_paths(
-            std::iter::once(out.join("bin"))
-                .chain(env::var_os("PATH").iter().flat_map(env::split_paths)),
-        )
-        .map_err(Error::other)?;
-        let mut cmd = if let Some((program, rest)) = args.split_first() {
-            let mut cmd = Command::new(program);
-            cmd.args(rest);
-            cmd
-        } else {
-            Command::new("/bin/sh")
-        };
-        Err(cmd.env("PATH", path).env("LITHRA_ROOT", out).exec())
+        launch(out, &args)
     }
+}
+
+pub fn launch(out: PathBuf, args: &[OsString]) -> io::Result<()> {
+    let path = env::join_paths(
+        std::iter::once(out.join("bin"))
+            .chain(env::var_os("PATH").iter().flat_map(env::split_paths)),
+    )
+    .map_err(Error::other)?;
+    let mut cmd = if let Some((program, rest)) = args.split_first() {
+        let mut cmd = Command::new(program);
+        cmd.args(rest);
+        cmd
+    } else {
+        Command::new("/bin/sh")
+    };
+    Err(cmd.env("PATH", path).env("LITHRA_ROOT", out).exec())
 }
 
 pub fn verify(receipt: &Path, store: &Path, rebuild: bool) -> io::Result<()> {

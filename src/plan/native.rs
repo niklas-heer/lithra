@@ -17,6 +17,7 @@ mod bootstrap;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use bootstrap::BootstrapSource;
 mod build;
+pub mod cache;
 mod history;
 pub mod os;
 #[cfg(target_os = "linux")]
@@ -26,9 +27,10 @@ mod sdk;
 pub(in crate::plan) use archive::checksum;
 use archive::verify_entries;
 pub use receipt::Receipt;
-use sdk::Sdk;
+use sdk::{Sdk, SdkMode};
 
 const FILE_HASH_BUF_LEN: usize = 64 * 1024;
+const MAX_PULL_WORKERS: usize = 4;
 
 struct HashWriter(Sha256);
 impl Write for HashWriter {
@@ -118,6 +120,133 @@ struct PendingReuse<'a> {
     digest: String,
 }
 
+struct WaveMiss<'a> {
+    index: usize,
+    pkg: &'a Package,
+    key: String,
+    entry: PathBuf,
+    out: PathBuf,
+    plan_json: Vec<u8>,
+    inputs: Vec<PathBuf>,
+}
+
+pub(super) fn store_key(
+    pkg: &Package,
+    sdk_id: Option<&str>,
+    plan_json: &[u8],
+    dep_digests: &[&str],
+) -> io::Result<String> {
+    let mut key = Sha256::new();
+    key.update(format!("lithra-build-v1/{OS}/{ARCH}/"));
+    if matches!(pkg.build, Build::Linux(_)) {
+        key.update(include_bytes!("system/init"));
+        if let Build::Linux(image) = &pkg.build
+            && image.source
+        {
+            key.update(os::payload::key(&image.packages)?);
+        }
+    }
+    if matches!(pkg.build, Build::Forge(_)) {
+        super::forge::hash_builder(&mut key)?;
+    }
+    if let Some(sdk_id) = sdk_id {
+        key.update(b"native-sdk-static-v2/");
+        key.update(sdk_id);
+    }
+    key.update(plan_json);
+    for digest in dep_digests {
+        key.update(digest.as_bytes());
+    }
+    Ok(format!("{}-{}", ID.encode(key.finalize()), pkg.name))
+}
+
+type PullSlot = std::sync::OnceLock<io::Result<Option<(PathBuf, String)>>>;
+
+fn pull_wave_parallel(
+    store_root: &Path,
+    offline: bool,
+    caches: &[cache::CacheSource],
+    sdk_id: Option<&str>,
+    misses: &[WaveMiss<'_>],
+) -> io::Result<Vec<Option<(PathBuf, String)>>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let count = misses.len();
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let run_one = |miss: &WaveMiss<'_>| -> io::Result<Option<(PathBuf, String)>> {
+        let req = cache::PullRequest {
+            key: &miss.key,
+            pkg: miss.pkg,
+            sdk_id,
+            plan_json: &miss.plan_json,
+        };
+        cache::try_pull_package(store_root, offline, caches, &req)
+    };
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(MAX_PULL_WORKERS)
+        .min(count);
+    if workers <= 1 {
+        return misses.iter().map(run_one).collect();
+    }
+    let next = AtomicUsize::new(0);
+    let slots: Vec<PullSlot> = (0..count).map(|_| PullSlot::new()).collect();
+    let worker = || loop {
+        let idx = next.fetch_add(1, Ordering::Relaxed);
+        let Some(miss) = misses.get(idx) else {
+            break;
+        };
+        if let Some(slot) = slots.get(idx) {
+            let _ = slot.set(run_one(miss));
+        }
+    };
+    std::thread::scope(|scope| {
+        for _ in 1..workers {
+            if std::thread::Builder::new()
+                .spawn_scoped(scope, worker)
+                .is_err()
+            {
+                break;
+            }
+        }
+        worker();
+    });
+    slots
+        .into_iter()
+        .map(|slot| {
+            slot.into_inner()
+                .ok_or_else(|| Error::other("cache pull worker failed"))?
+        })
+        .collect()
+}
+
+struct WaveState<'a> {
+    outputs: BTreeMap<&'a str, (PathBuf, String)>,
+    pending: Vec<PendingReuse<'a>>,
+    done: Vec<bool>,
+    completed: usize,
+}
+
+impl<'a> WaveState<'a> {
+    fn new(len: usize) -> Self {
+        Self {
+            outputs: BTreeMap::new(),
+            pending: Vec::new(),
+            done: vec![false; len],
+            completed: 0,
+        }
+    }
+
+    fn mark_done(&mut self, index: usize, name: &'a str, out: PathBuf, digest: String) {
+        self.outputs.insert(name, (out, digest));
+        if let Some(slot) = self.done.get_mut(index) {
+            *slot = true;
+        }
+        self.completed = self.completed.saturating_add(1);
+    }
+}
+
 /// A locked store. All paths refer to this local machine and toolchain.
 pub struct Store {
     root: PathBuf,
@@ -154,101 +283,266 @@ impl Store {
     /// # Errors
     /// Fails for invalid plans, failed builds and damaged caches.
     pub fn realize(&self, plan: &Plan) -> io::Result<PathBuf> {
-        let sdk = if plan.is_linux_image() {
-            None
+        let mut sdk_mode = if plan.is_linux_image() {
+            SdkMode::HostTools
         } else {
-            Sdk::open(&self.root)?
+            SdkMode::resolve(self)?
         };
-        let mut outputs = self.outputs(plan, true, sdk.as_ref())?;
+        let mut outputs = self.outputs_with_mode(plan, true, &mut sdk_mode, true)?;
         outputs
             .remove(plan.root.as_str())
             .map(|(out, _)| out)
             .ok_or_else(|| Error::other("missing root"))
     }
 
-    fn outputs<'a>(
+    fn collect_ready_wave<'a>(
         &self,
         plan: &'a Plan,
-        build: bool,
-        sdk: Option<&Sdk>,
-    ) -> io::Result<BTreeMap<&'a str, (PathBuf, String)>> {
-        plan.validate()?;
-        let mut outputs: BTreeMap<&str, (PathBuf, String)> = BTreeMap::new();
-        let mut pending: Vec<PendingReuse<'_>> = Vec::new();
+        sdk_id: Option<&str>,
+        state: &mut WaveState<'a>,
+        mut reused: Option<&mut Vec<String>>,
+    ) -> io::Result<(bool, Vec<WaveMiss<'a>>)> {
         let store_dir = self.root.join("store");
-
-        for pkg in &plan.packages {
+        let mut progressed = false;
+        let mut misses = Vec::new();
+        for (index, pkg) in plan.packages.iter().enumerate() {
+            if state.done.get(index).copied().unwrap_or(true) {
+                continue;
+            }
+            if !pkg
+                .dependencies
+                .iter()
+                .all(|dep| state.outputs.contains_key(dep.as_str()))
+            {
+                continue;
+            }
             let selection = plan.selection(&pkg.name);
             let plan_json = serde_json::to_vec_pretty(&selection)?;
             let mut inputs = Vec::with_capacity(pkg.dependencies.len());
-            let mut key = Sha256::new();
-            key.update(format!("lithra-build-v1/{OS}/{ARCH}/"));
-            if matches!(pkg.build, Build::Linux(_)) {
-                key.update(include_bytes!("system/init"));
-                if let Build::Linux(image) = &pkg.build
-                    && image.source
-                {
-                    key.update(os::payload::key(&image.packages)?);
-                }
-            }
-            if matches!(pkg.build, Build::Forge(_)) {
-                super::forge::hash_builder(&mut key)?;
-            }
-            if let Some(sdk) = sdk {
-                key.update(b"native-sdk-static-v2/");
-                key.update(sdk.id());
-            }
-            key.update(&plan_json);
+            let mut dep_digests = Vec::with_capacity(pkg.dependencies.len());
             for dep in &pkg.dependencies {
-                let (input_out, input_digest) = outputs
+                let (input_out, input_digest) = state
+                    .outputs
                     .get(dep.as_str())
                     .ok_or_else(|| Error::other("missing input"))?;
-                key.update(input_digest.as_bytes());
                 inputs.push(input_out.clone());
+                dep_digests.push(input_digest.as_str());
             }
-            let entry = store_dir.join(format!("{}-{}", ID.encode(key.finalize()), pkg.name));
+            let key = store_key(pkg, sdk_id, &plan_json, &dep_digests)?;
+            let entry = store_dir.join(&key);
             let out = entry.join("out");
             if entry.try_exists()? {
                 if let Err(err) = self.check_entry_path(&out) {
-                    Self::flush_pending(&mut pending)?;
+                    Self::flush_pending(&mut state.pending)?;
                     return Err(err);
                 }
                 let digest = match fs::read_to_string(entry.join("digest")) {
                     Ok(digest) => digest,
                     Err(err) => {
-                        Self::flush_pending(&mut pending)?;
+                        Self::flush_pending(&mut state.pending)?;
                         return Err(err);
                     }
                 };
-                pending.push(PendingReuse {
+                state.pending.push(PendingReuse {
                     name: &pkg.name,
                     out: out.clone(),
                     digest: digest.clone(),
                 });
-                outputs.insert(&pkg.name, (out, digest));
-            } else {
-                Self::flush_pending(&mut pending)?;
-                if !build {
-                    return Err(Error::other(format!("missing cached package {}", pkg.name)));
+                if let Some(names) = reused.as_deref_mut() {
+                    names.push(pkg.name.clone());
                 }
-                eprintln!("  build  {} {}", pkg.name, pkg.version);
-                let work = tempfile::tempdir_in(&self.root)?;
-                let stage = work.path().join("entry");
-                fs::create_dir(&stage)?;
-                let dest = stage.join("out");
-                self.compile(&pkg.build, &inputs, work.path(), &dest, &out, sdk)
-                    .map_err(|e| Error::other(format!("{}: {e}", pkg.name)))?;
-                let meta = dest.join("share/lithra");
-                fs::create_dir_all(&meta)?;
-                fs::write(meta.join("plan.json"), plan_json)?;
-                let digest = checksum(&dest)?;
-                fs::write(stage.join("digest"), &digest)?;
-                fs::rename(stage, &entry)?;
-                outputs.insert(&pkg.name, (out, digest));
+                state.mark_done(index, &pkg.name, out, digest);
+                progressed = true;
+            } else {
+                misses.push(WaveMiss {
+                    index,
+                    pkg,
+                    key,
+                    entry,
+                    out,
+                    plan_json,
+                    inputs,
+                });
             }
         }
-        Self::flush_pending(&mut pending)?;
-        Ok(outputs)
+        Ok((progressed, misses))
+    }
+
+    fn build_single_miss(
+        &self,
+        miss: &WaveMiss<'_>,
+        sdk_mode: &mut SdkMode,
+        effective_cache: &mut Option<cache::EffectiveCache>,
+    ) -> io::Result<String> {
+        if !matches!(
+            miss.pkg.build,
+            Build::Toolkit | Build::Linux(_) | Build::Forge(_)
+        ) && let SdkMode::IdentityOnly(sdk_id) = sdk_mode
+        {
+            let sdk_id = sdk_id.clone();
+            let effective = if let Some(cfg) = effective_cache.as_ref() {
+                cfg
+            } else {
+                let loaded = cache::load_effective_cache(&self.root)?;
+                effective_cache.insert(loaded)
+            };
+            if effective.auto_fetch_sdk && !effective.caches.is_empty() {
+                eprintln!("  sdk    {sdk_id}");
+                let sdk_dest = self.root.join("sdk");
+                cache::pull_sdk_from_caches(
+                    &self.root,
+                    self.offline,
+                    &effective.caches,
+                    Some(&sdk_id),
+                    &sdk_dest,
+                )?;
+                *sdk_mode = SdkMode::Local(Sdk::open_at(&sdk_dest)?);
+            } else {
+                return Err(Error::other(format!(
+                    "package {} is not in the local store or configured binary caches, and no local native SDK is installed (run 'lithra cache pull-sdk', enable auto_fetch_sdk, set LITHRA_SDK, or use LITHRA_HOST_TOOLS=1)",
+                    miss.pkg.name
+                )));
+            }
+        }
+        eprintln!("  build  {} {}", miss.pkg.name, miss.pkg.version);
+        let work = tempfile::tempdir_in(&self.root)?;
+        let stage = work.path().join("entry");
+        fs::create_dir(&stage)?;
+        let dest = stage.join("out");
+        self.compile(
+            &miss.pkg.build,
+            &miss.inputs,
+            work.path(),
+            &dest,
+            &miss.out,
+            sdk_mode.local(),
+        )
+        .map_err(|e| Error::other(format!("{}: {e}", miss.pkg.name)))?;
+        let meta = dest.join("share/lithra");
+        fs::create_dir_all(&meta)?;
+        fs::write(meta.join("plan.json"), &miss.plan_json)?;
+        let digest = checksum(&dest)?;
+        fs::write(stage.join("digest"), &digest)?;
+        fs::rename(stage, &miss.entry)?;
+        Ok(digest)
+    }
+
+    fn outputs_with_mode<'a>(
+        &self,
+        plan: &'a Plan,
+        build: bool,
+        sdk_mode: &mut SdkMode,
+        allow_cache_pull: bool,
+    ) -> io::Result<BTreeMap<&'a str, (PathBuf, String)>> {
+        plan.validate()?;
+        let mut state = WaveState::new(plan.packages.len());
+        let mut effective_cache: Option<cache::EffectiveCache> = None;
+
+        while state.completed < plan.packages.len() {
+            let (mut progressed, wave_misses) =
+                self.collect_ready_wave(plan, sdk_mode.id(), &mut state, None)?;
+            if !wave_misses.is_empty() {
+                Self::flush_pending(&mut state.pending)?;
+                if !build {
+                    let first = wave_misses
+                        .first()
+                        .ok_or_else(|| Error::other("missing package"))?;
+                    return Err(Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("missing cached package {}", first.pkg.name),
+                    ));
+                }
+                let mut still_missing = Vec::new();
+                if allow_cache_pull {
+                    let effective = if let Some(cfg) = effective_cache.as_ref() {
+                        cfg
+                    } else {
+                        let loaded = cache::load_effective_cache(&self.root)?;
+                        effective_cache.insert(loaded)
+                    };
+                    if effective.caches.is_empty() {
+                        still_missing = wave_misses;
+                    } else {
+                        let pulled = pull_wave_parallel(
+                            &self.root,
+                            self.offline,
+                            &effective.caches,
+                            sdk_mode.id(),
+                            &wave_misses,
+                        )?;
+                        for (miss, outcome) in wave_misses.into_iter().zip(pulled) {
+                            if let Some((out, digest)) = outcome {
+                                eprintln!("  pull   {}", miss.pkg.name);
+                                state.mark_done(miss.index, &miss.pkg.name, out, digest);
+                                progressed = true;
+                            } else {
+                                still_missing.push(miss);
+                            }
+                        }
+                    }
+                } else {
+                    still_missing = wave_misses;
+                }
+                for miss in still_missing {
+                    let digest = self.build_single_miss(&miss, sdk_mode, &mut effective_cache)?;
+                    state.mark_done(miss.index, &miss.pkg.name, miss.out, digest);
+                    progressed = true;
+                }
+            }
+            if !progressed {
+                return Err(Error::other("plan dependencies could not be resolved"));
+            }
+        }
+        Self::flush_pending(&mut state.pending)?;
+        Ok(state.outputs)
+    }
+
+    fn pull_plan_entries(
+        &self,
+        plan: &Plan,
+        sdk_id: Option<&str>,
+        caches: &[cache::CacheSource],
+    ) -> io::Result<(Vec<String>, Vec<String>, Vec<String>)> {
+        plan.validate()?;
+        let mut state = WaveState::new(plan.packages.len());
+        let mut pulled_names = Vec::new();
+        let mut reused_names = Vec::new();
+        let mut assembled_names = Vec::new();
+
+        while state.completed < plan.packages.len() {
+            let (mut progressed, wave_misses) =
+                self.collect_ready_wave(plan, sdk_id, &mut state, Some(&mut reused_names))?;
+            if !wave_misses.is_empty() {
+                Self::flush_pending(&mut state.pending)?;
+                let results =
+                    pull_wave_parallel(&self.root, self.offline, caches, sdk_id, &wave_misses)?;
+                for (miss, outcome) in wave_misses.into_iter().zip(results) {
+                    if let Some((out, digest)) = outcome {
+                        eprintln!("  pull   {}", miss.pkg.name);
+                        pulled_names.push(miss.pkg.name.clone());
+                        state.mark_done(miss.index, &miss.pkg.name, out, digest);
+                        progressed = true;
+                    } else if matches!(miss.pkg.build, Build::Toolkit) {
+                        let mut host = SdkMode::HostTools;
+                        let mut no_cache = None;
+                        let digest = self.build_single_miss(&miss, &mut host, &mut no_cache)?;
+                        assembled_names.push(miss.pkg.name.clone());
+                        state.mark_done(miss.index, &miss.pkg.name, miss.out, digest);
+                        progressed = true;
+                    } else {
+                        return Err(Error::other(format!(
+                            "missing prebuilt package {} in configured binary caches",
+                            miss.pkg.name
+                        )));
+                    }
+                }
+            }
+            if !progressed {
+                return Err(Error::other("plan dependencies could not be resolved"));
+            }
+        }
+        Self::flush_pending(&mut state.pending)?;
+        Ok((pulled_names, reused_names, assembled_names))
     }
 
     fn flush_pending(pending: &mut Vec<PendingReuse<'_>>) -> io::Result<()> {
@@ -313,7 +607,7 @@ impl Store {
     // that link would silently invalidate an otherwise verified store entry.
     pub(in crate::plan) fn check_destination(&self, path: &Path) -> io::Result<()> {
         let dir = parent(path).canonicalize()?;
-        if ["store", "downloads", "previous", "sdk"]
+        if ["store", "downloads", "previous", "sdk", "cache-meta"]
             .iter()
             .any(|name| dir.starts_with(self.root.join(name)))
         {

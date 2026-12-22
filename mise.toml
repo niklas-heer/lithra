@@ -198,3 +198,8 @@ run = ["node --test website/unit.test.mjs", "node website/browser.test.cjs"]
 [tasks.deploy-site]
 description = "Publish the website with the COUNTER_SERVICE binding"
 run = "node website/deploy.mjs"
+
+[tasks.starter]
+description = "Pack and test an offline CLI and signed jq starter project"
+depends = ["build-static"]
+run = "scripts/pack-starter target/x86_64-unknown-linux-musl/release/lithra"

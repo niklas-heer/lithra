@@ -31,8 +31,11 @@ struct FileHash {
     digest: blake3::Hash,
 }
 
-fn archive<W: Write>(root: &Path, writer: W) -> io::Result<tar::Builder<W>> {
+fn archive<W: Write>(root: &Path, writer: W, legacy: bool) -> io::Result<tar::Builder<W>> {
     let mut tar = tar::Builder::new(writer);
+    // Physical holes vary between filesystems. Only the legacy store digest
+    // needs tar's historical GNU sparse encoding. Ship ordinary files.
+    tar.sparse(legacy);
     tar.mode(tar::HeaderMode::Deterministic);
     tar.follow_symlinks(false);
     append(&mut tar, root, Path::new(""), Path::new(""))?;
@@ -242,7 +245,7 @@ fn tree_checksum(out: &Path, canonical: Option<&Path>) -> io::Result<String> {
 }
 
 fn legacy_checksum(out: &Path) -> io::Result<String> {
-    let hash = archive(out, HashWriter(Sha256::new()))?.into_inner()?;
+    let hash = archive(out, HashWriter(Sha256::new()), true)?.into_inner()?;
     Ok(ID.encode(hash.0.finalize()))
 }
 
@@ -417,9 +420,19 @@ impl Store {
         file: &Path,
         kit: Option<&crate::plan::Forge>,
     ) -> io::Result<()> {
-        use flate2::{Compression, write::GzEncoder};
         self.check_destination(file)?;
         let out = self.realize(plan)?;
+        self.write_verified_archive(plan, file, kit, &out)
+    }
+
+    pub(super) fn write_verified_archive(
+        &self,
+        plan: &Plan,
+        file: &Path,
+        kit: Option<&crate::plan::Forge>,
+        out: &Path,
+    ) -> io::Result<()> {
+        use flate2::{Compression, write::GzEncoder};
         let tmp = tempfile::NamedTempFile::new_in(parent(file))?;
         let writer = GzEncoder::new(tmp.as_file(), Compression::fast());
         let tar = if let Some(forge) = kit {
@@ -439,7 +452,7 @@ impl Store {
             // Copy only this entry and the exact archive set. No links, prior
             // generations, build logs or other projects' downloads belong here.
             let prefix = cache.join(out.strip_prefix(&self.root).map_err(Error::other)?);
-            append(&mut tar, &out, Path::new(""), &prefix)?;
+            append(&mut tar, out, Path::new(""), &prefix)?;
             tar.append_path_with_name(
                 out.with_file_name("digest"),
                 prefix.with_file_name("digest"),
@@ -451,7 +464,7 @@ impl Store {
             tar.append_path_with_name(sdk.with_file_name("digest"), dest.with_file_name("digest"))?;
             tar
         } else {
-            let mut tar = archive(&out, writer)?;
+            let mut tar = archive(out, writer, false)?;
             self.notices(plan, &mut tar)?;
             tar
         };
@@ -498,4 +511,25 @@ impl Store {
         }
         Ok(())
     }
+}
+
+#[test]
+fn export_does_not_depend_on_sparse_file_allocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tool");
+    let size = 1024 * 1024;
+    std::fs::File::create(&path).unwrap().set_len(size).unwrap();
+    let bytes = || {
+        archive(dir.path(), Vec::new(), false)
+            .unwrap()
+            .into_inner()
+            .unwrap()
+    };
+    let sparse = bytes();
+    std::fs::write(&path, vec![0; usize::try_from(size).unwrap()]).unwrap();
+    assert_eq!(sparse, bytes());
+    let mut tar = tar::Archive::new(sparse.as_slice());
+    let entry = tar.entries().unwrap().next().unwrap().unwrap();
+    assert!(entry.header().entry_type().is_file());
+    assert_eq!(entry.size(), size);
 }

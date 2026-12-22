@@ -1,20 +1,47 @@
 <h1 align="center">Lithra</h1>
-<p align="center"><strong>Boot a Linux machine from one file. Edit it from the inside. Save a second machine.</strong></p>
+<p align="center"><strong>See what changes before you build.</strong></p>
 
-Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into x86-64 Linux guests and local command-line tools. The [Forge recipe](src/recipes/forge.mr) compiles Linux, musl, BusyBox, GNU Make and TinyCC from source.
+Lithra turns typed [Morrow](https://morrow-lang.org/) recipes into command-line tools and bootable x86-64 Linux systems. Trace a dependency, see which tools a change affects and test an update in a disposable guest. You can try it alongside Nix. Lithra is an early experiment with a small package catalog.
 
-[Try the interactive demo](https://lithra.nheer.io/#demo) to see Ember build Nova, compare two miniature copies of Ember byte for byte and explore the inputs to Forge.
+Try the [interactive playground](website/README.md) to see what happens when you disable regular expressions in jq. The page replays recorded CLI results. For a separate experiment, see how two computers [built matching Linux systems, compilers and Lithra](docs/bootstrap.md#compare-complete-bootstraps-across-hosts).
+
+## Try a project alongside Nix
+
+Put the [CLI](#build-tools-from-source) on your PATH. Start in an empty directory. These commands create a project, inspect it and preview adding two tools. They need no SDK, network or Nix store.
+
+```sh
+lithra init
+lithra plan
+lithra why oniguruma
+# dev -> jq -> oniguruma
+lithra add --dry-run ripgrep fd
+```
+
+To review a change before committing it, save the plan and compare it with the edited project.
+
+```sh
+lithra plan --json > before.json
+lithra add ripgrep fd
+lithra plan --against before.json
+lithra why pcre2
+# dev -> ripgrep -> pcre2
+```
+
+`add` edits a literal list of package names and preserves your tasks. Edit computed lists by hand. The plan reports changes to recipes and their consumers. Unchanged recipes can still need a build in an empty store. Archive counts reflect local paths and known source sizes. Lithra verifies the actual files before use.
 
 ## Run a project task from one file
 
-Put the [Lithra CLI](#build-tools-from-source) on your PATH and [select a native SDK](#prepare-the-native-sdk). In an empty directory, try a project that builds jq and runs it against a JSON expression. The first run downloads jq and Oniguruma.
+For the initial [dev.mr](examples/dev.mr), use a [trusted signed cache](docs/native-cache.md) or [prepare a native SDK](#prepare-the-native-sdk). Run `lithra doctor` to check your setup. A source build downloads jq and Oniguruma on the first run.
 
 ```sh
-lithra dev --init
-lithra dev --plan
 lithra dev --task hello
 # { "message": "Hello from Lithra" }
+lithra shell -- jq --version
 ```
+
+Use `lithra shell jq ripgrep` to select tools temporarily. Run `lithra build` to build the project without switching your active installation. For a single package, try `lithra run ripgrep -- --version`. You can still select a binary explicitly with `lithra run toolbox -- rg --version`.
+
+To bypass prebuilt binaries, run `lithra build --from-source` with a local SDK. Lithra verifies the SDK and pinned sources and compiles every native dependency. Add `--offline` to require local archives. Each successful run keeps a separate `.lithra/from-source-*` directory so absolute paths stay valid. You can remove that directory when you no longer need its tools.
 
 Edit [dev.mr](examples/dev.mr) to choose packages and name tasks. The preview resolves the recipes without downloading or building anything. Run `lithra dev` for a shell or `lithra dev -- jq --version` for one command. A task passes its arguments directly to the program. Append more arguments after `--`.
 
@@ -34,6 +61,17 @@ The receipt records the host OS and architecture, SDK digest, evaluated tasks, p
 `verify` checks the SDK contents, local archives and outputs offline. It runs no build scripts. A locked launch compares the SDK identifier, project and recipes against the receipt and verifies the cached sources and outputs. It skips rehashing the unused compiler files. The command itself still has normal host access.
 
 Only use `--rebuild` with trusted receipts and sources. It executes the recorded builds in a fresh temporary store using cached archives. It compares all outputs and reports the first package that differs. Receipts are unsigned. Get the reference copy from someone you trust.
+
+### Make an offline starter
+
+On x86-64 Linux with a prepared SDK and the sample's sources in the store, run `mise run starter`. It builds a static CLI and tests a new `scratch/lithra-starter.tar.gz` with an empty environment and no SDK. The archive contains the CLI, example project and a signed local cache for jq and its dependencies. The temporary signing key stays outside the archive. Verify the archive checksum through a trusted channel before running the included CLI or trusting its cache key.
+
+After extracting the archive, enter `lithra-starter` and run the following commands. Configure the cache in its final location. The project saves the absolute path.
+
+```sh
+./lithra cache add cache --public cache.pub --offline
+./lithra dev --offline --task hello
+```
 
 ## Run a development shell and a bootable system from one lock
 
@@ -56,6 +94,8 @@ To keep home directories across boots, create a private disk outside the project
 lithra os state ../homes.img
 lithra os --offline boot --profile current --state ../homes.img
 ```
+
+To experiment, run `lithra fork trial`, edit `trial.mr`, then run `lithra preview trial --dry-run`. Drop `--dry-run` to boot the guest. The current profile stays selected. Use `lithra merge trial` to write a new recipe or `lithra discard trial` to delete the fork. Review the merged recipe before switching. Use `lithra os rollback` for system profiles and `lithra rollback` for native tools.
 
 See the [systems guide](docs/systems.md) for a graphical desktop, source builds, branches, rollback, signed caches and editor support. The [configuration benchmark](docs/configuration-benchmark.md) measures one part of the workflow against Nix.
 

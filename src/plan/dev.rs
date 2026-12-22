@@ -26,6 +26,14 @@ impl Dev {
     pub fn read(file: &Path) -> Result<Self, String> {
         let source = std::fs::read_to_string(file)
             .map_err(|e| format!("{}: {e}. Try lithra dev --init", file.display()))?;
+        Self::parse(source).map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    /// Evaluate an in-memory project before committing an edit.
+    ///
+    /// # Errors
+    /// Invalid types, duplicate tasks and empty commands are rejected.
+    pub fn parse(source: String) -> Result<Self, String> {
         let json = eval_export(include_str!("dev.mr"), source, "dev", None)?;
         let dev: Self = serde_json::from_str(&json).map_err(|e| e.to_string())?;
         let mut names = BTreeSet::new();
@@ -38,6 +46,21 @@ impl Dev {
             }
         }
         Ok(dev)
+    }
+
+    /// Create a temporary shell definition. The plan validates the selected names.
+    #[must_use]
+    pub const fn tools(packages: Vec<String>) -> Self {
+        Self {
+            packages,
+            tasks: Vec::new(),
+        }
+    }
+
+    /// Packages explicitly requested by the user, in source order.
+    #[must_use]
+    pub fn packages(&self) -> &[String] {
+        &self.packages
     }
 
     /// Resolve all selected roots into one collision-checked toolkit.

@@ -1,11 +1,31 @@
 //! Mount a source-built Linux filesystem and declared inputs read-only.
-use super::{Error, Path, PathBuf, Store, archive, fs, io};
+use super::{Error, Path, PathBuf, Store, archive, cache, fs, io};
 use std::{env, process::Command, sync::OnceLock};
 
 pub(super) struct Sdk {
+    dir: PathBuf,
     root: PathBuf,
     id: String,
     verified: OnceLock<()>,
+}
+
+pub(super) enum SdkMode {
+    HostTools,
+    Local(Sdk),
+    IdentityOnly(String),
+}
+
+pub(super) fn validate_sdk_id(id: &str) -> io::Result<()> {
+    let valid_chars = id.strip_prefix("blake3-").is_some_and(|rest| {
+        rest.len() == 43
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    });
+    if !valid_chars {
+        return Err(Error::other("invalid native SDK digest"));
+    }
+    Ok(())
 }
 
 impl Store {
@@ -32,6 +52,23 @@ impl Store {
 }
 
 impl Sdk {
+    pub(super) fn open_at(dir: &Path) -> io::Result<Self> {
+        let digest = fs::read_to_string(dir.join("digest")).map_err(|e| {
+            Error::other(format!(
+                "native SDK unavailable at {}: {e}. Set LITHRA_SDK to a directory prepared by lithra sdk, or configure a signed binary cache with lithra cache add",
+                dir.display()
+            ))
+        })?;
+        let id = digest.trim().to_owned();
+        validate_sdk_id(&id)?;
+        Ok(Self {
+            dir: dir.canonicalize()?,
+            root: dir.join("root").canonicalize()?,
+            id,
+            verified: OnceLock::new(),
+        })
+    }
+
     pub(super) fn open(store: &Path) -> io::Result<Option<Self>> {
         let path = env::var_os("LITHRA_SDK").map(PathBuf::from);
         if env::var_os("LITHRA_HOST_TOOLS").is_some_and(|v| v == "1") {
@@ -43,21 +80,15 @@ impl Sdk {
             return Ok(None);
         }
         let dir = path.unwrap_or_else(|| store.join("sdk"));
-        let digest = fs::read_to_string(dir.join("digest")).map_err(|e| {
-            Error::other(format!(
-                "native SDK unavailable at {}: {e}. Set LITHRA_SDK to a directory prepared by lithra sdk",
-                dir.display()
-            ))
-        })?;
-        let id = digest.trim().to_owned();
-        if !id.starts_with("blake3-") || id.len() != 50 {
-            return Err(Error::other("invalid native SDK digest"));
-        }
-        Ok(Some(Self {
-            root: dir.join("root").canonicalize()?,
-            id,
-            verified: OnceLock::new(),
-        }))
+        Self::open_at(&dir).map(Some)
+    }
+
+    pub(super) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub(super) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(super) fn id(&self) -> &str {
@@ -186,5 +217,92 @@ directory = "/vendor"
             .arg(cmd.get_program())
             .args(cmd.get_args());
         Ok(launch)
+    }
+}
+
+impl SdkMode {
+    pub(super) fn resolve(store: &Store) -> io::Result<Self> {
+        let env_sdk = env::var_os("LITHRA_SDK").map(PathBuf::from);
+        let env_sdk_id = env::var_os("LITHRA_SDK_ID");
+        if env::var_os("LITHRA_HOST_TOOLS").is_some_and(|v| v == "1") {
+            if env_sdk.is_some() {
+                return Err(Error::other(
+                    "choose either LITHRA_SDK or LITHRA_HOST_TOOLS",
+                ));
+            }
+            if env_sdk_id.is_some() {
+                return Err(Error::other(
+                    "choose either LITHRA_SDK_ID or LITHRA_HOST_TOOLS",
+                ));
+            }
+            return Ok(Self::HostTools);
+        }
+        let expected_env_id = match env_sdk_id {
+            Some(raw) => {
+                let text = raw
+                    .to_str()
+                    .ok_or_else(|| Error::other("LITHRA_SDK_ID must be valid UTF-8"))?
+                    .trim()
+                    .to_owned();
+                validate_sdk_id(&text)?;
+                Some(text)
+            }
+            None => None,
+        };
+        if let Some(path) = env_sdk {
+            let sdk = Sdk::open_at(&path)?;
+            if let Some(expected) = expected_env_id
+                && sdk.id() != expected
+            {
+                return Err(Error::other(
+                    "LITHRA_SDK_ID does not match LITHRA_SDK digest",
+                ));
+            }
+            return Ok(Self::Local(sdk));
+        }
+        let local_dir = store.root.join("sdk");
+        if local_dir.join("digest").try_exists()? || local_dir.try_exists()? {
+            let sdk = Sdk::open_at(&local_dir)?;
+            if let Some(expected) = expected_env_id
+                && sdk.id() != expected
+            {
+                return Err(Error::other(
+                    "LITHRA_SDK_ID does not match store SDK digest",
+                ));
+            }
+            return Ok(Self::Local(sdk));
+        }
+        if let Some(id) = expected_env_id {
+            return Ok(Self::IdentityOnly(id));
+        }
+        let effective = cache::load_effective_cache(&store.root)?;
+        if let Some(id) = effective.sdk_id {
+            return Ok(Self::IdentityOnly(id));
+        }
+        if !effective.caches.is_empty()
+            && let Some(id) =
+                cache::resolve_default_sdk_id(&effective.caches, &store.root, store.offline)?
+        {
+            return Ok(Self::IdentityOnly(id));
+        }
+        Err(Error::other(format!(
+            "native SDK unavailable at {}. Set LITHRA_SDK to a directory prepared by lithra sdk, configure a signed binary cache with lithra cache add, or set LITHRA_HOST_TOOLS=1",
+            local_dir.display()
+        )))
+    }
+
+    pub(super) fn id(&self) -> Option<&str> {
+        match self {
+            Self::HostTools => None,
+            Self::Local(sdk) => Some(sdk.id()),
+            Self::IdentityOnly(id) => Some(id.as_str()),
+        }
+    }
+
+    pub(super) const fn local(&self) -> Option<&Sdk> {
+        match self {
+            Self::Local(sdk) => Some(sdk),
+            Self::HostTools | Self::IdentityOnly(_) => None,
+        }
     }
 }

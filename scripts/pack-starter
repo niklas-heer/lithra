@@ -1,0 +1,54 @@
+#!/bin/bash
+# Build a local, offline first project from a trusted native SDK and its verified outputs.
+set -euo pipefail
+umask 077
+cli=$(realpath -e "${1:?supply the static Lithra binary}")
+if (( $# < 2 )); then mkdir -p scratch; fi
+dest=${2:-scratch/lithra-starter.tar.gz}
+store=$(realpath -e "${3:-.lithra}")
+if [[ -e $dest || -L $dest ]]; then echo "Choose a new archive path" >&2; exit 1; fi
+headers=$(readelf -l "$cli")
+if [[ $headers == *INTERP* ]]; then
+    echo "Use mise run build-static for a standalone CLI" >&2
+    exit 1
+fi
+root=$(realpath -e "$(dirname "$0")/..")
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+kit="$work/lithra-starter"
+mkdir "$kit"
+install -m 755 "$cli" "$kit/lithra"
+cp "$root/LICENSE" "$root/examples/dev.mr" "$kit/"
+"$cli" export jq --store "$store" --offline -o "$work/tools.tar.gz"
+tar -xzf "$work/tools.tar.gz" -C "$kit" --wildcards 'share/lithra/licenses/*'
+# The signing key only lives during packaging. Authenticate the whole tarball separately.
+"$cli" cache keygen --secret "$work/key" --public "$kit/cache.pub" >/dev/null
+"$cli" cache push "$kit/cache" jq --store "$store" --offline \
+    --secret "$work/key" --set-default-sdk
+"$cli" cache verify "$kit/cache" --public "$kit/cache.pub"
+cat >"$kit/README.txt" <<'GUIDE'
+Run these commands in this directory on x86-64 Linux after verifying the archive.
+
+  ./lithra plan
+  ./lithra why oniguruma
+  ./lithra cache add cache --public cache.pub --offline
+  ./lithra dev --offline --task hello
+
+The signed cache covers this sample project. Configure another trusted cache or
+a native SDK to build other tools. Only run tasks and executables you trust.
+GUIDE
+tar -czf "$work/starter.tar.gz" -C "$work" lithra-starter
+# Exercise the exact archive from a new path with no compiler or host programs on PATH.
+mkdir "$work/verify"
+tar -xzf "$work/starter.tar.gz" -C "$work/verify"
+(
+    cd "$work/verify/lithra-starter"
+    env -i PATH=/missing ./lithra cache add cache --public cache.pub --offline
+    env -i PATH=/missing ./lithra dev --offline --task hello | grep -F 'Hello from Lithra'
+)
+# Refuse to replace an archive created while packing.
+tmp=$(mktemp -- "$dest.XXXXXX")
+trap 'rm -rf -- "$work"; rm -f -- "$tmp"' EXIT
+cp "$work/starter.tar.gz" "$tmp"
+ln -T -- "$tmp" "$dest"
+sha256sum -- "$dest"

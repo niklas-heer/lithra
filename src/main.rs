@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, path::PathBuf, process::ExitCode};
 use clap::{Args, Parser, Subcommand};
 use lithra::{Plan, Store};
 
+mod binary_cache;
 mod boot;
 mod dev;
 mod history;
@@ -12,10 +13,16 @@ mod history;
 mod isolate;
 mod machine;
 mod os;
+mod project;
 
 /// Build and share native tools from typed Morrow recipes.
 #[derive(Parser)]
-#[command(version)]
+#[command(
+    version,
+    after_help = "Start a project: lithra init → lithra plan → lithra shell
+System shortcuts: fork, preview, discard, merge, switch, update (os lock), bindings.
+Use lithra os rollback for system profiles and lithra rollback for native tools."
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Action>,
@@ -23,6 +30,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    #[command(flatten)]
+    Project(project::Action),
+    /// Share signed native builds and reuse verified tools.
+    Cache(binary_cache::Cache),
     /// Develop, test and switch a Morrow Linux system.
     Os(os::Os),
     /// Turn Forge and a Morrow recipe into one bootable Linux executable.
@@ -71,10 +82,21 @@ enum Action {
     },
     /// List bundled packages and their build methods.
     List,
-    /// Print the resolved plan as JSON or a dependency tree.
+    /// Inspect dev.mr, or resolve a named package as JSON or a tree.
     Plan {
+        /// Package to inspect. Defaults to the current development project.
+        package: Option<String>,
         #[command(flatten)]
-        request: Request,
+        settings: Settings,
+        /// Explain what would change from a saved JSON plan.
+        #[arg(long, conflicts_with_all = ["tree", "json"])]
+        against: Option<PathBuf>,
+        /// Save a machine-readable plan, including for a dev.mr project.
+        #[arg(long, conflicts_with = "tree")]
+        json: bool,
+        /// Inspect this store for cached source archives.
+        #[arg(long, default_value = ".lithra")]
+        store: PathBuf,
         /// Show dependency paths and build methods instead of JSON.
         #[arg(long)]
         tree: bool,
@@ -97,7 +119,7 @@ enum Action {
         #[command(flatten)]
         cache: Cache,
         /// Executable and arguments after --.
-        #[arg(last = true, required = true, num_args = 1..)]
+        #[arg(last = true)]
         command: Vec<std::ffi::OsString>,
     },
     /// Add the verified inputs to a Linux initramfs for offline rebuilds.
@@ -316,6 +338,12 @@ impl Target {
 struct Request {
     /// Root package name.
     package: String,
+    #[command(flatten)]
+    settings: Settings,
+}
+
+#[derive(Args, Default)]
+struct Settings {
     /// Replace the bundled recipes with a directory of NAME.mr files.
     #[arg(long)]
     recipes: Option<PathBuf>,
@@ -328,20 +356,36 @@ struct Request {
 }
 
 impl Request {
-    fn print_plan(&self, tree: bool) -> Result<(), String> {
-        let plan = self.resolve()?;
-        let text = if tree {
-            plan.tree()
-        } else {
-            serde_json::to_string_pretty(&plan).map_err(|e| e.to_string())?
-        };
-        println!("{text}");
+    fn print_diff(
+        &self,
+        options: Option<&str>,
+        recipes: Option<&std::path::Path>,
+    ) -> Result<(), String> {
+        let before = Plan::resolve(
+            &self.package,
+            recipes.or(self.settings.recipes.as_deref()),
+            options,
+        )?;
+        println!("{}", before.diff(&self.resolve()?));
         Ok(())
+    }
+
+    fn run_command(&self, cache: &Cache, command: &[std::ffi::OsString]) -> Result<(), String> {
+        let plan = self.resolve()?;
+        if command
+            .first()
+            .is_none_or(|arg| arg.as_encoded_bytes().starts_with(b"-"))
+        {
+            let mut args = vec![plan.executable()?.into()];
+            args.extend_from_slice(command);
+            return run_program(&plan, cache, &args);
+        }
+        run_program(&plan, cache, command)
     }
 
     fn resolve(&self) -> Result<Plan, String> {
         let mut edits = BTreeMap::<&str, serde_json::Map<String, serde_json::Value>>::new();
-        for edit in &self.set {
+        for edit in &self.settings.set {
             let (path, value) = edit
                 .split_once('=')
                 .ok_or("expected --set PACKAGE.KEY=JSON")?;
@@ -363,12 +407,12 @@ impl Request {
             .into_iter()
             .map(|(name, map)| (name, serde_json::Value::Object(map).to_string()))
             .collect();
-        if let Some(options) = &self.options
+        if let Some(options) = &self.settings.options
             && settings.insert(&self.package, options.clone()).is_some()
         {
             return Err("use either --options or --set for the root package".into());
         }
-        Plan::resolve_with(&self.package, self.recipes.as_deref(), &settings)
+        Plan::resolve_with(&self.package, self.settings.recipes.as_deref(), &settings)
     }
 }
 
@@ -457,6 +501,8 @@ fn run_program(plan: &Plan, cache: &Cache, command: &[std::ffi::OsString]) -> Re
 
 fn run(action: Action) -> Result<(), String> {
     match action {
+        Action::Project(action) => action.run()?,
+        Action::Cache(args) => binary_cache::run(args)?,
         Action::Os(os) => os.run().map_err(|e| e.to_string())?,
         Action::Pack(pack) => pack.run().map_err(|e| e.to_string())?,
         Action::Boot(boot) => boot.run()?,
@@ -486,26 +532,24 @@ fn run(action: Action) -> Result<(), String> {
             rebuild,
         } => dev::verify(&receipt, &store, rebuild).map_err(|e| e.to_string())?,
         Action::List => println!("{}", lithra::catalog()?),
-        Action::Plan { request, tree } => request.print_plan(tree)?,
+        Action::Plan {
+            package,
+            settings,
+            tree,
+            against,
+            json,
+            store,
+        } => project::plan(package, settings, tree, json, against.as_deref(), &store)?,
         Action::Diff {
             request,
             from_options,
             from_recipes,
-        } => {
-            let before = Plan::resolve(
-                &request.package,
-                from_recipes.as_deref().or(request.recipes.as_deref()),
-                from_options.as_deref(),
-            )?;
-            println!("{}", before.diff(&request.resolve()?));
-        }
+        } => request.print_diff(from_options.as_deref(), from_recipes.as_deref())?,
         Action::Run {
             request,
             cache,
             command,
-        } => {
-            run_program(&request.resolve()?, &cache, &command)?;
-        }
+        } => request.run_command(&cache, &command)?,
         Action::Seed {
             plan,
             cache,
@@ -557,7 +601,7 @@ fn dispatch() -> Result<(), String> {
     if let Some(image) = machine::load().map_err(|e| e.to_string())? {
         return machine::run(&image).map_err(|e| e.to_string());
     }
-    let Some(action) = Cli::parse().command else {
+    let Some(action) = Cli::parse_from(project::arguments()).command else {
         println!("{}", lithra::version_line());
         return Ok(());
     };

@@ -26,7 +26,7 @@ mod tests {
 mod plan;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use plan::BootstrapSource;
-pub use plan::{Dev, Plan, Receipt, Store, capsule, catalog, os};
+pub use plan::{Dev, Plan, Receipt, Store, capsule, catalog, os, search};
 
 /// Start Lithra's namespace launcher in a fresh, single-threaded process.
 #[must_use]
@@ -35,3 +35,5 @@ pub fn isolate_command() -> std::process::Command {
     command.arg("isolate");
     command
 }
+
+pub use plan::cache;

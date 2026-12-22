@@ -1,0 +1,124 @@
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+#[allow(clippy::expect_used, reason = "test harness requires the compiled CLI")]
+fn cli(dir: &Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_lithra"))
+        .current_dir(dir)
+        .env_clear()
+        .args(args)
+        .output()
+        .expect("launch lithra")
+}
+
+fn ok(dir: &Path, args: &[&str]) -> String {
+    let output = cli(dir, args);
+    assert!(
+        output.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn preview_a_project_without_a_store_or_sdk() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    ok(dir, &["init"]);
+    let initial = ok(dir, &["plan"]);
+    assert!(initial.contains("oniguruma"));
+    assert!(initial.contains("0/2 present locally"));
+    fs::write(dir.join("before.json"), ok(dir, &["plan", "--json"])).unwrap();
+    let preview = ok(dir, &["add", "--dry-run", "jq", "ripgrep", "fd"]);
+    assert_eq!(ok(dir, &["plan"]), initial);
+    let change = ok(dir, &["add", "jq", "ripgrep", "fd"]);
+    assert_eq!(change, preview);
+    assert!(change.contains("3 added"));
+    assert_eq!(ok(dir, &["plan", "--against", "before.json"]), change);
+    assert_eq!(ok(dir, &["why", "pcre2"]).trim(), "dev -> ripgrep -> pcre2");
+    assert!(ok(dir, &["dev", "--plan"]).contains("task  hello"));
+    assert!(ok(dir, &["add", "fd"]).contains("already selected"));
+    assert!(!dir.join(".lithra").exists());
+}
+
+#[test]
+fn rejected_changes_leave_the_source_intact() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    ok(dir, &["init"]);
+    let path = dir.join("dev.mr");
+    let original = fs::read_to_string(&path).unwrap();
+    let typo = cli(dir, &["add", "fd", "jqq"]);
+    assert!(!typo.status.success());
+    assert!(String::from_utf8_lossy(&typo.stderr).contains("did you mean `jq`"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    let complex = original
+        .replace(
+            "    lithra.Dev(",
+            "    let tools = [\"jq\"]\n    lithra.Dev(",
+        )
+        .replace("packages: [\"jq\"]", "packages: tools");
+    fs::write(&path, &complex).unwrap();
+    ok(dir, &["plan"]);
+    let edit = cli(dir, &["add", "fd"]);
+    assert!(!edit.status.success());
+    assert!(String::from_utf8_lossy(&edit.stderr).contains("edit packages manually"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), complex);
+}
+
+#[test]
+fn explains_a_dependency_and_its_removal_before_building() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    assert_eq!(
+        ok(dir, &["why", "oniguruma", "--root", "toolbox"]).trim(),
+        "toolbox -> jq -> oniguruma"
+    );
+    fs::write(dir.join("old.json"), ok(dir, &["plan", "toolbox"])).unwrap();
+    let delta = ok(
+        dir,
+        &[
+            "plan",
+            "toolbox",
+            "--set",
+            "jq.regex=false",
+            "--against",
+            "old.json",
+        ],
+    );
+    assert!(delta.contains("1 removed, 2 may rebuild, 5 unchanged"));
+    assert!(delta.contains("~ toolbox (via jq)"));
+    assert!(
+        !cli(dir, &["plan", "jq", "--against", "old.json"])
+            .status
+            .success()
+    );
+    assert!(!dir.join(".lithra").exists());
+}
+
+#[test]
+fn distinguishes_guest_packages_from_native_packages() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let results = ok(dir, &["search", "jq"]);
+    assert!(results.contains("dev.mr     jq"));
+    assert!(results.contains("system.mr  jq"));
+    ok(dir, &["init"]);
+    let git = cli(dir, &["add", "git"]);
+    assert!(!git.status.success());
+    assert!(String::from_utf8_lossy(&git.stderr).contains("lithra os search git"));
+    assert!(!dir.join(".lithra").exists());
+}
+
+#[test]
+fn a_missing_sdk_explains_both_setup_choices() {
+    let temp = tempfile::tempdir().unwrap();
+    let result = cli(temp.path(), &["doctor"]);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(error.contains("LITHRA_SDK") && error.contains("cache add"));
+}
