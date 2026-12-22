@@ -1,0 +1,45 @@
+#!/bin/bash
+# Called by check-native-catalog with only the catalog, CLI and SDK available.
+set -euo pipefail
+cd "$(mktemp -d)"
+mkdir cpp c js
+cat >cpp/CMakeLists.txt <<'CMAKE'
+cmake_minimum_required(VERSION 3.15)
+project(answer CXX)
+add_executable(cpp main.cpp)
+target_compile_definitions(cpp PRIVATE ANSWER=${ANSWER})
+install(TARGETS cpp DESTINATION bin)
+CMAKE
+cat >cpp/main.cpp <<'CPP'
+#include <iostream>
+int main() { std::cout << ANSWER << std::endl; }
+CPP
+
+cat >c/meson.build <<'MESON'
+project('answer', 'c')
+executable('c', 'main.c', c_args: ['-DANSWER=' + get_option('answer')], install: true)
+MESON
+echo "option('answer', type: 'string', value: '0')" >c/meson.options
+cat >c/main.c <<'C'
+#include <stdio.h>
+int main() { printf("%d\n", ANSWER); }
+C
+
+cat >js/package.json <<'JSON'
+{"name":"@example/js","bin":"./cli.js","type":"module","scripts":{"postinstall":"exit 5"}}
+JSON
+echo 'import { answer } from "./lib.js"; console.log(answer + Number(process.argv[2]))' >js/cli.js
+echo 'export const answer = 40' >js/lib.js
+
+check() {
+    local name=$1
+    shift
+    tar -cf - "$name" | gzip -n >"$name.tar.gz"
+    /lithra package init "$name" --store /store --offline --version 1 \
+        --url "https://example.invalid/$name.tar.gz" --archive "$name.tar.gz" "$@"
+    /lithra package test "$name" --store /store --offline -- "$name" 2 | grep -Fx 42
+}
+
+check cpp --configure=-DANSWER=42
+check c --configure=-Danswer=42
+check js

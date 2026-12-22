@@ -1,0 +1,12 @@
+import lithra
+
+/// Run JavaScript tests and inspect the project without a global npm installation.
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(
+        packages: ["nodejs", "npm"],
+        tasks: [
+            lithra.Task(name: "check", command: ["node", "--test"]),
+            lithra.Task(name: "scripts", command: ["npm", "--offline", "--no-update-notifier", "pkg", "get", "scripts"]),
+        ],
+    )
+}

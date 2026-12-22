@@ -18,6 +18,14 @@ pub enum Kind {
     Configure,
     /// Build a Makefile and copy the requested executable.
     Make,
+    /// Install a `CMake` project with Ninja.
+    #[value(name = "cmake")]
+    CMake,
+    /// Install a Meson project with Ninja.
+    Meson,
+    /// Package a JavaScript CLI from package.json with its Node.js runtime.
+    #[value(alias = "nodejs")]
+    Node,
     /// A Rust project with a Cargo.lock.
     Cargo,
     /// A Go project with a main package in the top directory.
@@ -27,6 +35,9 @@ pub enum Kind {
 impl Kind {
     pub const fn marker(self) -> &'static str {
         match self {
+            Self::CMake => "CMakeLists.txt",
+            Self::Meson => "meson.build",
+            Self::Node => "package.json",
             Self::Make => "Makefile",
             Self::Configure => "configure script",
             Self::Cargo => "Cargo.toml",
@@ -56,6 +67,7 @@ pub struct Spec {
     pub url: String,
     pub sha256: String,
     pub binary: String,
+    pub entry: String,
     pub features: Vec<String>,
     pub make_args: Vec<String>,
     pub configure: Vec<String>,
@@ -94,6 +106,8 @@ impl Spec {
 
     fn source(&self, kind: Kind, out: &mut String) -> String {
         let record = match kind {
+            Kind::CMake | Kind::Meson => "Project",
+            Kind::Node => "Script",
             Kind::Make => "Makefile",
             Kind::Configure => "Source",
             Kind::Cargo => "Crate",
@@ -119,8 +133,11 @@ impl Spec {
                 quote(&format!("bin/{}", self.binary)),
                 quote(&self.binary)
             );
-        } else if kind != Kind::Configure {
+        } else if matches!(kind, Kind::Cargo | Kind::Go | Kind::Node) {
             let _ = writeln!(out, "        binary: {},", quote(&self.binary));
+        }
+        if kind == Kind::Node {
+            let _ = writeln!(out, "        entry: {},", quote(&self.entry));
         }
         if !self.features.is_empty() {
             let _ = writeln!(out, "        features: {},", list(&self.features));
@@ -238,12 +255,23 @@ impl Root {
 
     pub fn kind(&self) -> Option<Kind> {
         match self.method() {
+            "CMake" => Some(Kind::CMake),
+            "Meson" => Some(Kind::Meson),
+            "Node" => Some(Kind::Node),
             "Make" => Some(Kind::Make),
             "Configure" => Some(Kind::Configure),
             "Cargo" => Some(Kind::Cargo),
             "Go" => Some(Kind::Go),
             _ => None,
         }
+    }
+
+    pub fn node_command(&self) -> Option<(&str, &str)> {
+        let source = self.build.get("Node")?;
+        Some((
+            source.get("binary")?.as_str()?,
+            source.get("entry")?.as_str()?,
+        ))
     }
 
     pub fn pin(&self) -> Result<(&str, &str), String> {

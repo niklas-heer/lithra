@@ -26,6 +26,10 @@ enum Build {
     Go(Module),
     Configure(Source),
     Make(Makefile),
+    CMake(Project),
+    Meson(Project),
+    Node(Script),
+    Python(Script),
     Toolkit,
 }
 
@@ -44,11 +48,32 @@ struct Source {
 struct Makefile {
     url: String,
     sha256: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    prepare: Vec<String>,
     configure: Vec<String>,
     args: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     finish: Vec<String>,
     files: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Project {
+    url: String,
+    sha256: String,
+    configure: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    url: String,
+    sha256: String,
+    binary: String,
+    entry: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    files: Vec<String>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
@@ -72,6 +97,8 @@ struct Module {
 impl Build {
     fn archive(&self) -> Option<(&str, &str)> {
         let (url, hash) = match self {
+            Self::CMake(s) | Self::Meson(s) => (&s.url, &s.sha256),
+            Self::Node(s) | Self::Python(s) => (&s.url, &s.sha256),
             Self::Make(s) => (&s.url, &s.sha256),
             Self::Configure(s) => (&s.url, &s.sha256),
             Self::Cargo(s) => (&s.url, &s.sha256),
@@ -86,6 +113,20 @@ impl Build {
             && !valid_name(binary)
         {
             return Err(format!("invalid executable name {binary:?}"));
+        }
+        if let Self::Node(spec) | Self::Python(spec) = self
+            && (!valid_name(&spec.binary)
+                || spec.files.iter().any(|name| {
+                    matches!(name.as_str(), "" | "." | "..")
+                        || name.contains('/')
+                        || name.contains(char::is_control)
+                })
+                || spec
+                    .entry
+                    .split('/')
+                    .any(|part| matches!(part, "" | "." | "..") || part.contains(char::is_control)))
+        {
+            return Err("invalid script executable or entry path".into());
         }
         if let Self::Make(spec) = self {
             if spec.files.is_empty() {
@@ -266,6 +307,7 @@ const CATALOG: &[(&str, &str)] = &[
     ("bat", include_str!("recipes/bat.mr")),
     ("bc", include_str!("recipes/bc.mr")),
     ("bison", include_str!("recipes/bison.mr")),
+    ("cmake", include_str!("recipes/cmake.mr")),
     ("coreutils", include_str!("recipes/coreutils.mr")),
     ("curl", include_str!("recipes/curl.mr")),
     ("diffutils", include_str!("recipes/diffutils.mr")),
@@ -283,6 +325,10 @@ const CATALOG: &[(&str, &str)] = &[
     ("m4", include_str!("recipes/m4.mr")),
     ("make", include_str!("recipes/make.mr")),
     ("mbedtls", include_str!("recipes/mbedtls.mr")),
+    ("meson", include_str!("recipes/meson.mr")),
+    ("ninja", include_str!("recipes/ninja.mr")),
+    ("nodejs", include_str!("recipes/nodejs.mr")),
+    ("npm", include_str!("recipes/npm.mr")),
     ("oniguruma", include_str!("recipes/oniguruma.mr")),
     ("patch", include_str!("recipes/patch.mr")),
     ("pcre2", include_str!("recipes/pcre2.mr")),
@@ -316,6 +362,7 @@ const NIX_ALIASES: &[(&str, &str)] = &[
     ("gnused", "sed"),
     ("gnutar", "tar"),
     ("lua5_4", "lua"),
+    ("nodejs_22", "nodejs"),
     ("pkg-config", "pkgconf"),
     ("python313", "python3"),
     ("sqlite", "sqlite3"),
@@ -356,30 +403,34 @@ fn single_edit(left: &str, right: &str) -> bool {
     }
 }
 
+/// Read one bundled recipe to seed a private recipe directory.
+#[must_use]
+pub fn bundled_recipe(name: &str) -> Option<&'static str> {
+    CATALOG
+        .iter()
+        .find(|(key, _)| *key == name)
+        .map(|(_, text)| *text)
+}
+
 fn source(name: &str, recipes: Option<&Path>) -> Result<String, String> {
     if let Some(dir) = recipes {
         let file = dir.join(format!("{name}.mr"));
         return fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()));
     }
-    CATALOG
-        .iter()
-        .find(|(key, _)| *key == name)
-        .map(|(_, text)| (*text).to_owned())
-        .ok_or_else(|| {
-            let hint =
-                if let Some((key, _)) = CATALOG.iter().find(|(key, _)| single_edit(name, key)) {
-                    format!("did you mean `{key}`?")
-                } else if let Some(key) = os::suggest(name) {
-                    if CATALOG.iter().any(|(native, _)| *native == key) {
-                        format!("did you mean `{key}`?")
-                    } else {
-                        format!("`{key}` is available for system.mr. Try lithra os search {key}")
-                    }
-                } else {
-                    "try lithra list".into()
-                };
-            format!("unknown package {name:?} ({hint})")
-        })
+    bundled_recipe(name).map(str::to_owned).ok_or_else(|| {
+        let hint = if let Some((key, _)) = CATALOG.iter().find(|(key, _)| single_edit(name, key)) {
+            format!("did you mean `{key}`?")
+        } else if let Some(key) = os::suggest(name) {
+            if CATALOG.iter().any(|(native, _)| *native == key) {
+                format!("did you mean `{key}`?")
+            } else {
+                format!("`{key}` is available for system.mr. Try lithra os search {key}")
+            }
+        } else {
+            "try lithra list".into()
+        };
+        format!("unknown package {name:?} ({hint})")
+    })
 }
 
 fn evaluate(name: &str, recipes: Option<&Path>, options: Option<&str>) -> Result<Package, String> {
@@ -471,6 +522,17 @@ impl Package {
         if matches!(self.build, Build::Linux(_) | Build::Forge(_)) && !self.dependencies.is_empty()
         {
             return Err("Linux images take only pinned file inputs".into());
+        }
+        let tool = match self.build {
+            Build::Node(_) => Some("nodejs"),
+            Build::Python(_) => Some("python3"),
+            Build::Meson(_) => Some("meson"),
+            _ => None,
+        };
+        if let Some(name) = tool
+            && self.dependencies.first().map(String::as_str) != Some(name)
+        {
+            return Err(format!("expected {name} as the first dependency"));
         }
         self.build.validate()
     }

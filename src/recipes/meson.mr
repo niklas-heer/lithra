@@ -1,0 +1,14 @@
+import lithra
+
+/// Configure projects with Meson and a private Python runtime.
+pub pure fn package() -> lithra.Package {
+    let version = "1.13.0"
+    let source = lithra.Script(
+        url: f"https://files.pythonhosted.org/packages/03/4f/0791ef3439e8fb4c23bd300c877ee5f44609b8e5f27013aab25c78293e34/meson-{version}.tar.gz",
+        sha256: "sha256-nGiagKc71R2Yho9GPzVUpk5N74OKYJwr/SI/BIsMLQI=",
+        binary: "meson",
+        entry: "meson.py",
+        files: ["meson.py", "mesonbuild", "COPYING"],
+    )
+    lithra.Package(name: "meson", version, dependencies: ["python3"], build: lithra.Build::Python(source))
+}

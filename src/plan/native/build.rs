@@ -138,6 +138,10 @@ impl Store {
                     out,
                 )?;
             }
+            Build::CMake(s) => builder.project(s, guest, out, false)?,
+            Build::Meson(s) => builder.project(s, guest, out, true)?,
+            Build::Node(s) => builder.script(s, guest, out, "node")?,
+            Build::Python(s) => builder.script(s, guest, out, "python3")?,
             Build::Make(s) => builder.make_files(s, out)?,
             Build::Cargo(s) => builder.cargo(s, guest, out, self.offline)?,
             Build::Go(s) => {
@@ -192,6 +196,7 @@ struct Builder<'a> {
     include: std::ffi::OsString,
     lib: std::ffi::OsString,
     pkg_config: std::ffi::OsString,
+    prefixes: std::ffi::OsString,
 }
 
 impl<'a> Builder<'a> {
@@ -234,6 +239,7 @@ impl<'a> Builder<'a> {
             include: paths("include")?,
             lib: paths("lib")?,
             pkg_config: paths("lib/pkgconfig")?,
+            prefixes: paths("")?,
         })
     }
 
@@ -280,9 +286,161 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
+    fn tool(&self) -> io::Result<&Path> {
+        self.inputs
+            .first()
+            .map(PathBuf::as_path)
+            .ok_or_else(|| Error::other("missing tool dependency"))
+    }
+
+    fn project(
+        &mut self,
+        spec: &crate::plan::Project,
+        guest: &Path,
+        out: &Path,
+        meson: bool,
+    ) -> io::Result<()> {
+        let build = guest.join("build");
+        let dest = guest.join("dest");
+        let jobs = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(8)
+            .to_string();
+        if self.sdk.is_some() {
+            Sdk::drivers(self.work)?;
+        }
+        if meson {
+            let program = if self.sdk.is_some() {
+                PathBuf::from("/inputs/0/bin/meson")
+            } else {
+                self.tool()?.join("bin/meson")
+            };
+            self.run(
+                Command::new(&program)
+                    .arg("setup")
+                    .arg(&build)
+                    .args(&spec.configure)
+                    .args([
+                        "--prefix=/usr",
+                        "--libdir=lib",
+                        "--buildtype=release",
+                        "--default-library=static",
+                        "--wrap-mode=nodownload",
+                    ]),
+            )?;
+            self.run(
+                Command::new(&program)
+                    .args(["compile", "-j", &jobs, "-C"])
+                    .arg(&build),
+            )?;
+            self.run(
+                Command::new(&program)
+                    .args(["install", "--no-rebuild", "-C"])
+                    .arg(&build)
+                    .env("DESTDIR", &dest),
+            )?;
+        } else {
+            let mut configure = Command::new("cmake");
+            configure
+                .args(["-S", ".", "-B"])
+                .arg(&build)
+                .args([
+                    "-G",
+                    "Ninja",
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DBUILD_SHARED_LIBS=OFF",
+                ])
+                .args(&spec.configure)
+                .args([
+                    "-DCMAKE_INSTALL_PREFIX=/usr",
+                    "-DCMAKE_INSTALL_LIBDIR=lib",
+                    "-DFETCHCONTENT_FULLY_DISCONNECTED=ON",
+                ]);
+            if self.sdk.is_some() {
+                configure.args([
+                    "-DCMAKE_C_COMPILER=/work/drivers/gcc",
+                    "-DCMAKE_CXX_COMPILER=/work/drivers/g++",
+                    "-DCMAKE_EXE_LINKER_FLAGS=-static",
+                ]);
+            }
+            if !self.inputs.is_empty() {
+                configure.env("CMAKE_PREFIX_PATH", &self.prefixes);
+            }
+            self.run(&mut configure)?;
+            self.run(
+                Command::new("cmake")
+                    .arg("--build")
+                    .arg(&build)
+                    .args(["--parallel", &jobs]),
+            )?;
+            self.run(
+                Command::new("cmake")
+                    .arg("--install")
+                    .arg(&build)
+                    .env("DESTDIR", &dest),
+            )?;
+        }
+        fs::rename(self.work.join("dest/usr"), out)
+            .map_err(|e| Error::other(format!("expected an install target under /usr: {e}")))
+    }
+
+    fn script(
+        &mut self,
+        spec: &crate::plan::Script,
+        guest: &Path,
+        out: &Path,
+        interpreter: &str,
+    ) -> io::Result<()> {
+        let runtime = self.tool()?;
+        let root = self.source.canonicalize()?;
+        let app = out.join("lib/lithra-apps").join(&spec.binary);
+        fs::create_dir_all(out.join("bin"))?;
+        let bin = format!("bin/{interpreter}");
+        copy_member(&runtime.join(&bin), &app.join(&bin), runtime)?;
+        if interpreter == "python3" {
+            merge(&runtime.join("lib"), &app.join("lib"), runtime)?;
+        }
+        let source = app.join("source");
+        merge_if(&root, &source, &root, &|path| {
+            path.file_name().is_none_or(|name| name != "__pycache__")
+                && path.extension().is_none_or(|ext| ext != "pyc")
+                && (path.parent() != Some(&root)
+                    || spec.files.is_empty()
+                    || spec.files.iter().any(|name| path == root.join(name)))
+        })?;
+        for file in &spec.files {
+            if !source.join(file).try_exists()? {
+                return Err(Error::other(format!("missing script input {file}")));
+            }
+        }
+        if !source.join(&spec.entry).is_file() {
+            return Err(Error::other(format!("missing script entry {}", spec.entry)));
+        }
+        if interpreter == "node" {
+            check_modules(&source)?;
+        }
+        fs::write(app.join("entry"), &spec.entry)?;
+        fs::write(self.work.join("launch.c"), include_str!("launch.c"))?;
+        let target = guest
+            .join(out.strip_prefix(self.work).map_err(Error::other)?)
+            .join("bin")
+            .join(&spec.binary);
+        self.run(
+            Command::new("cc")
+                .args(["-static", "-Os", "-s"])
+                .arg(format!("-DINTERPRETER=\"{interpreter}\""))
+                .arg(guest.join("launch.c"))
+                .arg("-o")
+                .arg(target),
+        )
+    }
+
     fn make_files(&mut self, spec: &crate::plan::Makefile, out: &Path) -> io::Result<()> {
         if self.sdk.is_some() {
             Sdk::drivers(self.work)?;
+        }
+        if let Some((program, args)) = spec.prepare.split_first() {
+            self.run(Command::new(program).args(args))?;
         }
         if !spec.configure.is_empty() {
             self.run(Command::new("./configure").args(&spec.configure))?;
@@ -375,6 +533,38 @@ impl<'a> Builder<'a> {
     }
 }
 
+// Never resolve through a host npm installation or run install hooks.
+fn check_modules(source: &Path) -> io::Result<()> {
+    use std::io::Read as _;
+    let file = File::open(source.join("package.json"))?;
+    let manifest: serde_json::Value = serde_json::from_reader(file.take(1024 * 1024))?;
+    if let Some(deps) = manifest.get("dependencies") {
+        let deps = deps
+            .as_object()
+            .ok_or_else(|| Error::other("expected an object for package.json dependencies"))?;
+        for name in deps.keys() {
+            if manifest
+                .get("optionalDependencies")
+                .is_some_and(|optional| optional.get(name).is_some())
+            {
+                continue;
+            }
+            if name.split('/').any(|part| matches!(part, "" | "." | ".."))
+                || !source
+                    .join("node_modules")
+                    .join(name)
+                    .join("package.json")
+                    .is_file()
+            {
+                return Err(Error::other(format!(
+                    "missing Node.js dependency {name:?}. Include it in node_modules in the source archive"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn toolkit(inputs: &[PathBuf], out: &Path) -> io::Result<()> {
     for input in inputs {
         // Preserve relocatable runtime data while leaving build headers and
@@ -384,10 +574,27 @@ fn toolkit(inputs: &[PathBuf], out: &Path) -> io::Result<()> {
             "share/man",
             "share/git-core",
             "share/bison",
+            "lib/lithra-apps",
             "lib/python3.13",
         ] {
             if input.join(sub).try_exists()? {
                 merge(&input.join(sub), &out.join(sub), input)?;
+            }
+        }
+        // CMake finds its modules by version relative to the installed binary.
+        let share = input.join("share");
+        if share.is_dir() {
+            for item in fs::read_dir(share)? {
+                let item = item?;
+                if item.file_name().to_string_lossy().starts_with("cmake-")
+                    && item.file_type()?.is_dir()
+                {
+                    merge(
+                        &item.path(),
+                        &out.join("share").join(item.file_name()),
+                        input,
+                    )?;
+                }
             }
         }
         let stdlib = "lib/python313.zip";
@@ -418,12 +625,24 @@ fn copy_member(src: &Path, target: &Path, root: &Path) -> io::Result<()> {
 }
 
 fn merge(src: &Path, dest: &Path, root: &Path) -> io::Result<()> {
+    merge_if(src, dest, root, &|_| true)
+}
+
+fn merge_if(
+    src: &Path,
+    dest: &Path,
+    root: &Path,
+    include: &dyn Fn(&Path) -> bool,
+) -> io::Result<()> {
     fs::create_dir_all(dest)?;
     for item in fs::read_dir(src)? {
         let item = item?;
+        if !include(&item.path()) {
+            continue;
+        }
         let target = dest.join(item.file_name());
         if item.file_type()?.is_dir() {
-            merge(&item.path(), &target, root)?;
+            merge_if(&item.path(), &target, root, include)?;
         } else {
             copy_member(&item.path(), &target, root)?;
         }

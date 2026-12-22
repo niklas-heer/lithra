@@ -366,8 +366,17 @@ fn detects_build_systems_and_explains_unsupported_ones() {
     for (files, extra, reason) in [
         (&[cargo][..], &[][..], "need a Cargo.lock"),
         (&[module], &[], "need a main package"),
-        (&[("CMakeLists.txt", "")], &[], "CMake project"),
-        (&[("meson.build", "")], &[], "Meson project"),
+        (&[("package.json", "{}")], &[], "package.json bin"),
+        (
+            &[("package.json", r#"{"bin":{"x":"../escape"}}"#)],
+            &[],
+            "entry path",
+        ),
+        (
+            &[("package.json", r#"{"bin":{"a":"x","b":"y"}}"#)],
+            &[],
+            "--binary",
+        ),
         (&[("configure.ac", "")], &[], "release archive"),
         (&[cargo, lock, module, main], &[], "several build systems"),
         (&[cargo, lock], &["--build", "go"], "no go.mod"),
@@ -407,7 +416,7 @@ fn makefile_package_from_bzip2_builds_offline_and_exports_its_notice() {
         &[
             (
                 "Makefile",
-                "all:\n\tprintf '#!/bin/sh\\necho $(GREETING)\\n' > demo\n\tchmod +x demo\n",
+                "all: prepared\n\tprintf '#!/bin/sh\\necho $(GREETING)\\n' > demo\n\tchmod +x demo\n",
             ),
             ("LICENSE", "example license"),
         ],
@@ -434,6 +443,15 @@ fn makefile_package_from_bzip2_builds_offline_and_exports_its_notice() {
     ]);
     let recipe = p.read("recipes/demo.mr");
     assert!(recipe.contains("Build::Make("));
+    fs::write(
+        p.path("recipes/demo.mr"),
+        recipe.replace(
+            "args: [",
+            r#"prepare: ["touch", "prepared"],
+        args: ["-f", "Makefile", "#,
+        ),
+    )
+    .unwrap();
     let report = p.ok(&[
         "package",
         "test",
@@ -469,4 +487,185 @@ fn makefile_package_from_bzip2_builds_offline_and_exports_its_notice() {
         fs::write(p.path("recipes/demo.mr"), recipe.replace("bin/demo", path)).unwrap();
         p.fails(&["plan", "demo", "--recipes", "recipes"], "invalid make");
     }
+}
+
+#[test]
+fn out_of_tree_projects_pin_their_tool_inputs() {
+    let p = Project::new();
+    archive(
+        &p.path("project.tgz"),
+        &[
+            ("Makefile", "all:\n\tfalse\n"),
+            ("meson.build", "project('tool', 'c')"),
+            ("CMakeLists.txt", "project(tool)"),
+        ],
+    );
+    for (name, method) in [("cmake", "CMake"), ("meson", "Meson")] {
+        let package = format!("demo-{name}");
+        p.ok(&[
+            "package",
+            "init",
+            &package,
+            "--build",
+            name,
+            "--configure=-Danswer=42",
+            "--version",
+            "1",
+            "--url",
+            "https://example.org/project-1.tgz",
+            "--archive",
+            "project.tgz",
+            "--offline",
+        ]);
+        let recipe = p.read(&format!("recipes/{package}.mr"));
+        assert!(recipe.contains(&format!("Build::{method}(source)")));
+        assert!(recipe.contains(r#"configure: ["-Danswer=42"]"#));
+        let tree = p.ok(&["plan", &package, "--recipes", "recipes", "--tree"]);
+        if name == "meson" {
+            for dep in ["meson", "python3", "sqlite3", "zlib"] {
+                assert!(tree.contains(&format!("{dep} ")), "{tree}");
+                assert!(p.path(&format!("recipes/{dep}.mr")).is_file());
+            }
+        }
+    }
+}
+
+#[test]
+fn node_selects_the_command_and_refuses_a_moved_entry_on_update() {
+    let p = Project::new();
+    archive(
+        &p.path("cli.tgz"),
+        &[
+            (
+                "package.json",
+                r#"{"bin":{"tool":"./bin/cli.js","other":"other.js"}}"#,
+            ),
+            ("bin/cli.js", "process.exit(0)"),
+        ],
+    );
+    p.ok(&[
+        "package",
+        "init",
+        "demo",
+        "--version",
+        "1",
+        "--binary",
+        "tool",
+        "--url",
+        "https://example.org/cli-1.tgz",
+        "--archive",
+        "cli.tgz",
+        "--offline",
+    ]);
+    let text = p.read("recipes/demo.mr");
+    assert!(text.contains(r#"entry: "bin/cli.js""#));
+    assert!(text.contains(r#"dependencies: ["nodejs"]"#));
+    let runtime = p.read("recipes/nodejs.mr");
+    archive(
+        &p.path("cli.tgz"),
+        &[
+            (
+                "package.json",
+                r#"{"name":"@team/different","bin":"other.js"}"#,
+            ),
+            ("other.js", "process.exit(1)"),
+        ],
+    );
+    p.fails(
+        &[
+            "package",
+            "update",
+            "demo",
+            "--version",
+            "2",
+            "--archive",
+            "cli.tgz",
+            "--offline",
+        ],
+        "moved",
+    );
+    assert_eq!(text, p.read("recipes/demo.mr"));
+    p.ok(&[
+        "package",
+        "init",
+        "another",
+        "--version",
+        "2",
+        "--url",
+        "https://example.org/cli-2.tgz",
+        "--archive",
+        "cli.tgz",
+        "--offline",
+    ]);
+    assert!(
+        p.read("recipes/another.mr")
+            .contains(r#"binary: "different""#)
+    );
+    assert_eq!(runtime, p.read("recipes/nodejs.mr"));
+}
+
+#[test]
+fn node_cli_carries_its_declared_runtime_and_requires_vendored_modules() {
+    // A small interpreter fixture makes runtime selection visible without building V8.
+    let p = Project::new();
+    archive(
+        &p.path("node.tgz"),
+        &[(
+            "Makefile",
+            "all:\n\tprintf '#!/bin/sh\\ncat \"$$1\"\\necho \"$$2\"\\n' >node\n\tchmod +x node\n",
+        )],
+    );
+    p.ok(&[
+        "package",
+        "init",
+        "nodejs",
+        "--binary",
+        "node",
+        "--version",
+        "1",
+        "--url",
+        "https://example.org/node-1.tgz",
+        "--archive",
+        "node.tgz",
+        "--offline",
+    ]);
+    let runtime = p.read("recipes/nodejs.mr");
+    let manifest = (
+        "package.json",
+        r#"{"bin":{"tool":"cli.js"},"dependencies":{"@team/lib":"1"}}"#,
+    );
+    for name in ["missing", "complete"] {
+        let mut files = vec![manifest, ("cli.js", "declared interpreter\n")];
+        if name == "complete" {
+            files.push(("node_modules/@team/lib/package.json", "{}"));
+        }
+        archive(&p.path("tool.tgz"), &files);
+        p.ok(&[
+            "package",
+            "init",
+            name,
+            "--version",
+            "1",
+            "--url",
+            "https://example.org/tool-1.tgz",
+            "--archive",
+            "tool.tgz",
+            "--offline",
+        ]);
+    }
+    assert_eq!(runtime, p.read("recipes/nodejs.mr"));
+    p.fails(
+        &["package", "test", "missing", "--offline"],
+        "missing Node.js dependency",
+    );
+    let out = p.ok(&[
+        "package",
+        "test",
+        "complete",
+        "--offline",
+        "--",
+        "tool",
+        "two words",
+    ]);
+    assert!(out.contains("declared interpreter\ntwo words"), "{out}");
 }

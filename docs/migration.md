@@ -59,13 +59,12 @@ Lithra generates this project.
 
 ```
 // Converted from flake.nix, shell default.
-// TODO line 9: no recipe for nodejs. Install it separately or package it
 // TODO line 12: shellHook does not run in Lithra. Put its commands in a task
 import lithra
 
 pub pure fn dev() -> lithra.Dev {
     lithra.Dev(
-        packages: ["jq", "make"],
+        packages: ["jq", "make", "nodejs"],
         tasks: [
             lithra.Task(name: "count", command: ["bash", "-c", "jq length \"$@\"", "count"]),
         ],
@@ -73,7 +72,7 @@ pub pure fn dev() -> lithra.Dev {
 }
 ```
 
-Run the script with `lithra dev --task count -- file.json`. Lithra keeps the host's PATH after its own tools, so Node.js can still come from the host.
+Run the script with `lithra dev --task count -- file.json`. Run `lithra dev -- node --version` to check the selected Node.js version. Both `nodejs` and `nodejs_22` map to Node.js 22. Add `npm` separately if you use it. Lithra also recognizes `cmake`, `meson` and `ninja`.
 
 Lithra evaluates the new file and resolves every package before writing it. If no tool has a recipe, it reports the list and writes nothing. Add `--strict` to stop whenever anything needs manual work.
 

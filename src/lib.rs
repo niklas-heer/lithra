@@ -26,7 +26,9 @@ mod tests {
 mod plan;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use plan::BootstrapSource;
-pub use plan::{Dev, Plan, Receipt, Store, capsule, catalog, nix_package, os, search};
+pub use plan::{
+    Dev, Plan, Receipt, Store, bundled_recipe, capsule, catalog, nix_package, os, search,
+};
 
 /// Start Lithra's namespace launcher in a fresh, single-threaded process.
 #[must_use]

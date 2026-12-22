@@ -75,6 +75,13 @@ tar -xzf "$work/starter.tar.gz" -C "$work/verify"
         env -i PATH=/missing ./lithra dev --offline --task check | grep -Fx 42
         env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- lua -e 'print(6 * 7)' | grep -Fx 42
         env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- git --version
+        env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- node -p '6 * 7' | grep -Fx 42
+        # Exercise libc name lookup on the host as well as running in an empty root.
+        env -i PATH=/missing ./lithra dev --offline -f catalog.mr -- node -e \
+            'require("node:dns").lookup("localhost", error => { if (error) throw error })'
+        for tool in npm cmake meson ninja; do
+            env -i PATH=/missing HOME="$PWD" ./lithra dev --offline -f catalog.mr -- "$tool" --version
+        done
     else
         env -i PATH=/missing ./lithra dev --offline --task hello | grep -F 'Hello from Lithra'
     fi

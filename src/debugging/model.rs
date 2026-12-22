@@ -86,6 +86,10 @@ pub(super) struct PackageView {
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub(super) enum BuildView {
     Configure(SourceView),
+    CMake(SourceView),
+    Meson(SourceView),
+    Python(ScriptView),
+    Node(ScriptView),
     Make(MakeView),
     Cargo(CrateView),
     Go(ModuleView),
@@ -94,9 +98,22 @@ pub(super) enum BuildView {
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ScriptView {
+    pub url: String,
+    pub sha256: String,
+    pub binary: String,
+    pub entry: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub(super) struct MakeView {
     pub url: String,
     pub sha256: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prepare: Vec<String>,
     pub configure: Vec<String>,
     pub args: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -150,6 +167,10 @@ impl BuildView {
     #[must_use]
     pub(super) const fn kind(&self) -> &'static str {
         match self {
+            Self::CMake(_) => "cmake",
+            Self::Meson(_) => "meson",
+            Self::Python(_) => "python",
+            Self::Node(_) => "node",
             Self::Make(_) => "make",
             Self::Configure(_) => "source",
             Self::Cargo(_) => "cargo",

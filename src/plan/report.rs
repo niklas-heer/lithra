@@ -6,6 +6,10 @@ use super::{Build, CATALOG, Package, Plan, evaluate};
 impl Package {
     fn label(&self) -> String {
         let kind = match self.build {
+            Build::CMake(_) => "cmake",
+            Build::Meson(_) => "meson",
+            Build::Node(_) => "node",
+            Build::Python(_) => "python",
             Build::Make(_) => "make",
             Build::Configure(_) => "source",
             Build::Cargo(_) => "cargo",
@@ -205,7 +209,21 @@ impl Plan {
             Some(Build::Make(spec)) if spec.files.contains_key(&format!("bin/{}", self.root)) => {
                 Ok(&self.root)
             }
-            Some(Build::Configure(_)) => Ok(&self.root),
+            Some(Build::Node(s) | Build::Python(s)) => Ok(&s.binary),
+            Some(Build::Make(spec)) => {
+                let mut commands = spec
+                    .files
+                    .keys()
+                    .filter_map(|path| path.strip_prefix("bin/"));
+                match (commands.next(), commands.next()) {
+                    (Some(name), None) => Ok(name),
+                    _ => Err(format!(
+                        "choose a command: lithra run {} -- PROGRAM",
+                        self.root
+                    )),
+                }
+            }
+            Some(Build::Configure(_) | Build::CMake(_) | Build::Meson(_)) => Ok(&self.root),
             _ => Err(format!(
                 "choose a command: lithra run {} -- PROGRAM",
                 self.root
@@ -300,6 +318,20 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
                 lines.push(format!("  + {} {}", input.name, input.version));
             }
         }
+    } else if let (Build::Node(a), Build::Node(b)) | (Build::Python(a), Build::Python(b)) =
+        (&old.build, &new.build)
+    {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "binary", &a.binary, &b.binary);
+        field(lines, "entry", &a.entry, &b.entry);
+        field(lines, "files", &a.files, &b.files);
+    } else if let (Build::CMake(a), Build::CMake(b)) | (Build::Meson(a), Build::Meson(b)) =
+        (&old.build, &new.build)
+    {
+        field(lines, "url", &a.url, &b.url);
+        field(lines, "sha256", &a.sha256, &b.sha256);
+        field(lines, "configure", &a.configure, &b.configure);
     } else if let (Build::Configure(a), Build::Configure(b)) = (&old.build, &new.build) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
@@ -308,6 +340,7 @@ fn changes(old: &Package, new: &Package, lines: &mut Vec<String>) {
         field(lines, "url", &a.url, &b.url);
         field(lines, "sha256", &a.sha256, &b.sha256);
         field(lines, "configure", &a.configure, &b.configure);
+        field(lines, "prepare", &a.prepare, &b.prepare);
         field(lines, "args", &a.args, &b.args);
         field(lines, "finish", &a.finish, &b.finish);
         field(lines, "files", &a.files, &b.files);

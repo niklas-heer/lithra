@@ -1,0 +1,27 @@
+import lithra
+
+/// Run JavaScript with Node.js 22.
+pub pure fn package() -> lithra.Package {
+    let version = "22.24.0"
+    let source = lithra.Makefile(
+        url: f"https://nodejs.org/dist/v{version}/node-v{version}.tar.xz",
+        sha256: "sha256-lhJqZCInpg3CwrMNje13EUHanhJpA2GObOKmrG1FIQI=",
+        // A static glibc must not load a second libc through the host's NSS plugins.
+        prepare: [
+            "python3", "-c",
+            "import sys; open('src/node_main.cc', 'a').write(sys.argv[1])",
+            "\n#ifdef __GLIBC__\n" +
+            "#include <nss.h>\n#include <stdlib.h>\n" +
+            "__attribute__((constructor)) static void lithra_lookup() {\n" +
+            "  if (__nss_configure_lookup(\"hosts\", \"files dns\") ||\n" +
+            "      __nss_configure_lookup(\"passwd\", \"files\") ||\n" +
+            "      __nss_configure_lookup(\"group\", \"files\") ||\n" +
+            "      __nss_configure_lookup(\"services\", \"files\")) abort();\n" +
+            "}\n#endif\n",
+        ],
+        configure: ["--prefix=/usr", "--fully-static", "--with-intl=full-icu", "--without-node-snapshot"],
+        args: ["node", "CXX=g++", "CC=gcc", "CXXFLAGS=-O1 -g0", "CFLAGS=-O1 -g0"],
+        files: ["bin/node": "out/Release/node"],
+    )
+    lithra.Package(name: "nodejs", version, build: lithra.Build::Make(source))
+}

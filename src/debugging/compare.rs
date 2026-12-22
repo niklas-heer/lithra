@@ -535,6 +535,9 @@ fn describe_initial_options(build: &BuildView) -> Vec<String> {
     let mut out = Vec::new();
     match build {
         BuildView::Make(src) => {
+            if !src.prepare.is_empty() {
+                out.push(format!("prepare: {:?}", src.prepare));
+            }
             out.push(format!("configure: {:?}", src.configure));
             out.push(format!("args: {:?}", src.args));
             if !src.finish.is_empty() {
@@ -542,7 +545,14 @@ fn describe_initial_options(build: &BuildView) -> Vec<String> {
             }
             out.push(format!("files: {:?}", src.files));
         }
-        BuildView::Configure(src) => {
+        BuildView::Python(src) | BuildView::Node(src) => {
+            out.push(format!("binary: {}", src.binary));
+            out.push(format!("entry: {}", src.entry));
+            if !src.files.is_empty() {
+                out.push(format!("files: {:?}", src.files));
+            }
+        }
+        BuildView::CMake(src) | BuildView::Meson(src) | BuildView::Configure(src) => {
             if !src.configure.is_empty() {
                 out.push(format!("configure: {:?}", src.configure));
             }
@@ -581,6 +591,9 @@ fn diff_build(before: &BuildView, after: &BuildView) -> (Vec<String>, Vec<String
             if a.configure != b.configure {
                 options.push(format!("configure: {:?} -> {:?}", a.configure, b.configure));
             }
+            if a.prepare != b.prepare {
+                options.push(format!("prepare: {:?} -> {:?}", a.prepare, b.prepare));
+            }
             if a.args != b.args {
                 options.push(format!("args: {:?} -> {:?}", a.args, b.args));
             }
@@ -591,7 +604,26 @@ fn diff_build(before: &BuildView, after: &BuildView) -> (Vec<String>, Vec<String
                 options.push(format!("files: {:?} -> {:?}", a.files, b.files));
             }
         }
-        (BuildView::Configure(a), BuildView::Configure(b)) => {
+        (BuildView::Python(a), BuildView::Python(b)) | (BuildView::Node(a), BuildView::Node(b)) => {
+            if a.url != b.url {
+                sources.push(format!("url: {} -> {}", a.url, b.url));
+            }
+            if a.sha256 != b.sha256 {
+                sources.push(format!("sha256: {} -> {}", a.sha256, b.sha256));
+            }
+            if a.binary != b.binary {
+                options.push(format!("binary: {} -> {}", a.binary, b.binary));
+            }
+            if a.files != b.files {
+                options.push(format!("files: {:?} -> {:?}", a.files, b.files));
+            }
+            if a.entry != b.entry {
+                options.push(format!("entry: {} -> {}", a.entry, b.entry));
+            }
+        }
+        (BuildView::CMake(a), BuildView::CMake(b))
+        | (BuildView::Meson(a), BuildView::Meson(b))
+        | (BuildView::Configure(a), BuildView::Configure(b)) => {
             if a.url != b.url {
                 sources.push(format!("url: {} -> {}", a.url, b.url));
             }

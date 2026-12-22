@@ -22,12 +22,48 @@ The first download decides the checksum in the recipe. Compare it with the one t
 | --- | --- | --- |
 | `Makefile`, `makefile` or `GNUmakefile` | `make`, then copy selected outputs | `--binary`, `--make-arg`, `--configure` |
 | Executable `configure` | `./configure`, `make`, `make install` | `--configure=--disable-nls`, `--fixed-prefix` |
+| `CMakeLists.txt` | CMake with Ninja, then `cmake --install` | `--configure=-DBUILD_TESTING=OFF` |
+| `meson.build` | Meson with Ninja, then `meson install` | `--configure=-Dtests=false` if the project defines `tests` |
+| `package.json` with `bin` | Install a JavaScript command with Node.js | `--binary` |
 | `Cargo.toml` and `Cargo.lock` | `cargo build --locked` | `--binary`, `--feature` |
 | `go.mod` and a `main` package | `go build` | `--binary`, `--ldflags` |
 
-Use a gzip, XZ or bzip2 tar archive with one top-level directory. Lithra detects compression from the file contents. When a project has a Makefile alongside another supported build system, Lithra prefers the other build system. Choose `--build make` to override that choice. CMake, Meson, Zig, Python packaging and Node.js projects still need a supported build file.
+Use a gzip, XZ or bzip2 tar archive with one top-level directory. Lithra detects compression from the file contents. When a project has a Makefile alongside another supported build system, Lithra prefers the other build system. Choose `--build make` to override that choice. For an archive that supports several builds, pass `--build cmake`, `--build meson` or another method from `lithra package init --help`.
 
-For example, the following commands build the directory viewer tree and compare two builds.
+### Build a CMake or Meson project
+
+```sh
+lithra package init ninja --version 1.12.1 --build cmake \
+  --url https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1.12.1 \
+  --configure=-DBUILD_TESTING=OFF
+lithra package test ninja -- ninja --version
+```
+
+Both builders stage the project's install rules under `/usr`. Repeat `--configure` for each option. The SDK supplies CMake and Ninja. For Meson, `init` adds the [Meson recipe](../src/recipes/meson.mr) and its Python dependencies to your recipe directory. If you already have a recipe for a tool, Lithra uses your copy. Include subprojects in the archive or provide them as declared inputs. Lithra disables CMake FetchContent downloads and Meson wrap downloads.
+
+### Package a Node.js command
+
+Use an archive with a `package.json` like this one and include the files the command imports.
+
+```json
+{"name":"@team/greet","bin":"./cli.js","type":"module"}
+```
+
+```sh
+lithra package init greet --version 1.0 --url https://example.org/greet-1.0.tgz \
+  --archive greet-1.0.tgz --offline
+lithra package test greet --offline -- greet
+```
+
+Replace the example URL with the source of your archive. The offline test needs the pinned Node.js sources and a prepared SDK. The first source build compiles V8 and can take a long time. For a `bin` object with several commands, use `--binary NAME` to select one.
+
+Lithra puts `nodejs` first in the recipe's dependencies and copies its recipe beside yours. The executable finds its private runtime and source directory relative to itself, even after export. This costs an extra copy of Node.js per command. Use self-contained JavaScript or include `node_modules` in the archive. Lithra checks for direct runtime dependencies. It does not resolve a lockfile, run npm lifecycle scripts, transpile code or compile native extensions.
+
+Review the archive before sharing it. By default, Lithra packages the whole project except Python bytecode caches. To ship only the files you need, set `files: ["package.json", "cli.js", "lib"]` in the `lithra.Script` record. Each name selects a top-level file or directory. Keep secrets out of the archive.
+
+### Select Makefile outputs
+
+The following commands build the directory viewer tree and compare two builds.
 
 ```sh
 lithra package init tree --version 2.2.1 --make-arg tree \
@@ -37,7 +73,7 @@ lithra package test tree --rebuild -- tree --version
 
 The generated recipe expects an executable named `tree` at the source root. Pass `--binary` for a different name. To install multiple outputs or a nested file, edit the `files` map in the recipe. Each entry maps the destination to a path inside the build directory, such as `"bin/lua": "src/lua"`. Destinations must be under `bin`, `lib`, `include` or `share`. Lithra reserves `share/lithra`.
 
-A nonempty `configure` list runs `./configure` before make. The optional `finish` list runs one program with its arguments after make and before copying outputs. These steps execute code. Review the recipe and source before testing. The [Python recipe](../src/recipes/python3.mr) uses its freshly built interpreter to pack the standard library.
+The optional `prepare` list runs one program with its arguments in the extracted source tree. The [Node.js recipe](../src/recipes/nodejs.mr) uses it to select the static runtime’s built-in name services. A nonempty `configure` list runs `./configure` after preparation and before make. The optional `finish` list runs one program with its arguments after make and before copying outputs. These steps execute code. Review the recipe and source before testing. The [Python recipe](../src/recipes/python3.mr) uses its freshly built interpreter to pack the standard library.
 
 With the native SDK, builds have no network access. Cargo and Go projects can only use dependencies that the SDK already includes. For other projects, use `LITHRA_HOST_TOOLS=1`.
 

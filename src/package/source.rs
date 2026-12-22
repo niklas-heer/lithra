@@ -42,6 +42,7 @@ pub struct Project {
     cargo: String,
     module: String,
     go_main: bool,
+    package_json: String,
 }
 
 struct Hasher<W> {
@@ -199,12 +200,13 @@ fn scan(file: File) -> io::Result<Project> {
             && !name.ends_with("_test.go");
         if name == "configure" {
             project.runnable_configure = entry.header().mode()? & 0o111 != 0;
-        } else if go || matches!(name, "Cargo.toml" | "go.mod") {
+        } else if go || matches!(name, "Cargo.toml" | "go.mod" | "package.json") {
             let mut bytes = Vec::new();
             entry.by_ref().take(MAX_MANIFEST).read_to_end(&mut bytes)?;
             let text = String::from_utf8_lossy(&bytes).into_owned();
             match name {
                 "Cargo.toml" => project.cargo = text,
+                "package.json" => project.package_json = text,
                 "go.mod" => project.module = text,
                 _ => project.go_main |= text.lines().any(|line| line.trim() == "package main"),
             }
@@ -229,6 +231,9 @@ impl Project {
             (Kind::Configure, "configure"),
             (Kind::Cargo, "Cargo.toml"),
             (Kind::Go, "go.mod"),
+            (Kind::CMake, "CMakeLists.txt"),
+            (Kind::Meson, "meson.build"),
+            (Kind::Node, "package.json"),
         ]
         .into_iter()
         .filter(|(_, file)| self.has(file))
@@ -252,7 +257,9 @@ impl Project {
             (None, [kind]) => *kind,
             (None, []) => return Err(self.unsupported()),
             (None, _) => {
-                return Err("the archive supports several build systems. Choose configure, cargo or go with --build".into());
+                return Err(
+                    "the archive supports several build systems. Choose one with --build".into(),
+                );
             }
         };
         match kind {
@@ -270,23 +277,56 @@ impl Project {
     }
 
     fn unsupported(&self) -> String {
-        let hints = [
-            ("CMakeLists.txt", "CMake"),
-            ("meson.build", "Meson"),
-            ("build.zig", "Zig"),
-            ("pyproject.toml", "Python"),
-            ("package.json", "Node.js"),
-        ];
+        let hints = [("build.zig", "Zig"), ("pyproject.toml", "Python")];
         if self.has("configure.ac") {
             return "this archive has configure.ac but no configure script. Use the project's release archive instead of a repository snapshot".into();
         }
-        let supported = "Lithra builds projects with a configure script, Makefile, Cargo.lock or a Go main package";
+        let supported = "Lithra builds projects with a configure script, Makefile, CMakeLists.txt, meson.build, package.json, Cargo.lock or a Go main package";
         for (file, name) in hints {
             if self.has(file) {
                 return format!("this is a {name} project. {supported}");
             }
         }
         format!("no supported build file found. {supported}")
+    }
+
+    /// Select a declared CLI without running package scripts.
+    pub fn node(&self, wanted: Option<&str>) -> Result<(String, String), String> {
+        let manifest: serde_json::Value = serde_json::from_str(&self.package_json)
+            .map_err(|e| format!("invalid package.json: {e}"))?;
+        let (name, entry) = match manifest.get("bin").unwrap_or(&serde_json::Value::Null) {
+            serde_json::Value::String(path) => {
+                let name = manifest
+                    .get("name")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|s| s.rsplit('/').next());
+                (
+                    wanted
+                        .or(name)
+                        .ok_or("missing package name. Pass --binary")?,
+                    path.as_str(),
+                )
+            }
+            serde_json::Value::Object(commands) => {
+                let name = match wanted {
+                    Some(name) => name,
+                    None if commands.len() == 1 => commands.keys().next().ok_or("missing bin")?,
+                    None => {
+                        return Err(format!(
+                            "choose a package.json bin with --binary from {}",
+                            commands.keys().cloned().collect::<Vec<_>>().join(", ")
+                        ));
+                    }
+                };
+                let path = commands
+                    .get(name)
+                    .and_then(serde_json::Value::as_str)
+                    .ok_or_else(|| format!("no package.json bin for {name}"))?;
+                (name, path)
+            }
+            _ => return Err("Node.js packages need a package.json bin command".into()),
+        };
+        Ok((name.into(), entry.trim_start_matches("./").into()))
     }
 
     /// The executable that a Cargo or Go recipe should install by default.

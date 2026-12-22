@@ -71,13 +71,13 @@ struct Init {
     /// Argument for make, such as a target or variable assignment. Repeat for more.
     #[arg(long, allow_hyphen_values = true)]
     make_arg: Vec<String>,
-    /// Executable for Makefile, Cargo and Go builds.
+    /// Executable for Makefile, Cargo, Go or Node.js builds.
     #[arg(long)]
     binary: Option<String>,
     /// Cargo feature. Repeat for more.
     #[arg(long)]
     feature: Vec<String>,
-    /// Argument for ./configure, such as --configure=--disable-nls. Repeat for more.
+    /// Argument for configure, `CMake` or Meson, such as --configure=-Dtests=false. Repeat for more.
     #[arg(long, allow_hyphen_values = true)]
     configure: Vec<String>,
     /// Go linker flags.
@@ -180,6 +180,26 @@ fn report(archive: &Archive, url: &str, origin: &Origin) {
     }
 }
 
+// Custom directories replace the catalog. Keep their tools explicit and editable.
+fn add_tool(dir: &Path, name: &str, additions: &mut Vec<(String, String)>) -> Result<(), String> {
+    if dir
+        .join(format!("{name}.mr"))
+        .try_exists()
+        .map_err(|e| e.to_string())?
+        || additions.iter().any(|(key, _)| key == name)
+    {
+        return Ok(());
+    }
+    let root = Root::of(&Plan::resolve(name, None, None)?)?;
+    for dep in root.dependencies {
+        add_tool(dir, &dep, additions)?;
+    }
+    let recipe =
+        lithra::bundled_recipe(name).ok_or_else(|| format!("missing bundled tool {name}"))?;
+    additions.push((name.into(), recipe.into()));
+    Ok(())
+}
+
 fn init(args: Init) -> Result<(), String> {
     if !crate::migrate::valid_name(&args.name) {
         return Err(format!("invalid package name {:?}", args.name));
@@ -207,20 +227,25 @@ fn init(args: Init) -> Result<(), String> {
             (
                 args.binary.is_some(),
                 "--binary",
-                &[Kind::Cargo, Kind::Go, Kind::Make],
+                &[Kind::Cargo, Kind::Go, Kind::Make, Kind::Node],
             ),
             (!args.make_arg.is_empty(), "--make-arg", &[Kind::Make]),
             (!args.feature.is_empty(), "--feature", &[Kind::Cargo]),
             (
                 !args.configure.is_empty(),
                 "--configure",
-                &[Kind::Configure, Kind::Make],
+                &[Kind::Configure, Kind::Make, Kind::CMake, Kind::Meson],
             ),
             (args.fixed_prefix, "--fixed-prefix", &[Kind::Configure]),
             (args.ldflags.is_some(), "--ldflags", &[Kind::Go]),
         ])?;
         spec.binary = match (kind, args.binary) {
-            (Kind::Configure, _) => String::new(),
+            (Kind::Configure | Kind::CMake | Kind::Meson, _) => String::new(),
+            (Kind::Node, binary) => {
+                let (name, entry) = project.node(binary.as_deref())?;
+                spec.entry = entry;
+                name
+            }
             (Kind::Make, binary) => {
                 let name = binary.unwrap_or_else(|| args.name.clone());
                 if !crate::migrate::valid_name(&name) {
@@ -243,17 +268,32 @@ fn init(args: Init) -> Result<(), String> {
     } else {
         None
     };
+    let mut additions = Vec::new();
+    let tool = match spec.build {
+        Some(Kind::Node) => Some("nodejs"),
+        Some(Kind::Meson) => Some("meson"),
+        _ => None,
+    };
+    if let Some(name) = tool {
+        spec.dependencies.retain(|dep| dep != name);
+        spec.dependencies.insert(0, name.into());
+        add_tool(dir, name, &mut additions)?;
+    }
     let text = spec.render();
     // Evaluate the new recipe beside its neighbours before it becomes visible.
-    let snapshot = Snapshot::new(dir, &[(args.name.clone(), text.clone())])?;
+    additions.push((args.name.clone(), text));
+    let snapshot = Snapshot::new(dir, &additions)?;
     let plan = snapshot.resolve(&args.name)?;
     fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    crate::migrate::create(&file, &text)?;
+    for (name, recipe) in additions {
+        let path = dir.join(format!("{name}.mr"));
+        crate::migrate::create(&path, &recipe)?;
+        println!("Created {}", path.display());
+    }
     if let Some((archive, url)) = &pinned {
         report(archive, url, &args.origin);
     }
     println!("{}", plan.tree());
-    println!("Created {}", file.display());
     Ok(())
 }
 
@@ -395,7 +435,15 @@ fn update(args: &Update) -> Result<(), String> {
     };
     let archive = source::acquire(&url, &args.origin, &args.cache)?;
     // A release can switch build systems. Find that out before changing the pin.
-    archive.inspect()?.choose(old.kind())?;
+    let project = archive.inspect()?;
+    project.choose(old.kind())?;
+    if let Some((binary, entry)) = old.node_command()
+        && project.node(Some(binary))?.1 != entry
+    {
+        return Err(format!(
+            "package.json moved the {binary} entry point. Check the recipe before updating"
+        ));
+    }
     let text = before.read(&args.name)?;
     let edited = recipe::repin(
         &text,

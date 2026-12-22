@@ -1,0 +1,15 @@
+import lithra
+
+/// Configure, build and test C and C++ projects with CMake, CTest and CPack.
+pub pure fn package() -> lithra.Package {
+    let version = "3.31.6"
+    let source = lithra.Project(
+        url: f"https://github.com/Kitware/CMake/releases/download/v{version}/cmake-{version}.tar.gz",
+        sha256: "sha256-ZTQn8PUBR1Cq//InJ/sqpgxscyypGAjPt4ziLd2eVfA=",
+        configure: [
+            "-DBUILD_TESTING=OFF", "-DCMAKE_USE_OPENSSL=OFF", "-DBUILD_CursesDialog=OFF",
+            "-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG", "-DCMAKE_C_FLAGS_RELEASE=-O1 -DNDEBUG",
+        ],
+    )
+    lithra.Package(name: "cmake", version, build: lithra.Build::CMake(source))
+}

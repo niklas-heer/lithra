@@ -72,7 +72,7 @@ const FLAKE: &str = r#"{
         '';
       in {
         devShells.default = pkgs.mkShell {
-          packages = search ++ [ pkgs.jq pkgs.nodejs_22 hello ]
+          packages = search ++ [ pkgs.jq pkgs.nodejs_99 hello ]
             ++ pkgs.lib.optionals pkgs.stdenv.isDarwin [ pkgs.libiconv ]
             ++ pkgs.lib.optional pkgs.stdenv.isLinux pkgs.gnumake;
           nativeBuildInputs = [ (pkgs.python3.withPackages (p: [ p.requests ])) pkgs.jq ];
@@ -95,12 +95,12 @@ fn converts_a_flake_and_lists_manual_work() {
         recipe.contains(r#"packages: ["ripgrep", "fd", "jq", "make"]"#),
         "{recipe}"
     );
-    for item in ["nodejs_22", "withPackages", "API_TOKEN", "shellHook"] {
+    for item in ["nodejs_99", "withPackages", "API_TOKEN", "shellHook"] {
         assert!(stderr.contains(item), "{stderr}");
         assert!(recipe.contains(item), "{recipe}");
     }
     assert!(
-        stderr.contains("flake.nix:16: no recipe for nodejs_22"),
+        stderr.contains("flake.nix:16: no recipe for nodejs_99"),
         "{stderr}"
     );
     assert!(!format!("{stdout}{stderr}{recipe}").contains("do-not-print"));
@@ -234,7 +234,7 @@ fn unsupported_files_explain_the_problem() {
             "no nixpkgs mkShell found",
         ),
         (
-            "{ outputs = { pkgs }: { devShell = pkgs.mkShell { packages = [ pkgs.nodejs ]; }; }; }",
+            "{ outputs = { pkgs }: { devShell = pkgs.mkShell { packages = [ pkgs.nodejs_99 ]; }; }; }",
             "nothing was written",
         ),
         (
@@ -330,6 +330,26 @@ fn migrate_a_python_project_with_native_build_and_archive_tools() {
             .ok(&["why", "mbedtls"])
             .0
             .contains("dev -> git -> mbedtls")
+    );
+    assert!(!project.path(".lithra").exists());
+}
+
+#[test]
+fn migrate_javascript_and_native_build_tools_together() {
+    let project = Project::new(
+        r"{
+          outputs = { pkgs }: {
+            devShell = pkgs.mkShell {
+              nativeBuildInputs = with pkgs; [ nodejs_22 nodejs npm cmake meson ninja ];
+            };
+          };
+        }",
+    );
+    project.ok(&["migrate", "--strict"]);
+    let text = fs::read_to_string(project.path("dev.mr")).unwrap();
+    assert!(
+        text.contains(r#"["nodejs", "npm", "cmake", "meson", "ninja"]"#),
+        "{text}"
     );
     assert!(!project.path(".lithra").exists());
 }

@@ -1,7 +1,7 @@
 # Inspect the installed commands with the SDK's own binutils before publication.
 set -eu
 shopt -s nullglob globstar dotglob
-for file in "$1"/{bin,sbin,libexec}/**/*; do
+for file in "$1"/{bin,sbin,libexec,lib/lithra-apps/*/bin}/**/*; do
     [[ -f $file && -x $file ]] || continue
     magic=$(/usr/bin/head -c 4 "$file")
     [[ $magic == $'\x7fELF' ]] || continue

@@ -1,0 +1,13 @@
+import lithra
+
+/// Manage JavaScript packages with npm and its bundled dependencies.
+pub pure fn package() -> lithra.Package {
+    let version = "10.9.9"
+    let source = lithra.Script(
+        url: f"https://registry.npmjs.org/npm/-/npm-{version}.tgz",
+        sha256: "sha256-yAvQlxR8zjLjEBC3kbq4xxompeEGaCEOydLn9MfOoqE=",
+        binary: "npm",
+        entry: "bin/npm-cli.js",
+    )
+    lithra.Package(name: "npm", version, dependencies: ["nodejs"], build: lithra.Build::Node(source))
+}

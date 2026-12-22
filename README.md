@@ -17,7 +17,7 @@ lithra why oniguruma
 lithra add --dry-run ripgrep fd
 ```
 
-Already have a flake? In that project, try `lithra migrate flake.nix --dry-run` before creating `dev.mr`. [Migration](docs/migration.md) reads common development shells as text and reports what needs manual work. It leaves Nix files alone. Git, curl and Python 3 work directly in a native project. Use `lithra migrate --guest` when you want a separate Linux environment.
+Already have a flake? In that project, try `lithra migrate flake.nix --dry-run` before creating `dev.mr`. [Migration](docs/migration.md) reads common development shells as text and reports what needs manual work. It leaves Nix files alone. Native projects can use Git, curl, Python 3, Node.js, npm, CMake, Meson and Ninja. Use `lithra migrate --guest` when you want a separate Linux environment.
 
 To review a change before committing it, save the plan and compare it with the edited project.
 
@@ -30,6 +30,18 @@ lithra why pcre2
 ```
 
 `add` edits a literal list of package names and preserves your tasks. Edit computed lists by hand. The plan reports changes to recipes and their consumers. Unchanged recipes can still need a build in an empty store. Archive counts reflect local paths and known source sizes. Lithra verifies the actual files before use.
+
+## Try a JavaScript project
+
+Copy [javascript.mr](examples/javascript.mr) to `dev.mr` beside your `package.json`. With a trusted cache or the native SDK, run the following commands.
+
+```sh
+lithra dev --task scripts
+lithra dev --task check
+lithra why nodejs
+```
+
+The first task lists the scripts without running them. The second runs Node’s built-in test runner. Bring the project’s dependencies separately. The [packaging guide](docs/packaging.md) shows how to distribute a JavaScript command with its runtime or build a CMake or Meson project in the SDK.
 
 ## Try a Python project
 
@@ -498,6 +510,8 @@ Each `NAME.mr` imports the [lithra module](src/lithra.mr) and exports a pure `pa
 | [Linux](src/recipes/system.mr) | Builds static tools and assembles the boot files, or selects files from custom gzip archives |
 | [Configure](src/recipes/oniguruma.mr) | The archive’s configure script with static libraries enabled, then make and a staged install with DESTDIR |
 | [Make](src/recipes/lua.mr) | Runs make with explicit targets, then copies the files named in the recipe |
+| [CMake](src/recipes/ninja.mr) and [Meson](docs/packaging.md) | Configure a separate build directory, compile with Ninja and stage the install under `/usr` |
+| [Node](src/recipes/npm.mr) and [Python](src/recipes/meson.mr) | Install a script with its own interpreter and a launcher that works after moving the tools |
 | [Cargo](src/recipes/ripgrep.mr) | A locked release build of one named binary with the selected features |
 | [Go](src/recipes/fzf.mr) | A module build with read-only module metadata and cgo disabled |
 | [Toolkit](src/recipes/toolbox.mr) | Combines executables, runtime data and manual pages from direct inputs and rejects file collisions |
@@ -508,7 +522,7 @@ Use `--recipes DIR` to replace the bundled catalog. Repeat `--set package.key=JS
 
 The project’s `.lithra` store keeps verified archives and completed builds. Each build key includes resolved recipes, dependency output hashes, builder version, OS, CPU architecture and the selected SDK digest. Lithra checks cached contents before reuse and serializes writers to the same store. Use `--store DIR` to choose another store. Keep the store in place while using its links.
 
-**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Configure, Make, Cargo and Go run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
+**Use trusted SDKs, plans and sources.** Lithra checks SHA-256 hashes before extraction. It verifies the SDK tree before running its tools. Native build commands run in a private Linux filesystem with read-only inputs, a writable build directory and no network. Builds still share the host kernel. The SDK supplies its own libraries. Lithra checks installed ELF commands for a dynamic loader and shared library dependencies before adding a build to the store. Older builds use separate cache keys.
 
 The [catalog check](scripts/check-native-catalog) exercises the native tools without a host library tree. With the source archives cached, run [`scripts/check-native-catalog "$(command -v lithra)"`](scripts/check-native-catalog) to test them offline. Auxiliary scripts such as `zgrep` still need a shell and the commands they call. Tasks can invoke external tools. Features such as DNS and user lookups can depend on system configuration and glibc modules. The ordinary `cargo build --release` binary uses host libraries. Use the static CLI above for a standalone installation.
 

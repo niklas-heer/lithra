@@ -11,12 +11,31 @@ pub record Source {
 pub record Makefile {
     url: String,
     sha256: String,
+    /// Optional program and arguments to run in the source tree before configure.
+    prepare: List<String> = [],
     /// When nonempty, run ./configure with these arguments before make.
     configure: List<String> = [],
     args: List<String> = [],
     /// Optional program and arguments to run after make, before copying files.
     finish: List<String> = [],
     files: Map<String, String>,
+}
+
+/// Out-of-tree CMake or Meson install with project-specific options.
+pub record Project {
+    url: String,
+    sha256: String,
+    configure: List<String> = [],
+}
+
+/// A CLI with a relative entry point and a declared interpreter.
+pub record Script {
+    url: String,
+    sha256: String,
+    binary: String,
+    entry: String,
+    /// Optional list of top-level files and directories to ship.
+    files: List<String> = [],
 }
 
 pub record Crate {
@@ -67,6 +86,10 @@ pub enum Build {
     Linux(Linux),
     Configure(Source),
     Make(Makefile),
+    CMake(Project),
+    Meson(Project),
+    Node(Script),
+    Python(Script),
     Cargo(Crate),
     Go(Module),
     Toolkit,
