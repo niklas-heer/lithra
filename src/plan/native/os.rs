@@ -1,6 +1,6 @@
 //! A project describes its package roots once for development and boot.
 use super::{Store, parent};
-use crate::plan::{eval_modules, system::validate_hostname, valid_name};
+use crate::plan::{eval_modules, valid_name};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -11,11 +11,16 @@ use std::{
 };
 
 mod cache;
+mod check;
 mod image;
 mod packages;
 pub(in crate::plan) use packages::resolve as sources;
 pub(in crate::plan) mod payload;
 pub use cache::keygen;
+pub use check::{
+    Available, Literal, Problem, Setting, available, listed_packages, package_at, problems, search,
+    settings, settings_at, suggest,
+};
 pub use image::Project;
 
 /// Morrow's editor and the embedded evaluator use the same schema.
@@ -49,16 +54,32 @@ pub struct System {
     pub desktop: bool,
 }
 
-fn check_names<'a>(items: impl Iterator<Item = &'a str>, kind: &str) -> io::Result<()> {
-    let mut seen = BTreeSet::new();
-    for item in items {
-        if !valid_name(item) || !seen.insert(item) || item.len() > 63 {
-            return Err(Error::other(format!(
-                "invalid or duplicate {kind} {item:?}"
-            )));
-        }
-    }
-    Ok(())
+fn source(path: &Path) -> io::Result<String> {
+    fs::read_to_string(path).map_err(|e| Error::other(format!("{}: {e}", path.display())))
+}
+
+fn evaluate(path: &Path, source: String) -> io::Result<System> {
+    let bindings = path.with_file_name("pkgs.mr");
+    let module = source
+        .lines()
+        .any(|line| line.trim_start().starts_with("import pkgs"))
+        .then(|| {
+            fs::read_to_string(&bindings).map_err(|e| {
+                Error::other(format!(
+                    "{}: {e}. Run lithra os bindings",
+                    bindings.display()
+                ))
+            })
+        })
+        .transpose()?;
+    let json = eval_modules(SCHEMA, source, "system", None, module).map_err(|e| {
+        // The evaluator names modules. Point at the files people edit.
+        Error::other(
+            e.replace(" --> recipe:", &format!(" --> {}:", path.display()))
+                .replace(" --> pkgs:", &format!(" --> {}:", bindings.display())),
+        )
+    })?;
+    Ok(serde_json::from_str(&json)?)
 }
 
 impl System {
@@ -67,57 +88,7 @@ impl System {
     /// # Errors
     /// Invalid types, names, references and hardware settings are rejected.
     pub fn read(path: &Path) -> io::Result<Self> {
-        let source = fs::read_to_string(path)
-            .map_err(|e| Error::other(format!("{}: {e}", path.display())))?;
-        let module = source
-            .lines()
-            .any(|line| line.trim_start().starts_with("import pkgs"))
-            .then(|| fs::read_to_string(path.with_file_name("pkgs.mr")))
-            .transpose()?;
-        let json = eval_modules(SCHEMA, source, "system", None, module).map_err(Error::other)?;
-        let system: Self = serde_json::from_str(&json)?;
-        system.validate()?;
-        Ok(system)
-    }
-
-    fn validate(&self) -> io::Result<()> {
-        validate_hostname(&self.hostname).map_err(Error::other)?;
-        if !(128..=65536).contains(&self.memory) || !(1..=64).contains(&self.cpus) {
-            return Err(Error::other(
-                "expected memory in 128..65536 MiB and cpus in 1..64",
-            ));
-        }
-        check_names(self.users.iter().map(String::as_str), "user")?;
-        if self.users.iter().any(|u| {
-            u == "root" || u.len() > 32 || !u.starts_with(|c: char| c.is_ascii_lowercase())
-        }) {
-            return Err(Error::other(
-                "expected a non-root user starting with a lowercase letter",
-            ));
-        }
-        check_names(self.services.iter().map(|s| s.name.as_str()), "service")?;
-        for svc in &self.services {
-            if svc.retries > 10 {
-                return Err(Error::other("expected retries in 0..10"));
-            }
-            if svc.run.trim().is_empty() || (svc.user != "root" && !self.users.contains(&svc.user))
-            {
-                return Err(Error::other(format!(
-                    "{} needs a command and a declared user",
-                    svc.name
-                )));
-            }
-        }
-        let mut names = BTreeSet::new();
-        if self.packages.is_empty()
-            || self
-                .packages
-                .iter()
-                .any(|name| !packages::safe(name) || !names.insert(name))
-        {
-            return Err(Error::other("expected distinct package names"));
-        }
-        Ok(())
+        Self::read_valid(path)
     }
 }
 
@@ -147,14 +118,40 @@ impl Lock {
     /// # Errors
     /// Reports missing, malformed or incompatible package pins.
     pub fn read(path: &Path, sys: &System) -> io::Result<Self> {
-        let bytes = fs::read(path.with_extension("lock"))
-            .map_err(|e| Error::other(format!("{e}. Run lithra os lock")))?;
+        let file = path.with_extension("lock");
+        let bytes = fs::read(&file)
+            .map_err(|e| Error::other(format!("{}: {e}. Run lithra os lock", file.display())))?;
         if packages::legacy_lock(&bytes) {
             return Err(Error::other("stale system lock. Run lithra os lock"));
         }
         let lock: Self = serde_json::from_slice(&bytes)?;
-        lock.validate(sys)?;
+        if let Err(stale) = lock.validate(sys) {
+            // A retired or misspelled package cannot be fixed by locking again.
+            return Err(sys.require_known_packages().map_or_else(
+                |e| Error::other(format!("stale system lock: {e}")),
+                |()| stale,
+            ));
+        }
         Ok(lock)
+    }
+
+    /// Choose pins from the embedded catalog without downloading or saving them.
+    ///
+    /// # Errors
+    /// Reports unknown packages and inconsistent catalog records.
+    pub fn resolve(sys: &System) -> io::Result<Self> {
+        sys.require_known_packages()?;
+        Ok(Self {
+            format: 3,
+            roots: sys.packages.clone(),
+            packages: packages::resolve(&sys.packages)?,
+        })
+    }
+
+    /// Whether these bytes came from a current or previous Lithra lock.
+    #[must_use]
+    pub fn owns(bytes: &[u8]) -> bool {
+        serde_json::from_slice::<Self>(bytes).is_ok() || packages::legacy_lock(bytes)
     }
 
     /// Packages selected by the project, excluding implicit build inputs.

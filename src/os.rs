@@ -1,5 +1,8 @@
 mod boot;
 pub mod changes;
+#[cfg(feature = "editor")]
+mod editor;
+mod preview;
 mod state;
 use super::Cache;
 use clap::{Args, Subcommand};
@@ -7,18 +10,22 @@ use lithra::os::Project;
 use lithra::os::{Lock, System};
 use std::{
     fs,
-    io::{self, Error, Write},
+    io::{self, Error, IsTerminal, Write},
     path::PathBuf,
 };
 use std::{os::unix::process::CommandExt, path::Path, process::Command};
 
 #[derive(Args)]
 pub struct Os {
-    /// Morrow system definition.
-    #[arg(short = 'f', long, default_value = "system.mr", global = true)]
-    file: PathBuf,
-    #[command(flatten)]
-    cache: Cache,
+    /// Morrow system definition [default: system.mr].
+    #[arg(short = 'f', long, global = true)]
+    file: Option<PathBuf>,
+    /// Local build store.
+    #[arg(long, default_value = ".lithra", global = true)]
+    store: PathBuf,
+    /// Use cached archives and offline Cargo and Go builds.
+    #[arg(long, global = true)]
+    offline: bool,
     #[command(subcommand)]
     action: Action,
 }
@@ -28,11 +35,15 @@ enum Action {
     Init,
     /// Evaluate typed settings without opening the store.
     Plan,
-    /// Search the embedded source catalog.
-    Search { term: String },
+    /// Search package names and descriptions, or list every package.
+    Search { term: Option<String> },
     /// Pin and download the complete dependency graph.
-    Lock,
-    /// Generate package functions in pkgs.mr for editor completion.
+    #[command(visible_alias = "update")]
+    Lock {
+        /// Recipe to lock, in place of -f.
+        recipe: Option<PathBuf>,
+    },
+    /// Create or refresh documented package functions in pkgs.mr.
     Bindings,
     /// Explain why a package is in this system.
     Why { package: String },
@@ -40,12 +51,17 @@ enum Action {
     Fork { branch: PathBuf },
     /// Compare evaluated settings, services and pinned archives.
     Diff { branch: PathBuf },
+    /// Show what a recipe changes, then try it in a disposable guest.
+    Preview(preview::Preview),
     /// Combine independent edits in a fresh Morrow file.
     Merge {
         branch: PathBuf,
+        /// New recipe [default: merged.mr beside the current recipe].
         #[arg(short = 'o', long)]
-        output: PathBuf,
+        output: Option<PathBuf>,
     },
+    /// Delete a fork with its lock and merge base. Saved images stay.
+    Discard { recipe: PathBuf },
     /// Start a shell or command in the locked environment.
     Dev {
         #[arg(last = true)]
@@ -77,6 +93,8 @@ enum Action {
     },
     /// Test the candidate in QEMU, then atomically activate it.
     Switch {
+        /// Recipe to activate, in place of -f.
+        recipe: Option<PathBuf>,
         #[arg(short = 'o', long, default_value = "current")]
         profile: PathBuf,
     },
@@ -146,19 +164,72 @@ enum Action {
     Lsp,
 }
 
+const NO_QEMU: &str = "cannot find qemu-system-x86_64. Install QEMU to boot a system, or use lithra os preview --dry-run";
+
+/// Let people name a recipe without its extension.
+fn recipe(path: PathBuf) -> PathBuf {
+    if path.extension().is_none() && !path.is_file() {
+        path.with_extension("mr")
+    } else {
+        path
+    }
+}
+
+fn search(term: Option<&str>) -> io::Result<()> {
+    let found = lithra::os::search(term.unwrap_or_default())?;
+    let describe = term.is_none() || io::stdout().is_terminal();
+    for pkg in &found {
+        if describe {
+            println!("{:<14}{:<12.11}{}", pkg.name, pkg.version, pkg.summary);
+        } else {
+            println!("{} {}", pkg.name, pkg.version);
+        }
+    }
+    if let Some(term) = term.filter(|_| found.is_empty()) {
+        let hint = lithra::os::suggest(term).map_or_else(
+            || "Run lithra os search to list all packages.".into(),
+            |name| format!("Did you mean {name}?"),
+        );
+        eprintln!("No package matches {term:?}. {hint}");
+    }
+    Ok(())
+}
+
 impl Os {
-    fn init(&self) -> io::Result<()> {
-        let schema = self.file.with_file_name("lithra.mr");
-        if self.file == schema || self.file.try_exists()? {
+    fn init(file: &Path) -> io::Result<()> {
+        let schema = file.with_file_name("lithra.mr");
+        if file == schema || file.try_exists()? {
             return Err(Error::other("choose a new system file"));
         }
-        changes::editor(&self.file)?;
-        fs::File::create_new(&self.file)?.write_all(include_bytes!("../examples/studio.mr"))?;
-        println!("Created {}. Run lithra os lock next.", self.file.display());
+        changes::editor(file)?;
+        fs::File::create_new(file)?.write_all(include_bytes!("../examples/studio.mr"))?;
+        println!("Created {}. Run lithra os lock next.", file.display());
         Ok(())
     }
 
-    pub fn run(self) -> io::Result<()> {
+    /// The recipe comes from -f or a command's own argument.
+    fn select(&mut self) -> io::Result<PathBuf> {
+        let named = match &mut self.action {
+            Action::Lock { recipe } | Action::Switch { recipe, .. } => recipe.take(),
+            Action::Preview(preview) => preview.recipe.take(),
+            _ => None,
+        };
+        match (self.file.take(), named) {
+            (Some(_), Some(_)) => Err(Error::other(
+                "name the recipe once, either with -f or after the command",
+            )),
+            (Some(file), None) => Ok(file),
+            (None, Some(file)) => Ok(recipe(file)),
+            (None, None) => Ok("system.mr".into()),
+        }
+    }
+
+    pub fn run(mut self) -> io::Result<()> {
+        let file = self.select()?;
+        let cache = Cache {
+            store: self.store,
+            offline: self.offline,
+        };
         match self.action {
             Action::State { path, mib } => return state::create(&path, mib),
             Action::Keygen { secret, public } => return lithra::os::keygen(&secret, &public),
@@ -169,7 +240,7 @@ impl Os {
                 nvme,
                 vnc,
             } => {
-                let (out, sys) = self.cache.open().map_err(Error::other)?.profile(&link)?;
+                let (out, sys) = cache.open().map_err(Error::other)?.profile(&link)?;
                 return boot(
                     &sys,
                     &out,
@@ -179,17 +250,16 @@ impl Os {
                 );
             }
             Action::History { profile } => {
-                return crate::history::list(&self.cache.open().map_err(Error::other)?, &profile);
+                return crate::history::list(&cache.open().map_err(Error::other)?, &profile);
             }
             Action::Changes { changes, profile } => {
-                return changes.system(&self.cache.open().map_err(Error::other)?, &profile);
+                return changes.system(&cache.open().map_err(Error::other)?, &profile);
             }
             Action::Receipt {
                 profile,
                 generation,
             } => {
-                let record = self
-                    .cache
+                let record = cache
                     .open()
                     .map_err(Error::other)?
                     .system_receipt(&profile, generation, false)?;
@@ -202,10 +272,10 @@ impl Os {
                 generation,
                 sources,
             } => {
-                return verify_receipt(&self.cache, &receipt, &profile, generation, sources);
+                return verify_receipt(&cache, &receipt, &profile, generation, sources);
             }
             Action::Rollback { profile, to } => {
-                let store = self.cache.open().map_err(Error::other)?;
+                let store = cache.open().map_err(Error::other)?;
                 let path = if let Some(n) = to {
                     store.rollback_to(&profile, n)?
                 } else {
@@ -215,39 +285,39 @@ impl Os {
                 return Ok(());
             }
             #[cfg(feature = "editor")]
-            Action::Lsp => return morrow_lsp::run_stdio(),
-            Action::Init => return self.init(),
-            Action::Search { term } => {
-                print!(
-                    "{}",
-                    self.cache.open().map_err(Error::other)?.search_os(&term)?
-                );
-                return Ok(());
-            }
+            Action::Lsp => return editor::run_stdio(),
+            Action::Init => return Self::init(&file),
+            Action::Search { term } => return search(term.as_deref()),
+            // These also help when the recipe does not evaluate.
+            Action::Discard { recipe: path } => return changes::discard(&recipe(path)),
+            Action::Bindings => return changes::bindings(&file),
+            Action::Preview(preview) => return preview.run(&file, &cache),
             _ => {}
         }
-        let sys = System::read(&self.file)?;
+        let sys = if matches!(self.action, Action::Plan | Action::Lock { .. }) {
+            System::read_known(&file)?
+        } else {
+            System::read(&file)?
+        };
         match self.action {
-            Action::Fork { branch } => changes::fork(&self.file, &branch)?,
-            Action::Merge { branch, output } => changes::merge(&sys, &branch, &output)?,
-            Action::Diff { branch } => changes::diff(&self.file, &sys, &branch)?,
+            Action::Fork { branch } => changes::fork(&file, &sys, &recipe(branch))?,
+            Action::Merge { branch, output } => {
+                let output = output.unwrap_or_else(|| file.with_file_name("merged.mr"));
+                changes::merge(&file, &sys, &recipe(branch), &output)?;
+            }
+            Action::Diff { branch } => changes::diff(&file, &sys, &recipe(branch))?,
             Action::Plan => println!("{}", serde_json::to_string_pretty(&sys)?),
-            Action::Lock => {
-                let lock = self
-                    .cache
-                    .open()
-                    .map_err(Error::other)?
-                    .lock_os(&self.file, &sys)?;
+            Action::Lock { .. } => {
+                let lock = cache.open().map_err(Error::other)?.lock_os(&file, &sys)?;
                 println!(
                     "{} sources, {} bytes in {}",
                     lock.packages.len(),
                     lock.packages.iter().map(|p| p.bytes).sum::<u64>(),
-                    self.file.with_extension("lock").display()
+                    file.with_extension("lock").display()
                 );
             }
-            Action::Bindings => changes::bindings(&self.file, &Lock::read(&self.file, &sys)?)?,
-            Action::Why { package } => println!("{}", Lock::read(&self.file, &sys)?.why(&package)?),
-            action => Self::execute(&self.file, &self.cache, action, sys)?,
+            Action::Why { package } => println!("{}", Lock::read(&file, &sys)?.why(&package)?),
+            action => Self::execute(&file, &cache, action, sys)?,
         }
         Ok(())
     }
@@ -311,7 +381,7 @@ impl Os {
                 boot::install(&boot_dir, &out, project.key(), &project.system().hostname)?;
                 println!("Installed {} in {}", project.key(), boot_dir.display());
             }
-            Action::Switch { profile } => {
+            Action::Switch { profile, .. } => {
                 boot(project.system(), &out, true, None, None)?;
                 project.activate(&store, &profile)?;
                 println!("{} -> {}", profile.display(), out.display());
@@ -383,7 +453,13 @@ fn boot(
         } else {
             "console=ttyS0 quiet panic=-1"
         });
-    super::boot::run_vm(&mut vm, check, false)
+    super::boot::run_vm(&mut vm, check, false).map_err(|e| {
+        if e.kind() == io::ErrorKind::NotFound {
+            Error::other(NO_QEMU)
+        } else {
+            e
+        }
+    })
 }
 
 fn verify_receipt(

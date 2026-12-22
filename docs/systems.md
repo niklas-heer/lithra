@@ -16,13 +16,24 @@ lithra os --offline switch
 lithra os --offline reproduce
 ```
 
-The first lock needs network access. Commit the recipe and its sibling lock together. Use `-f name.mr` before the subcommand to choose a different pair. Keep the project store in place while using its profiles.
+The first lock needs network access. Commit the recipe and its sibling lock together. Use `-f name.mr` to choose a different pair. `lock`, `preview` and `switch` also take the recipe name directly, as in `lithra os lock name.mr`. Keep the project store in place while using its profiles.
 
 ## Choose packages
 
-Use names from `lithra os search`. The [source catalog](../src/plan/native/os/catalog.json) ships with Lithra and works offline. Each lock records the sources for the requested programs, their libraries, the kernel and the bootstrap tools. Lithra verifies SHA-256 digests before building. Bash runs project commands.
+Run `lithra os search` to list every package, or add a word to search names and descriptions. For example, `lithra os search json` finds jq. The [source catalog](../src/plan/native/os/catalog.json) ships with Lithra and works offline. Each lock records the sources for the requested programs, their libraries, the kernel and the bootstrap tools. Lithra verifies SHA-256 digests before building. Bash runs project commands.
 
-**Upgrading an existing project** requires a format 3 lock. Remove distribution package names such as `libc6-dev`. Use `gcc` for the C example. Run `lithra os lock` and rebuild signed caches. An unknown package stops resolution before Lithra replaces your lock.
+**Upgrading an existing project** requires a format 3 lock. Remove distribution package names such as `libc6-dev`. Use `gcc` for the C example. Run `lithra os lock` and rebuild signed caches.
+
+`plan`, `lock` and `preview` check package names before they open the store or download anything. The error points at the line in your recipe and suggests a close match:
+
+```text
+error[L0001]: unknown source package "rg"
+ --> system.mr:6:26
+  |
+6 |         packages: ["jq", "rg", "git"],
+  |                          ^^^^
+  = help: Did you mean "ripgrep"?
+```
 
 The catalog covers the examples and a small set of static utilities. Git includes the HTTP and HTTPS helpers and the curl command. Both programs use mbed TLS and the Mozilla CA bundle pinned in your lock. Run `lithra os why ca-certificates` to see which package needs it. Refresh older locks with `lithra os lock`. External access requires `network: true` in the booted system. Development shells and build steps stay offline.
 
@@ -55,23 +66,52 @@ lithra os -f examples/workbench.mr --offline boot --check
 lithra os -f examples/workbench.mr --offline reproduce
 ```
 
-## Change and roll back a system
+## Try a change in a fork
 
 ```sh
 lithra os fork experiment.mr
-sed -i 's/studio/experiment/' experiment.mr
-lithra os diff experiment.mr
-lithra os -f experiment.mr --offline switch
-lithra os rollback
-lithra os boot --profile current --check
-lithra os merge experiment.mr -o combined.mr
+sed -i 's/"studio"/"experiment"/' experiment.mr
+lithra os preview experiment.mr
 ```
 
-A fork copies the current recipe, its lock if present, and a merge base. Keep the files together. The diff reports archive bytes for new or changed pins when both locks match their recipes. Cache hits can reduce downloads.
+A fork copies the current recipe, its lock if present, and a merge base. Keep the three files together. Lithra adds `.mr` when you leave it out.
 
-Merge compares evaluated settings against the base. It combines package, source and user membership and checks named services for conflicts. Ordered build and check lists merge as whole values. The output is a new literal Morrow recipe. The original files keep their functions, comments and formatting. Review and lock the result before use.
+`preview` lists what the fork changes and boots it in a temporary guest. Type `exit` to stop the guest. Your boot profile stays the same, and the guest never sees your state disk. The built image stays in the store, so a later `switch` can reuse it. Preview needs `qemu-system-x86_64` on your PATH.
 
-`switch` boots the candidate, runs service readiness probes and checks, then atomically replaces the local `current` symlink. `rollback` verifies and swaps the two most recent generations. Use `-o NAME` with both commands to manage separate profiles. Booting a profile works even with a broken working recipe.
+If the lock is missing or out of date, `preview` refreshes it and downloads the sources. With `--offline`, it stops instead.
+
+| Option | Effect |
+| --- | --- |
+| `--dry-run` | Check the recipe and show the changes. This needs no network, store or QEMU. |
+| `--check` | Run the boot checks and shut down. |
+| `--console` | Use the serial console for a desktop system. |
+
+Without a recipe name, `preview` uses `system.mr`. For a recipe that isn't a fork, it prints a short description instead of changes.
+
+Then keep the change, combine it with other edits, or throw it away:
+
+```sh
+lithra os switch experiment.mr
+lithra os merge experiment.mr
+lithra os discard experiment.mr
+```
+
+`switch` boots the candidate, runs service readiness probes and checks, then atomically replaces the local `current` symlink. Use `-o NAME` with `switch` and `rollback` to manage separate profiles.
+
+`merge` combines the fork with the current recipe and saves `merged.mr`. Use `-o NAME.mr` to choose another new file. If only one side changed since the fork, the result is that file with its functions and comments. Otherwise Lithra writes a new recipe with plain values and leaves both originals alone. It combines package, source and user membership and checks named services for conflicts. Ordered build and check lists merge as whole values. On a conflict, Lithra lists every setting with its three values and writes nothing. Preview the result before you use it.
+
+`discard` deletes the fork's recipe, lock and merge base. **You cannot undo this.** It only accepts recipes made by `fork`, and it refuses links and unrelated lock files. Saved images stay.
+
+`lithra os diff experiment.mr` compares two recipes without booting. It reports archive bytes for new or changed pins when both locks match their recipes. Cache hits can reduce downloads.
+
+## Roll back a system
+
+```sh
+lithra os rollback
+lithra os boot --profile current --check
+```
+
+`rollback` verifies and swaps the two most recent generations. Booting a profile works even with a broken working recipe.
 
 ### Recover a saved system
 
@@ -119,10 +159,12 @@ The [desktop example](../examples/desktop.mr) runs one graphical shell as `dev`.
 ```sh
 lithra os -f examples/desktop.mr lock
 lithra os -f examples/desktop.mr --offline boot --check
-lithra os -f examples/desktop.mr --offline boot --vnc 5900
+lithra os -f examples/desktop.mr --offline preview
 ```
 
-Open a VNC viewer on 127.0.0.1 port 5900. **Use a trusted single-user host.** Other local users can connect without a password until you type `exit` at the serial prompt. This mode uses restricted QEMU networking and requires `desktop: true` and `network: false`.
+`preview` picks a free loopback port from 5900 and opens `vncviewer`, `remote-viewer` or `gvncviewer` once the desktop answers. Without one of these, or without a graphical session on the host, it prints the address to connect to. Choose the port and program with `--port` and `--viewer`, or use `--no-viewer`. Lithra closes the viewer it opened when the guest stops. Use `lithra os boot --vnc 5900` to boot a desktop on a fixed port without opening a viewer.
+
+**Use a trusted single-user host.** Other local users can connect without a password until you type `exit` at the serial prompt. This mode uses restricted QEMU networking and requires `desktop: true` and `network: false`. For a desktop recipe with `network: true`, `preview` uses the serial console.
 
 Ordinary boots have only loopback by default. Set `network: true` for a virtio network adapter and DHCP. Memory is in MiB. Service commands must stay in the foreground. Readiness probes run as root. Set `retries: 2` on a service to restart it after a nonzero exit up to twice. The default is zero and the limit is ten. Each restart repeats the readiness check. A timeout or exhausted retries during startup fails the boot check. The guest keeps logs under `/run/service-NAME.log`.
 
@@ -153,7 +195,23 @@ Use a disposable boot tree. The installer leaves partitioning, EFI loader setup 
 
 Build `mise run build-editor` in the Lithra checkout. Configure your editor to launch `target/editor/release/lithra os lsp` using an absolute path. This build enables Morrow’s language server and its standard library separately from the normal CLI.
 
-`init` writes the system schema and a Morrow project manifest. Run `lithra os bindings` with a current lock to create `pkgs.mr`. Add `import pkgs` and replace a package string such as `"jq"` with `pkgs.pkg_jq()` to get package completion and type diagnostics. Bindings are a snapshot. Move the old generated module aside before regenerating it.
+The server works with any editor that supports the Language Server Protocol. For Neovim 0.11 or later, add this to `init.lua` with your own path:
+
+```lua
+vim.filetype.add({ extension = { mr = "morrow" } })
+vim.lsp.config("lithra", {
+  cmd = { "/path/to/lithra/target/editor/release/lithra", "os", "lsp" },
+  filetypes = { "morrow" },
+  root_markers = { "morrow.toml" },
+})
+vim.lsp.enable("lithra")
+```
+
+Inside the `packages` list, the editor completes package names with versions and descriptions. Hover over a name to see what it installs. The server marks unknown packages and invalid settings as you type, and a quick fix replaces a misspelled name. At the start of an argument in `lithra.System` or `lithra.Service`, it offers the remaining settings with their documentation.
+
+`init` writes the system schema and a Morrow project manifest. In an existing project, run `lithra os bindings` to write or refresh them.
+
+`bindings` also creates `pkgs.mr`, with one documented function per package in the catalog. Use it if you prefer checked names to strings: add `import pkgs` and replace `"jq"` with `pkgs.pkg_jq()`. Run the command again after upgrading Lithra. It replaces its own generated file and stops if you have added code there.
 
 ## Repeat the checks
 

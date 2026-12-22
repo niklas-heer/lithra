@@ -1,23 +1,39 @@
-/// Run in the foreground. The readiness check runs as root before the next service starts.
+/// A long-running program in the guest. Services start in list order.
 pub record Service {
+    /// Unique name. The guest logs to /run/service-NAME.log.
     name: String,
+    /// Shell command that stays in the foreground.
     run: String,
+    /// Account that runs the command. Declare other names in System.users.
     user: String = "root",
+    /// Readiness check. Runs as root until it succeeds, before the next service starts.
     ready: String = "",
-    /// Restart a failed foreground command at most this many times.
+    /// Restart a failed foreground command at most this many times, up to 10.
     retries: Int = 0,
 }
 
+/// A complete Linux system. Return one from pub pure fn system().
 pub record System {
+    /// Host name of the guest.
     hostname: String,
+    /// Source packages to install. Run lithra os search to list them.
     packages: List<String>,
+    /// Unprivileged accounts to create, each with a home directory.
     users: List<String> = [],
+    /// Programs to start at boot, in order.
     services: List<Service> = [],
+    /// Commands that must succeed after the services start. A failure stops switch.
     checks: List<String> = [],
+    /// Project files to copy to /src for the build steps.
     sources: List<String> = [],
+    /// Offline build commands. Files written to /out appear in /opt/project.
     build: List<String> = [],
+    /// Add a network adapter with DHCP.
     network: Bool = false,
+    /// Guest memory in MiB, from 128 to 65536.
     memory: Int = 768,
+    /// Virtual processors, from 1 to 64.
     cpus: Int = 2,
+    /// Allow a graphical session over a loopback-only VNC port.
     desktop: Bool = false,
 }
