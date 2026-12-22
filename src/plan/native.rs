@@ -69,15 +69,26 @@ struct Selection<'a> {
 
 impl Plan {
     fn selection<'a>(&'a self, root: &'a str) -> Selection<'a> {
-        let mut names = BTreeSet::from([root]);
-        let mut packages = Vec::new();
-        for p in self.packages.iter().rev() {
-            if names.contains(p.name.as_str()) {
-                names.extend(p.dependencies.iter().map(String::as_str));
-                packages.push(p);
+        // A shared dependency can appear earlier in the enclosing project.
+        // Recreate the package's own traversal so a cache published from a
+        // large project also serves a standalone build. Validation bounds depth.
+        fn collect<'a>(
+            plan: &'a Plan,
+            name: &'a str,
+            seen: &mut BTreeSet<&'a str>,
+            packages: &mut Vec<&'a Package>,
+        ) {
+            if seen.insert(name)
+                && let Some(pkg) = plan.packages.iter().find(|p| p.name == name)
+            {
+                for dep in &pkg.dependencies {
+                    collect(plan, dep, seen, packages);
+                }
+                packages.push(pkg);
             }
         }
-        packages.reverse();
+        let mut packages = Vec::new();
+        collect(self, root, &mut BTreeSet::new(), &mut packages);
         Selection {
             format: self.format,
             root,

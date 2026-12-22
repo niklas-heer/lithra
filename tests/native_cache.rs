@@ -1119,3 +1119,64 @@ fn cache_configuration_lifecycle_add_policy_and_remove() {
     assert_eq!(st2["auto_fetch_sdk"], false);
     assert_eq!(st2["caches"].as_array().unwrap().len(), 0);
 }
+
+#[test]
+fn signed_packages_are_independent_of_unrelated_project_order() {
+    let env = TestEnv::new().unwrap();
+    let work = env.path("work");
+    let consumer = env.path("consumer");
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&consumer).unwrap();
+    for (name, deps) in [
+        ("alpha", vec![]),
+        ("beta", vec![]),
+        ("gamma", vec!["alpha", "beta"]),
+    ] {
+        let pin = write_source_archive(&work.join(".lithra/downloads"), name, name).unwrap();
+        write_recipe(&work, name, &pin, &deps).unwrap();
+    }
+    fs::write(
+        work.join("dev.mr"),
+        r#"import lithra
+pub pure fn dev() -> lithra.Dev {
+    lithra.Dev(packages: ["beta", "gamma"])
+}"#,
+    )
+    .unwrap();
+    let cache = env.path("cache");
+    let (secret, public, _) = env.keygen("test").unwrap();
+    env.ok_host(
+        &work,
+        &[
+            "cache",
+            "push",
+            path_str(&cache).unwrap(),
+            "--secret",
+            path_str(&secret).unwrap(),
+            "--offline",
+            "--recipes",
+            ".",
+            "--dev",
+            "--skip-toolkits",
+        ],
+    )
+    .unwrap();
+    let result = env
+        .ok_host(
+            &consumer,
+            &[
+                "cache",
+                "pull",
+                "gamma",
+                "--offline",
+                "--recipes",
+                path_str(&work).unwrap(),
+                "--source",
+                path_str(&cache).unwrap(),
+                "--public",
+                path_str(&public).unwrap(),
+            ],
+        )
+        .unwrap();
+    assert!(String::from_utf8_lossy(&result.stdout).contains("Pulled 3"));
+}
