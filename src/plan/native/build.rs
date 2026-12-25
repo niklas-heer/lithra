@@ -531,9 +531,15 @@ impl<'a> Builder<'a> {
             .join(out.strip_prefix(self.work).map_err(Error::other)?)
             .join("bin")
             .join(&spec.binary);
+        // macOS has no static libc and its linker ignores -s.
+        let flags: &[&str] = if cfg!(target_os = "macos") {
+            &["-Os"]
+        } else {
+            &["-static", "-Os", "-s"]
+        };
         self.run(
             Command::new("cc")
-                .args(["-static", "-Os", "-s"])
+                .args(flags)
                 .arg(format!("-DINTERPRETER=\"{interpreter}\""))
                 .arg(guest.join("launch.c"))
                 .arg("-o")

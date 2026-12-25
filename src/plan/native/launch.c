@@ -3,12 +3,24 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <stdint.h>
+#include <stdlib.h>
+#endif
 
 int main(int argc, char **argv) {
     char path[PATH_MAX], program[PATH_MAX], script[PATH_MAX], entry[PATH_MAX];
+#ifdef __APPLE__
+    // macOS has no /proc and reports the path as invoked, so resolve symlinks.
+    char invoked[PATH_MAX];
+    uint32_t size = sizeof(invoked);
+    if (_NSGetExecutablePath(invoked, &size) || !realpath(invoked, path)) return 126;
+#else
     ssize_t n = readlink("/proc/self/exe", path, sizeof(path));
     if (n <= 0 || n >= (ssize_t)sizeof(path)) return 126;
     path[n] = 0;
+#endif
     char *name = strrchr(path, '/');
     if (!name) return 126;
     *name++ = 0;
